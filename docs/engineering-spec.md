@@ -25,7 +25,7 @@ These apply to every PR. CI enforces the first two.
    - security
    - accessibility
 6. **Agents never see ground truth.** Code under `src/agents/` may not import the generator, the runner or the metrics (ESLint `no-restricted-imports`). Only the runner (for OTP outcomes) and `metrics.ts` read labels.
-7. **Deterministic by default:** same seed and mode, same decisions. No `Date.now()` or `Math.random()` in decision paths. Time comes from the event being replayed.
+7. **Deterministic by default:** same seed and mode, same decisions with `--agents rules`. With `--agents llm` the models' answers vary, so every model call is recorded (the run record and `runs/llm-usage.jsonl`), and each model decision keeps the rules' own answer beside it. No `Date.now()` or `Math.random()` in decision paths. Time comes from the event being replayed.
 
 ## 2. Module map
 
@@ -41,7 +41,11 @@ packages/engine/src/
     index.ts               AGENTS, ownerOf(), detect(), noisyOr()
   knowledge/render.ts      renders knowledge/risk-rules.md from the agents' rules
   knowledge/upload.ts      uploads knowledge/ into tripwire-patterns; npm run upload-knowledge
-  agents/decision.ts       decision agent: triggers, risk, policy, reasoning (pure)
+  agents/decision.ts       decision agent: triggers, risk, policy, the caps (capAction), reasoning (pure)
+  agents/review.ts readings.ts batch.ts   AI detection (M2.5): batch prompt and checks, the floor, pattern readings and alarm, batching
+  agents/judgment.ts       AI decision (M2.5): prompt, answer checks, guardrails
+  llm/client.ts models.ts budget.ts   Gemini and Groq chat client (fetch, strict JSON), candidates and model lists, daily quota log and guard
+  llm/check.ts check-cli.ts            npm run llm-check: the same calls to every candidate model, scored against the labels
   signals/local.ts         OFF mode: each agent's own signals, in process
   signals/meko.ts          ON mode: everyone's signals through Meko, one search per event
   config.ts                env parsing and validation
@@ -51,6 +55,7 @@ packages/engine/src/
   runner/outcomes.ts       stops, step-ups, locks
   runner/trace.ts          run, case and ledger conversations, quotes, trace turns, the R8 audit
   runner/quota.ts          monthly quota guard
+  runner/review.ts decider.ts   ask the models in order with hand-over, retry once, fall back to the rules
   runner/cli.ts            npm run replay
   metrics.ts               scoring against labels
   ── later milestones ──

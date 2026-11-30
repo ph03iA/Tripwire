@@ -8,7 +8,9 @@ A takeover happens in small steps: a burst of failed logins, a new device, an em
 ## How it works
 Four detection agents (login, device, transaction, support) write **risk signals** to shared Meko memory and read each other's. A decision agent turns them into **ALLOW / STEP-UP / BLOCK**, and every decision is saved with its reasoning as a Meko decision trace. When an analyst approves a confirmed attack pattern, it is promoted to a Meko learning, so the next attacker using the same tactics is caught earlier.
 
-Decisions are deterministic (rules + shared memory + approved patterns), so Tripwire runs on Meko's Free plan with no paid APIs and every result is reproducible.
+Each agent has two halves. Its rules measure every event, and what they share is always shared: they're the floor. With `--agents llm`, its model also reviews every event in batches and adds what the rules miss, such as one browser failing logins on many accounts, and the decision agent's model weighs the signals against the step-up policy and the playbooks, inside guardrails that code enforces. `--agents rules` runs the rules alone: deterministic, and the baseline every AI result is compared with. Nothing costs money: Meko's Free plan and free tiers of Gemini and Groq.
+
+On seed 42 the AI agents stop the credential-stuffing chains (s1 and s5) at the attacker's login, a phase earlier than the rules, with no legit customer blocked ([results](docs/results.md)).
 
 | Doc | What's in it |
 | --- | --- |

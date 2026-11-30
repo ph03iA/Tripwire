@@ -17,12 +17,12 @@ If something you find here conflicts with those docs, the docs win. Update them 
 For background only, `handoff/claude-session.md` holds the original planning conversation with Claude Code. It exists only on this machine (git-ignored), and the docs above supersede it.
 
 ## Ground rules
-- **No paid LLM.** Decisions are deterministic: rules, shared Meko memory and approved patterns. Running it must cost $0.
+- **No paid LLM.** The AI agents (`--agents llm`) run on free-tier Gemini and Groq models; `--agents rules` is the deterministic, model-free baseline. Running it must cost $0.
 - **Get the plan approved before writing code** for a new component or milestone. A bare "ok" is not approval.
 - **Don't use CarryOn.**
 - **Only risk signals and approved patterns are saved as Meko memories** (PRD R8). Pattern drafts are artifacts until approved.
 - **Meko OFF means no Meko calls at all.** Develop in OFF mode to save the free quota.
-- **Secrets:** the Meko key lives in `.env` as `MEKO_API_KEY`. It is never committed, printed or sent to the browser.
+- **Secrets:** the keys live in `.env`: `MEKO_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`. They're never committed, printed or sent to the browser, and each goes only to its own provider.
 
 ## Commands
 ```bash

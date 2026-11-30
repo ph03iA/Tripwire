@@ -21,6 +21,7 @@ Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **Y
 | [M0 Foundations](#m0-foundations-nov-2229) | Nov 22–29 | Generator v2 done; both datapacks exist; K1–K11 answered in `docs/spikes.md` |
 | [M1 Data and agents, OFF mode](#m1-data-and-agents-off-mode-nov-30dec-6) | Nov 30–Dec 6 | An OFF run on seed 42 writes signals and a run file; a test proves no query sees an event before it's replayed |
 | [M2 Thin live slice](#m2-thin-live-slice-dec-713) | Dec 7–13 | In a live ON run, s2 is stopped at the reset and its trace, with every search, is in the Meko portal. A stopped chain's payment is denied. The hygiene audit passes. ON vs OFF table for seed 42. |
+| [M2.5 AI agents](#m25-ai-agents-nov-28dec-13) | Nov 28–Dec 13 | Detection and decision agents run on free-tier models on top of the rules, within guardrails. AI vs rules on seed 42, with Meko off and on. |
 | [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON, s5 is stopped at its login, citing the s1 pattern, confirmed in the promoted list. Without the pattern it isn't. The decoys that share its browser string aren't stopped. |
 | [M4 Dashboard I](#m4-dashboard-i-dec-2127) | Dec 21–27 | A paced run can be watched live in the browser |
 | [M5 Dashboard II](#m5-dashboard-ii-dec-28jan-3) | Dec 28–Jan 3 | The metrics page shows the seed-42 ON and OFF runs |
@@ -66,6 +67,18 @@ Exit check: `npm run replay -- --seed 42 --meko off` writes signals and a `runs/
 | ✅ `metrics.ts`: prevented and caught-early per chain, from what the runner executed | §8 |
 | ✅ Dry run first: `--meko dry` reports the conversation calls and searches a run needs, checked against the ceiling | R7, §9 |
 | ✅ Two live ON runs on seed 42, both on 2026-11-26, with the same results ([results](results.md)) | |
+
+### M2.5 AI agents (Nov 28–Dec 13)
+
+| Task | Req |
+| --- | --- |
+| ✅ One fetch client for Gemini and Groq with strict JSON answers, pacing, hand-over and a daily quota guard; `npm run llm-check` (#15) | G6 |
+| ✅ Detection agents review every event in batches on top of the rules floor, with pattern readings and the pattern alarm (#16, #18) | A1–A7 |
+| ✅ The decision agent's model decides within guardrails, with `need_more` and the rules as fallback (#17) | C1–C3 |
+| ✅ After a stop, an unverified device gets a code instead of a refusal (#19) | R2 |
+| ✅ Weak model signals alone can't ask for a code; a passing model failure keeps the model (#20) | C2 |
+| ✅ AI runs of seed 42: three with Meko off, one live with Meko on ([results](results.md)) | §8 |
+| Re-measure #20 on a live run once the quota allows | §8 |
 
 ### M3 Memory pays off (Dec 14–20)
 
@@ -154,6 +167,8 @@ All development runs use OFF mode, which makes no Meko calls. ON runs are kept f
 | --- | --- | --- |
 | December | M2: 2, M3: 4 | 720 |
 | January | M6 evaluation: 6, ablation: 1 (Could), demo footage: 1 | 960 (about 800 expected) |
+
+Searches set the real limit. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents, so the Free plan's 1,000 a month holds two or three ON runs. November ended at 990 of 1,000. The runs above need the upgrade, which the owner takes when the Free quota runs out.
 
 **The search caps, not conversations, decide how many ON runs fit.** With up to 800 searches a run and 1,000 memory searches a month, Free fits about one full ON run a month, so the 6 December runs and 7–8 January runs don't fit as planned. The plan:
 1. The M2 dry run measures each run's real memory and KB searches before the first ON run.
