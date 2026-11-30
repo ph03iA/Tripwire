@@ -56,6 +56,11 @@ test("a failing or exhausted model hands over to the next and stays out; with no
   assert.equal((await review(input)).model, "groq/gpt-oss-20b");
   assert.deepEqual(asked, ["gemini/3.5-flash-lite", "groq/gpt-oss-20b", "groq/gpt-oss-20b"], "the 429'd model isn't asked again");
 
+  const passing = scripted({ "gemini/3.5-flash-lite": [new LlmError("gemini/3.5-flash-lite: HTTP 503: overloaded", 503), valid], "gemini/3.1-flash-lite": [valid] });
+  const again = llmReviewer({ client: passing.client, models, canUse: () => true });
+  assert.equal((await again(input)).model, "gemini/3.1-flash-lite");
+  assert.equal((await again(input)).model, "gemini/3.5-flash-lite", "a 503 doesn't take the model out for the run");
+
   const none = await llmReviewer({ client: scripted({}).client, models, canUse: () => false })(input);
   assert.deepEqual(none.proposed, []);
   assert.match(none.fallback!, /^no model left \(gemini\/3\.5-flash-lite: out of today's quota;/);

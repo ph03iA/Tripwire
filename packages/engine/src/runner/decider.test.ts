@@ -59,7 +59,15 @@ test("two bad answers leave the decision to the rules; a failing model hands ove
   assert.equal(bad.judgment, undefined);
   assert.equal(bad.fallback, "invalid answer twice: risk 7 isn't between 0 and 1");
 
-  const { client, asked } = scripted({ "gemini/3.1-flash-lite": [new LlmError("down", 503)], "groq/gpt-oss-120b": [answer(), answer()] });
+  // A passing failure (a 5xx) hands only that call over; the model is asked again next time (the live run of 2026-11-30
+  // lost Gemini 3.1 Flash-Lite for all 96 decisions to one).
+  const passing = scripted({ "gemini/3.1-flash-lite": [new LlmError("down", 503), answer()], "groq/gpt-oss-120b": [answer()] });
+  const once = llmDecider({ client: passing.client, models, knowledge, canUse: () => true });
+  assert.equal((await once(input, noLookup)).model, "groq/gpt-oss-120b");
+  assert.equal((await once(input, noLookup)).model, "gemini/3.1-flash-lite");
+  assert.deepEqual(passing.asked.map((r) => r.model.name), ["gemini/3.1-flash-lite", "groq/gpt-oss-120b", "gemini/3.1-flash-lite"]);
+  // A lasting one (a 429 the client couldn't wait out) keeps it out for the rest of the run.
+  const { client, asked } = scripted({ "gemini/3.1-flash-lite": [new LlmError("quota", 429)], "groq/gpt-oss-120b": [answer(), answer()] });
   const decider = llmDecider({ client, models, knowledge, canUse: () => true });
   assert.equal((await decider(input, noLookup)).model, "groq/gpt-oss-120b");
   assert.equal((await decider(input, noLookup)).model, "groq/gpt-oss-120b");

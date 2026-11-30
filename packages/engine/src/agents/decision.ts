@@ -14,13 +14,18 @@ const TRAVEL = new Set<SignalType>(["impossible_travel"]);
 export type Action = "ALLOW" | "STEP_UP" | "BLOCK";
 /** Why the decision agent reviewed an event: it's sensitive, or a signal on it reached REVIEW_SIGNAL_AT. */
 export type Trigger = "sensitive" | "signal";
-/** Why a BLOCK was lowered to STEP-UP: travel alone on a device in the profile, or risk that only the agents' models put at BLOCK. */
-export type Cap = "travel" | "ai";
+/**
+ * Why an action was lowered: a BLOCK on travel alone on a device in the profile (travel) or that only the agents'
+ * models put at BLOCK (ai) becomes a STEP-UP; a STEP-UP that only weak model signals put there (ai-weak) is allowed.
+ */
+export type Cap = "travel" | "ai" | "ai-weak";
+/** A model signal this strong can ask for a code on its own; weaker ones need the rules' own evidence beside them. */
+export const AI_STEP_UP_AT = 0.7;
 export type Verdict = {
   action: Action;
   risk: number; // noisy-OR of `used`
   used: RiskSignal[]; // the strongest signal of each type, strongest first
-  capped: boolean; // a BLOCK lowered to STEP-UP, for the reason in `cap`
+  capped: boolean; // the action was lowered, for the reason in `cap`
   cap?: Cap;
   reasoning: string;
 };
@@ -48,19 +53,24 @@ export const UNREVIEWED = `not reviewed: not a sensitive event, and no signal of
 export function decide(e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined): Verdict {
   const used = strongestPerType(signals);
   const risk = noisyOr(used.map((s) => s.score));
-  const cap = actionFor(risk) === "BLOCK" ? capFor(e, signals, used, profile) : undefined;
-  const action = cap ? "STEP_UP" : actionFor(risk);
+  const { action, cap } = capAction(actionFor(risk), e, signals, used, profile);
   return { action, risk, used, capped: cap !== undefined, ...(cap ? { cap } : {}), reasoning: reasoningFor(e, action, risk, used, cap) };
 }
 
 /**
- * Travel alone on a device in the profile never blocks (C2). Nor does risk that reaches BLOCK only through signals the
- * agents' models added (M2.5): a block needs the rules' own evidence, while a step-up still stops an attacker (R3).
+ * The caps the rules and the decision model both obey. Travel alone on a device in the profile never blocks (C2). The
+ * agents' models (M2.5) can't block on their own: a BLOCK needs the rules' own signals to reach BLOCK_AT, while a
+ * STEP-UP still stops an attacker (R3). Nor can their weak signals ask for a code: a STEP-UP needs the rules' own
+ * signals to reach STEP_UP_AT, or a model signal of AI_STEP_UP_AT or more.
  */
-export function capFor(e: TripwireEvent, signals: RiskSignal[], used: RiskSignal[], profile: AccountProfile | undefined): Cap | undefined {
-  if (isKnownDeviceTravel(e, used, profile)) return "travel";
+export function capAction(want: Action, e: TripwireEvent, signals: RiskSignal[], used: RiskSignal[], profile: AccountProfile | undefined): { action: Action; cap?: Cap } {
+  if (want === "BLOCK" && isKnownDeviceTravel(e, used, profile)) return { action: "STEP_UP", cap: "travel" };
   const rulesRisk = noisyOr(strongestPerType(signals.filter((s) => !isAiSignal(s))).map((s) => s.score));
-  return rulesRisk < BLOCK_AT ? "ai" : undefined;
+  const blockCapped = want === "BLOCK" && rulesRisk < BLOCK_AT;
+  const action = blockCapped ? "STEP_UP" : want;
+  const strongModelSignal = signals.some((s) => isAiSignal(s) && s.score >= AI_STEP_UP_AT);
+  if (action === "STEP_UP" && rulesRisk < STEP_UP_AT && !strongModelSignal) return { action: "ALLOW", cap: "ai-weak" };
+  return blockCapped ? { action, cap: "ai" } : { action };
 }
 
 const actionFor = (risk: number): Action => (risk >= BLOCK_AT ? "BLOCK" : risk >= STEP_UP_AT ? "STEP_UP" : "ALLOW");
@@ -91,13 +101,16 @@ const POLICY: Record<Action, string> = {
 const LABEL: Record<Action, string> = { BLOCK: "BLOCK", STEP_UP: "STEP-UP", ALLOW: "ALLOW" };
 
 /** The plain-English "why": a template over the verdict, so nothing in it is generated text. */
+const CAPPED_FROM: Record<Cap, Action> = { travel: "BLOCK", ai: "BLOCK", "ai-weak": "STEP_UP" };
+
 export const CAP_REASON: Record<Cap, string> = {
   travel: " The only risk is travel, on a device in the account's profile, so it's capped at STEP-UP.",
   ai: " Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
+  "ai-weak": " Only weak signals from the agents' models put it at STEP-UP level, so it's allowed: a code needs the rules' own evidence or a model signal of 0.7 or more.",
 };
 
 function reasoningFor(e: TripwireEvent, action: Action, risk: number, used: RiskSignal[], cap: Cap | undefined): string {
   if (used.length === 0) return `${LABEL[action]}: no risk signals visible for the account, its device, IP or payee in the last 72 hours.`;
   const parts = used.map((s) => `${s.type} ${s.score}${s.accountId === e.accountId ? "" : ` on ${s.accountId}`} (${s.ruleId}: ${s.evidence})`);
-  return `${LABEL[action]}: risk ${risk.toFixed(2)} from ${parts.join("; ")}. Policy: ${POLICY[cap ? "BLOCK" : action]}.${cap ? CAP_REASON[cap] : ""}`;
+  return `${LABEL[action]}: risk ${risk.toFixed(2)} from ${parts.join("; ")}. Policy: ${POLICY[cap ? CAPPED_FROM[cap] : action]}.${cap ? CAP_REASON[cap] : ""}`;
 }

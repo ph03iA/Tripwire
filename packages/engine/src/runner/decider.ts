@@ -4,7 +4,7 @@ import { checkJudgment, type Judgment, type JudgmentInput, judgmentPrompt, keyOf
 import { ConfigError } from "../config.js";
 import { KNOWLEDGE_DIR, playbookFiles, POLICY_FILE } from "../knowledge/upload.js";
 import { overBudget, usedToday } from "../llm/budget.js";
-import type { LlmClient, TokenUsage } from "../llm/client.js";
+import { isLastingFailure, type LlmClient, type TokenUsage } from "../llm/client.js";
 import type { ModelSpec } from "../llm/models.js";
 import type { RiskSignal } from "../types.js";
 
@@ -36,6 +36,7 @@ export function llmDecider({ client, models, knowledge, canUse = fitsToday }: {
 }): Decider {
   const out = new Map<string, string>();
   return async (input, lookup) => {
+    const passing: string[] = []; // models that failed this call only
     const prompt = judgmentPrompt(input, knowledge);
     for (const model of models.filter((m) => !out.has(m.name))) {
       if (!canUse(model, Math.ceil((prompt.system.length + prompt.user.length) / 3))) {
@@ -46,10 +47,14 @@ export function llmDecider({ client, models, knowledge, canUse = fitsToday }: {
         return await decideWith(client, model, input, knowledge, lookup);
       } catch (err) {
         if (err instanceof ConfigError) throw err;
+        if (!isLastingFailure(err)) {
+          passing.push(`${model.name}: ${err instanceof Error ? err.message : String(err)}`); // asked again on the next call
+          continue;
+        }
         out.set(model.name, err instanceof Error ? err.message : String(err));
       }
     }
-    return { signals: input.signals, calls: 0, fallback: `no model left (${[...out].map(([m, why]) => `${m}: ${why}`).join("; ")})` };
+    return { signals: input.signals, calls: 0, fallback: `no model left (${[...[...out].map(([m, why]) => `${m}: ${why}`), ...passing].join("; ")})` };
   };
 }
 

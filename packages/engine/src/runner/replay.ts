@@ -315,7 +315,7 @@ async function judge(e: TripwireEvent, owner: AgentName, signals: RiskSignal[], 
   const asked: How = { ...base, modelCalls: r.calls, ...(r.tokens && { tokens: r.tokens }), ...(r.needMore && { needMore: r.needMore }) };
   if (!r.judgment) return { verdict: rules, how: { ...asked, decidedBy: "rules", guardrails: [r.fallback ?? "no judgment"] } };
   const verdict = guarded(r.judgment, e, r.signals, profile);
-  return { verdict, how: { ...asked, decidedBy: r.model, ...(verdict.cap && { guardrails: [`${r.judgment.action} lowered to STEP-UP: policy.${verdict.cap}-cap`] }) } };
+  return { verdict, how: { ...asked, decidedBy: r.model, ...(verdict.cap && { guardrails: [`${r.judgment.action.replace("_", "-")} lowered to ${verdict.action.replace("_", "-")}: policy.${verdict.cap}-cap`] }) } };
 }
 
 /**
