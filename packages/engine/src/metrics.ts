@@ -2,8 +2,8 @@ import { isSensitive } from "./agents/decision.js";
 import { rupees } from "./agents/types.js";
 import type { Label, TripwireEvent } from "./types.js";
 
-/** What scoring needs from a run: what the decision agent did, and which events never went through. */
-export type Scored = { decisions: { eventId: string; action: string }[]; refused: Set<string> };
+/** What scoring needs from a run: what the decision agent did, which events got a one-time code, and which never went through. */
+export type Scored = { decisions: { eventId: string; action: string }[]; coded: Set<string>; refused: Set<string> };
 
 export type ChainResult = {
   chainId: string;
@@ -23,15 +23,16 @@ export type Metrics = {
   lossAtRiskMinor: number;
   legitSensitive: number; // legit sensitive events: the denominator for the two rates below
   legitSensitiveBlocks: number; // false positives (PRD §8): BLOCKs on those events
-  legitSensitiveStepUps: number; // friction: STEP-UPs on those events
+  legitSensitiveStepUps: number; // friction: those events that got a one-time code, from a STEP-UP or at the door after a stop
   legitBlocks: number; // BLOCKs on any legit event, a login with a strong signal included
-  legitStepUps: number; // STEP-UPs on any legit event
+  legitStepUps: number; // any legit event that got a one-time code
   legitRefused: number; // legit events refused after a stop, their own decision included
 };
 
 /**
  * Scores a run against the labels (PRD §8). Prevention is measured, not assumed: it comes from which events the
- * runner refused, never from a decision's intent. Only the runner and this file read labels.
+ * runner refused, never from a decision's intent. Friction likewise comes from the codes the runner sent. Only the
+ * runner and this file read labels.
  */
 export function scoreRun(run: Scored, events: TripwireEvent[], labels: Label[]): Metrics {
   const byId = new Map(events.map((e) => [e.id, e]));
@@ -40,6 +41,7 @@ export function scoreRun(run: Scored, events: TripwireEvent[], labels: Label[]):
   const legit = new Set(labels.filter((l) => !l.attack).map((l) => l.eventId));
   const legitDecisions = run.decisions.filter((d) => legit.has(d.eventId));
   const sensitiveDecisions = legitDecisions.filter((d) => isSensitive(byId.get(d.eventId)!));
+  const legitCoded = [...run.coded].filter((id) => legit.has(id));
   const count = (decisions: Scored["decisions"], action: string) => decisions.filter((d) => d.action === action).length;
   return {
     chains,
@@ -50,9 +52,9 @@ export function scoreRun(run: Scored, events: TripwireEvent[], labels: Label[]):
     lossAtRiskMinor: chains.reduce((n, c) => n + c.takeoverMinor, 0),
     legitSensitive: [...legit].filter((id) => isSensitive(byId.get(id)!)).length,
     legitSensitiveBlocks: count(sensitiveDecisions, "BLOCK"),
-    legitSensitiveStepUps: count(sensitiveDecisions, "STEP_UP"),
+    legitSensitiveStepUps: legitCoded.filter((id) => isSensitive(byId.get(id)!)).length,
     legitBlocks: count(legitDecisions, "BLOCK"),
-    legitStepUps: count(legitDecisions, "STEP_UP"),
+    legitStepUps: legitCoded.length,
     legitRefused: [...run.refused].filter((id) => legit.has(id)).length,
   };
 }

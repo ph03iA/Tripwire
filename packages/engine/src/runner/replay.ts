@@ -64,7 +64,7 @@ export type RunRecord = {
   signals: RiskSignal[]; // the shared ones (score ≥ 0.4)
   decisions: Decision[];
   denied: Denial[]; // refused after a stop (R2): never scored or stored
-  stepUps: StepUpResultEvent[]; // the runner's answer to each STEP-UP (R3)
+  stepUps: StepUpResultEvent[]; // the runner's answer to each one-time code (R3): every STEP-UP's, and each asked at the door after a stop (R2)
   metrics?: Metrics; // only on a run that finished
   audit?: Audit; // R8, on every ON or dry run, failed ones included
   conversations?: { run: string; ledger: string; cases: Record<string, string> };
@@ -128,7 +128,7 @@ export async function replayStream({ seed, events, labels, accounts }: Stream, m
       record.events++;
     }
     if (world.ai) await flushBatches(world, world.ai);
-    record.metrics = scoreRun({ decisions: record.decisions, refused: refusedIds(record) }, events, labels);
+    record.metrics = scoreRun({ decisions: record.decisions, coded: codedIds(record), refused: refusedIds(record) }, events, labels);
   } catch (err) {
     fail(record, err);
   } finally {
@@ -182,7 +182,7 @@ async function sessionFor(meko: MekoRun | undefined, runId: string): Promise<Ses
 }
 
 async function replayEvent(e: TripwireEvent, w: World) {
-  const denial = w.locks.deny(e);
+  const denial = w.locks.deny(e) ?? (await askAtDoor(e, w));
   if (denial) {
     w.record.denied.push(denial); // refused at the door, so no agent sees it and it isn't stored
     return w.trace.ledger(e.ts, ledgerLine(e, `REFUSED by ${denial.rule} after ${denial.stopEventId}`));
@@ -192,6 +192,20 @@ async function replayEvent(e: TripwireEvent, w: World) {
   await publish(staged, w.signals, w.record);
   const added = w.ai ? await reviewBatches(e, staged, w, w.ai) : [];
   await review(e, [...staged.signals, ...added.filter((s) => s.eventId === e.id)], w, added);
+}
+
+/**
+ * After a stop, the account asks a device it doesn't trust for a one-time code before a payment or credential change
+ * (R2). The owner passes, and the event goes on; an attacker fails, which is a stop, and the event is refused.
+ */
+async function askAtDoor(e: TripwireEvent, w: World): Promise<Denial | null> {
+  const denial = w.locks.challenge(e);
+  if (!denial) return null;
+  const passed = await sendCode(e, w);
+  await w.trace.ledger(e.ts, ledgerLine(e, `STEP-UP by ${denial.rule} after ${denial.stopEventId}: code ${passed ? "passed" : "failed"}`));
+  if (passed) return null;
+  w.locks.stop(e);
+  return denial;
 }
 
 /** Every agent that sees the event, against signals from earlier events only. */
@@ -333,15 +347,26 @@ function searchLine(r: Retrieval): string {
 const rulesOf = (v: Verdict) =>
   [...v.used.map((s) => s.ruleId), v.cap ? `policy.${v.cap}-cap` : `policy.${v.action.toLowerCase().replace("_", "-")}`];
 
-/** A BLOCK stops. A STEP-UP sends a code to the registered phone; the runner answers for whoever holds it (R3). */
+/** A BLOCK stops. A STEP-UP sends a code to the registered phone, and a failed one stops. */
 async function settle(e: TripwireEvent, action: Action, w: World): Promise<Outcome> {
   if (action === "ALLOW") return "allowed";
   if (action === "BLOCK") return stop(e, w, "blocked");
-  const result: StepUpResultEvent = { id: `${e.id}-otp`, ts: e.ts, accountId: e.accountId, kind: "step_up_result", passed: otpPasses(w.label(e.id)) };
+  return (await sendCode(e, w)) ? "passed" : stop(e, w, "failed");
+}
+
+/**
+ * A one-time code to the registered phone: the runner answers for whoever holds it (R3), and a pass verifies the
+ * device on the account (R2). One code per event: a STEP-UP on an event that passed its code at the door is answered by it.
+ */
+async function sendCode(e: TripwireEvent, w: World): Promise<boolean> {
+  const id = `${e.id}-otp`;
+  const sent = w.record.stepUps.find((s) => s.id === id);
+  if (sent) return sent.passed;
+  const result: StepUpResultEvent = { id, ts: e.ts, accountId: e.accountId, kind: "step_up_result", passed: otpPasses(w.label(e.id)) };
   await w.store.insert(result, w.seq++);
   w.record.stepUps.push(result);
-  if (result.passed) return w.locks.verify(e), "passed";
-  return stop(e, w, "failed");
+  if (result.passed) w.locks.verify(e);
+  return result.passed;
 }
 
 /** A stopped event never went through: its device is locked out (R2), and history no longer counts it as done. */
@@ -349,6 +374,11 @@ async function stop(e: TripwireEvent, w: World, outcome: "blocked" | "failed"): 
   w.locks.stop(e);
   await w.store.markRefused(e.id);
   return outcome;
+}
+
+/** Events the runner sent a one-time code for (`<event id>-otp`): each STEP-UP's, and each asked at the door after a stop. */
+function codedIds(record: RunRecord): Set<string> {
+  return new Set(record.stepUps.map((s) => s.id.replace(/-otp$/, "")));
 }
 
 /** Events that never went through: refused after a stop, blocked, or stopped at their step-up. */
