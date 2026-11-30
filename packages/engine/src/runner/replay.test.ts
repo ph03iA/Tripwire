@@ -132,21 +132,23 @@ test("a failed insert publishes nothing from that event, so the record's counts 
   assert.equal(twice.findings.length, one.findings.length, "only the stored event's findings");
 });
 
-test("a failed step-up stops the attacker: their device is refused everywhere, and the account refuses unverified devices", async () => {
+test("a failed step-up stops the attacker: their device is refused everywhere, and the account asks unverified devices for a code", async () => {
   const big = (deviceId: string) => ({ amountMinor: 6_000_000, deviceId }); // ₹60,000 to a new bank: 0.6, so a STEP-UP
   const stream = [
     payout("z1", "2026-11-03T04:00:00.000Z", big("dev_new_phone")), // the owner on a new phone: passes, so it's verified
     payout("p1", "2026-11-03T05:00:00.000Z", big("dev_thief")), // the attacker: fails, so the account and dev_thief are locked
     login("l1", "2026-11-03T05:10:00.000Z", { accountId: other.id, deviceId: "dev_thief" }), // the thief's device, another account
-    payout("p2", "2026-11-03T05:20:00.000Z", big("dev_unknown")), // the account, from a device it never verified
-    payout("p3", "2026-11-03T05:30:00.000Z", big("dev_new_phone")), // the verified phone still works
+    payout("p2", "2026-11-03T05:20:00.000Z", big("dev_unknown")), // an attacker on a device the account never verified: fails the code
+    payout("p3", "2026-11-03T05:30:00.000Z", big("dev_new_phone")), // the verified phone gets no code at the door
+    payout("p4", "2026-11-03T05:40:00.000Z", big("dev_newer_phone")), // the owner on another new phone: passes the code at the door
   ];
   const record = await replayStream({ seed: 0, accounts: [acc, other], events: stream, labels: legit(stream, ["p1", "l1", "p2"]) });
   assert.equal(record.error, undefined);
   assert.deepEqual(record.decisions.map((d) => [d.eventId, d.action, d.outcome]),
-    [["z1", "STEP_UP", "passed"], ["p1", "STEP_UP", "failed"], ["p3", "STEP_UP", "passed"]]);
+    [["z1", "STEP_UP", "passed"], ["p1", "STEP_UP", "failed"], ["p3", "STEP_UP", "passed"], ["p4", "STEP_UP", "passed"]]);
   assert.deepEqual(record.denied.map((d) => [d.eventId, d.rule, d.stopEventId]), [["l1", "lock.device", "p1"], ["p2", "lock.unverified-device", "p1"]]);
-  assert.deepEqual(record.stepUps.map((s) => [s.id, s.passed]), [["z1-otp", true], ["p1-otp", false], ["p3-otp", true]]);
+  assert.deepEqual(record.stepUps.map((s) => [s.id, s.passed]), [["z1-otp", true], ["p1-otp", false], ["p2-otp", false], ["p3-otp", true], ["p4-otp", true]],
+    "one code per event: p4's STEP-UP is answered by the code it passed at the door");
   assert.equal(record.events, stream.length);
 });
 

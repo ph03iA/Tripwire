@@ -54,7 +54,7 @@ The brief asks for these two to stay separate. With a fresh `patterns` datapack 
 
 - **World simulator:** the runner may read the labels, but only to simulate the world: who holds the phone when an OTP is sent. Agents never see labels, scenario IDs or steps; they see only events, profiles and the `step_up_result` events the runner writes.
 - **No future data:** each event is inserted into Postgres when it is replayed, so no query can see a later event.
-- **Stops are final for the attacker:** after a BLOCK or a failed STEP-UP, later events from the device that triggered it are denied. So are payments and credential changes from devices not in the account's profile and not verified by a passed step-up. A denied event is never scored or stored.
+- **Stops are final for the attacker:** after a BLOCK or a failed STEP-UP, later events from the device that triggered it are denied on every account. Payments and credential changes from devices not in the account's profile and not verified by a passed step-up get a STEP-UP first: the owner passes and the device is verified, while an attacker fails, which is another stop. A denied event is never scored or stored.
 - **Prevention is measured, not assumed:** a chain counts as prevented only if the runner actually denied its takeover event.
 
 ## Data

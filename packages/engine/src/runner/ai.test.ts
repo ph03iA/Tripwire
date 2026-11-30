@@ -68,6 +68,22 @@ test("an AI signal on s1's successful login stops s1 and s5 at the login, two ph
   assert.ok(changed.every((d) => d.signalsUsed.some((key) => neverHappened.has(key.split("/")[0]!))), "its only evidence was an event that no longer happens");
 });
 
+/** What a model did in the AI run of 2026-11-30: flagged s1's probe of acc_0023, whose failed step-up then locked the account. */
+const probeFlagger: Reviewer = async ({ events }) => ({ calls: 1, model: "scripted",
+  proposed: events.filter((e) => e.id === "evt_000455").map((e) => ({ eventId: e.id, type: "credential_stuffing" as const, score: 0.8, evidence: "part of a spray" })) });
+
+test("after a stop locks acc_0023, the owner's new phone gets one code instead of 8 refusals", async () => {
+  const run = await replayStream(stream, undefined, { reviewer: probeFlagger });
+  const probe = run.decisions.find((d) => d.eventId === "evt_000455")!;
+  assert.deepEqual([probe.action, probe.outcome], ["STEP_UP", "failed"], "the probe is stopped");
+  // Regression: lock.unverified-device refused the owner's payments and reset from dev_c0fb61, a phone not in the profile.
+  assert.deepEqual(run.denied.filter((d) => d.accountId === "acc_0023"), []);
+  assert.deepEqual(run.stepUps.filter((s) => s.accountId === "acc_0023").map((s) => [s.id, s.passed]),
+    [["evt_000455-otp", false], ["evt_000903-otp", true]], "one code, on the new phone's first payment, which verifies it");
+  assert.equal(run.metrics!.legitRefused, 0);
+  assert.equal(run.metrics!.legitStepUps, rules.metrics!.legitStepUps + 1, "the code counts as friction");
+});
+
 test("a model that only repeats the rules at lower scores adds nothing", async () => {
   const echo: Reviewer = async ({ readings }) => ({ calls: 1, proposed: readings.map((r) => ({ eventId: r.eventId,
     type: rules.findings.find((f) => f.eventId === r.eventId && f.ruleId === r.ruleId)!.type, score: Math.max(0, r.score - 0.1), evidence: "again" })) });

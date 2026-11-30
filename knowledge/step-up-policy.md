@@ -33,4 +33,5 @@ The code goes to the phone on file, not to the person asking. Someone who passed
 ## After a stop
 
 - The device that triggered the stop is refused on every account.
-- The account refuses payments, password resets and account changes from any device that isn't in its profile and hasn't passed a step-up on it. The owner's own phone keeps working.
+- The account asks for a one-time code before payments, password resets and account changes from any device that isn't in its profile and hasn't passed a step-up on it. An owner on a new phone enters the code, and that phone is trusted on the account from then on. An attacker can't, and the failed step-up is another stop.
+- The owner's own phone keeps working without a code.

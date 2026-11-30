@@ -8,7 +8,10 @@ import type { AccountProfile, Label, TripwireEvent } from "../types.js";
 export const otpPasses = (label: Label) => !label.attack;
 
 export type DenyRule = "lock.device" | "lock.unverified-device";
-/** An event refused because of an earlier stop (PRD R2), with the rule that refused it and the stop it follows. */
+/**
+ * An event refused because of an earlier stop (PRD R2), with the rule that refused it and the stop it follows. Under
+ * `lock.unverified-device` it failed its code first.
+ */
 export type Denial = { eventId: string; accountId: string; rule: DenyRule; stopEventId: string };
 
 /** The events a stop guards on its account: payments and credential changes (R2). */
@@ -16,8 +19,8 @@ const isGuarded = (e: TripwireEvent) => e.kind === "transaction" || e.kind === "
 
 /**
  * Stops are final for the attacker (PRD R2). After a BLOCK or a failed step-up, the device that triggered it is
- * refused on every account, and the account refuses payments and credential changes from any device that isn't in
- * its profile or hasn't passed a step-up on it.
+ * refused on every account, and the account asks for a one-time code before a payment or credential change from any
+ * device that isn't in its profile and hasn't passed a step-up on it: the owner passes, and an attacker who fails is stopped.
  */
 export function locks(profile: (accountId: string) => AccountProfile | undefined) {
   const lockedDevices = new Map<string, string>(); // device → the stop that locked it
@@ -27,13 +30,16 @@ export function locks(profile: (accountId: string) => AccountProfile | undefined
     profile(accountId)?.knownDevices.some((d) => d.id === deviceId) === true || verified.get(accountId)?.has(deviceId) === true;
 
   return {
+    /** The device that triggered a stop is refused on every account. */
     deny(e: TripwireEvent): Denial | null {
-      const device = hasClient(e) ? e.deviceId : undefined;
-      const deviceStop = device === undefined ? undefined : lockedDevices.get(device);
-      if (deviceStop) return { eventId: e.id, accountId: e.accountId, rule: "lock.device", stopEventId: deviceStop };
-      const accountStop = lockedAccounts.get(e.accountId);
-      if (!accountStop || !isGuarded(e) || (device !== undefined && isTrusted(e.accountId, device))) return null;
-      return { eventId: e.id, accountId: e.accountId, rule: "lock.unverified-device", stopEventId: accountStop };
+      const stopEventId = hasClient(e) ? lockedDevices.get(e.deviceId) : undefined;
+      return stopEventId ? { eventId: e.id, accountId: e.accountId, rule: "lock.device", stopEventId } : null;
+    },
+    /** A payment or credential change on a stopped account, from a device it doesn't trust, needs a code first: the denial if the code fails. */
+    challenge(e: TripwireEvent): Denial | null {
+      const stopEventId = lockedAccounts.get(e.accountId);
+      if (!stopEventId || !isGuarded(e) || (hasClient(e) && isTrusted(e.accountId, e.deviceId))) return null;
+      return { eventId: e.id, accountId: e.accountId, rule: "lock.unverified-device", stopEventId };
     },
     stop(e: TripwireEvent) {
       if (hasClient(e) && !lockedDevices.has(e.deviceId)) lockedDevices.set(e.deviceId, e.id);
