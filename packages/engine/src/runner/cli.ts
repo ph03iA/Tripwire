@@ -72,8 +72,12 @@ async function aiRun(stream: Stream): Promise<AiRun> {
   return { reviewer: llmReviewer({ client, models: detection }), decider: llmDecider({ client, models: deciding, knowledge: localKnowledge() }) };
 }
 
-const requestsLeft = (models: ModelSpec[]) => models.reduce((n, m) => n + Math.max(0, m.limits.rpd - usedToday(m).requests), 0);
-const withEvidence = (r: RunRecord) => r.decisions.filter((d) => d.signalsUsed.length > 0).length;
+function requestsLeft(models: ModelSpec[]): number {
+  return models.reduce((n, m) => n + Math.max(0, m.limits.rpd - usedToday(m).requests), 0);
+}
+function withEvidence(r: RunRecord): number {
+  return r.decisions.filter((d) => d.signalsUsed.length > 0).length;
+}
 
 async function dryRun(stream: Stream, ai?: AiRun): Promise<RunRecord> {
   const dry = await replayStream(stream, dryMode(), ai);
