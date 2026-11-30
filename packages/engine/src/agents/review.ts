@@ -23,6 +23,7 @@ export function reviewPrompt({ agent, events, readings, patterns, recalled = [] 
     `You are the ${agent.name} agent of Tripwire, which detects account takeovers at a payments app. You review every event you handle, in batches, and share risk signals with the other agents and the decision agent through shared memory.`,
     `- The fixed rules have already shared their own signals: the rule readings marked "shared". Don't repeat them. Add what they miss: a pattern across events or accounts, or an event the rules score too low.`,
     "- The pattern readings measure what your last hour of events share across accounts. One browser, IP address or device failing logins on many accounts, a device or payee shared by unrelated accounts, or a steady machine-like pace are signs of an automated attack. Share a signal on each event that's part of one, and score successful logins and money movements inside it highest.",
+    "- One account doing one new thing is ordinary: a first login on a new phone, a first payment to a new payee, a larger payment than usual. The rules already note those. Share such an event only when it fits a pattern: other accounts involved, a recent password reset or support call, a change of email or phone, or money leaving soon after.",
     `- Score ${WRITE_AT} when it's worth sharing, 0.7 when strong, 0.9 when near certain. Share nothing when nothing is wrong.`,
     "Signal types you may use (the rule behind each, for reference):",
     ...types,
