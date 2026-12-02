@@ -53,10 +53,10 @@ test("an AI signal on s1's successful login stops s1 and s5 at the login, two ph
   assert.deepEqual([stoppedAt(run, "s1"), stoppedAt(run, "s5")], [2, 2]);
   const login = run.decisions.find((d) => d.eventId === "evt_000481")!;
   assert.deepEqual([login.trigger, login.action, login.outcome], ["signal", "STEP_UP", "failed"], "the model alone can't block");
-  assert.deepEqual(login.rulesApplied, ["login.ai-review", "policy.ai-cap"]);
+  assert.deepEqual(login.rulesApplied, ["login.ai-review.credential_stuffing", "policy.ai-cap"]);
   assert.match(login.reasoning, /Only the agents' models put it at BLOCK level/);
   assert.equal(run.metrics!.legitSensitiveBlocks, 0);
-  assert.ok(run.signals.filter((s) => s.ruleId === "login.ai-review").length >= 39);
+  assert.ok(run.signals.filter((s) => s.ruleId === "login.ai-review.credential_stuffing").length >= 39);
   // Stopping s1 at the login means its payout (evt_000483) never happens, so a legit event whose rules-mode risk came
   // from that payout's signal (evt_000807) rightly drops. Every other decision keeps at least its rules-mode risk.
   const neverHappened = new Set([...run.denied.map((d) => d.eventId), ...run.decisions.filter((d) => d.outcome === "failed" || d.outcome === "blocked").map((d) => d.eventId)]);
@@ -82,6 +82,21 @@ test("after a stop locks acc_0023, the owner's new phone gets one code instead o
     [["evt_000455-otp", false], ["evt_000903-otp", true]], "one code, on the new phone's first payment, which verifies it");
   assert.equal(run.metrics!.legitRefused, 0);
   assert.equal(run.metrics!.legitStepUps, rules.metrics!.legitStepUps + 1, "the code counts as friction");
+});
+
+test("two model signals of different types on one event both reach its decision, each with its own key", async () => {
+  const types = ["credential_stuffing", "failures_then_success"] as const;
+  const both: Reviewer = async ({ agent, events }) => ({ calls: 1, proposed: agent.name !== "login" ? [] : events.filter((e) => e.id === "evt_000481")
+    .flatMap((e) => types.map((type, i) => ({ eventId: e.id, type, score: 0.9 - i / 10, evidence: type }))) });
+  let keys: string[] = [];
+  const decider: Decider = async (input, lookup) => {
+    if (input.event.id === "evt_000481") keys = input.signals.map((s) => `${s.eventId}/${s.ruleId}`);
+    return allowAll(input, lookup);
+  };
+  const run = await replayStream(stream, undefined, { reviewer: both, decider });
+  const expected = types.map((type) => `evt_000481/login.ai-review.${type}`);
+  assert.deepEqual(run.signals.filter((s) => s.ruleId.includes(".ai-review")).map((s) => `${s.eventId}/${s.ruleId}`), expected, "both are shared");
+  assert.deepEqual(keys.filter((k) => k.includes(".ai-review")), expected, "they shared one key, so the decision lost the stronger one");
 });
 
 test("a model that only repeats the rules at lower scores adds nothing", async () => {

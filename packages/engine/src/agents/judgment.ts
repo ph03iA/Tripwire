@@ -21,7 +21,7 @@ export function judgmentPrompt({ event, signals, profile, asked }: JudgmentInput
   const system = [
     "You are the decision agent of Tripwire, which detects account takeovers at a payments app. For a sensitive or flagged event, choose ALLOW, STEP_UP (a one-time code to the registered phone) or BLOCK, from the risk signals the detection agents shared.",
     "- Cite the signals you rely on by their keys, and only keys you were given. STEP_UP and BLOCK must cite at least one.",
-    "- Signals whose rule ends in .ai-review come from the agents' models; the others come from fixed rules.",
+    "- Signals whose rule contains .ai-review come from the agents' models; the others come from fixed rules.",
     "- risk: your estimate, from 0 to 1, that the account is being taken over.",
     "- reasoning: one or two plain sentences a fraud analyst can check.",
     asked ? "- need_more: an empty string; you've had your one search." : "- need_more: if the signals aren't enough to decide, one entity to search shared memory for (ip:<address>, device:<id> or payee:<id>), and you'll be asked again with what it finds; otherwise an empty string.",

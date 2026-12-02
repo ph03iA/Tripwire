@@ -55,7 +55,7 @@ test("the reasoning names each signal, its rule and its account, and the input o
 });
 
 test("the agents' models can't ask for a code on weak signals alone, nor block on their own signals", () => {
-  const ai = (type: SignalType, score: number) => sig(type, score, { ruleId: "device.ai-review" });
+  const ai = (type: SignalType, score: number) => sig(type, score, { ruleId: `device.ai-review.${type}` });
   const weak = decide(login, [ai("new_device", 0.6)], profile);
   assert.deepEqual([weak.action, weak.cap, weak.risk], ["ALLOW", "ai-weak", 0.6], "a 0.6 model signal alone is allowed");
   assert.match(weak.reasoning, /It leans on weak signals from the agents' models, so it's allowed/);

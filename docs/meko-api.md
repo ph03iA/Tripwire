@@ -9,7 +9,7 @@ Read from docs.mekodata.ai on 2026-11-22. Pages: Datapack API, MCP Server refere
 | Write/read risk signals | **MCP** | `memory_add`, `memory_search`, `memory_update`, `memory_get_all` |
 | Search across memory + KB + conversations | **MCP** | `context_search` (results in separate `memory` / `knowledge_base` / `conversation` buckets, plus `match_quality` and `agent_hint`) |
 | Search playbooks, rules and approved patterns | **MCP** | `knowledgebase_search` (hybrid semantic + keyword). It is the only search that finds promoted patterns (K3). |
-| Decision traces | **MCP** | `conversation_create`, `conversation_add_message` (with `reasoning` and `plan`). `track_token_usage` exists for LLM spend, but Tripwire makes no LLM calls. |
+| Decision traces | **MCP** | `conversation_create`, `conversation_add_message` (with `reasoning` and `plan`). `track_token_usage` exists for LLM spend; Tripwire records its model calls itself, in the run record and `runs/llm-usage.jsonl`. |
 | Create datapacks | REST | `POST /datapacks`. MCP's `datapack_create` also needs a conversation, which needs a datapack (K9). |
 | Upload playbooks to the knowledge base | REST | `POST /datapacks/{id}/knowledge-bases/upload-url` with the file's SHA-256, then a multipart POST to storage (without the Meko key: the REST client sends it only to the API), then poll `document-status`. Bytes already stored answer `already_uploaded: true`, so `npm run upload-knowledge` re-sends only changed files. A changed file's older copies are deleted only once the new copy is indexed, so a failed upload never leaves the knowledge base without the file. |
 | Incident reports and pattern drafts | REST | `POST /datapacks/{id}/artifacts`, `GET /datapacks/{id}/artifacts/{content_hash}` |
