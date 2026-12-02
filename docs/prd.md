@@ -54,7 +54,7 @@ Who has this problem: fraud and risk teams at payment apps, wallets and neobanks
 | G3 | Remember attackers, with a human in control | s5 stopped earlier than s1; every learning has an approval |
 | G4 | Explain every decision | Anyone can explain a decision from the alert view in under 2 minutes |
 | G5 | Prove the value of shared memory | Meko ON vs OFF on the same held-out streams |
-| G6 | Cost nothing to run | Meko Free plan, no paid APIs |
+| G6 | Cost nothing to run | Meko Free plan, free tiers of Gemini and Groq, no paid APIs |
 
 **Non-goals:**
 - production deployment or scale
@@ -66,16 +66,19 @@ Who has this problem: fraud and risk teams at payment apps, wallets and neobanks
 - streaming infrastructure such as Kafka
 - a mobile app
 
-### Decision: no LLM on the critical path
+### Decision: AI agents on free tiers, with the rules as floor and guardrails (M2.5, 2026-11-27)
 
-Meko is the hackathon's only hard requirement, and running Tripwire must cost nothing (G6).
+The theme asks for agents, so the detection and decision agents are AI agents. Running Tripwire still costs nothing (G6), and Meko stays the shared memory between them.
 
-- **Decisions are deterministic.** Each agent scores its events with documented rules and Postgres counts. Where Meko is on, it adds the signals other agents shared and the approved patterns. The decision agent combines everything into one risk score and applies policy thresholds. Production fraud engines work this way, because decisions need millisecond latency. It also makes every metric exactly reproducible.
-- **The "why" comes from the decision record:** the signals used, the patterns matched, the rules applied, and a quoted passage from the knowledge-base playbook. Nothing is invented.
+- **Rules measure, models judge.** Each detection agent's rules score every event, and what they share is always shared (the floor). Its model reviews every event the agent handles, in batches, given the rules' readings and pattern readings that code measures: what the agent's last hour of events share across accounts, by browser, IP address, device, payee or caller phone. It adds the signals the rules miss, as `<agent>.ai-review`. It can raise an event's risk, never lower it.
+- **The decision agent's model decides** ALLOW, STEP-UP or BLOCK from the signals it may see, the account, the step-up policy and the playbooks. It cites the signals it relies on, and it may ask for one more memory search for a device, IP address or payee (`need_more`).
+- **Guardrails in code:** it cites only signals it was given; a STEP-UP or BLOCK cites at least one; travel alone on the owner's device never blocks; a BLOCK needs the rules' own signals to reach 0.8; a STEP-UP that uses a model signal needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more. An event with no signals is allowed without a model call. Two bad answers, or no model left, and the rules decide. Every cap and fallback is in the decision record, beside the rules' own answer.
+- **Free models,** chosen by `npm run llm-check` on seed-42 calls: Gemini 3.5 Flash-Lite for detection and 3.1 Flash-Lite for decisions, then Groq's gpt-oss models. A model that's out of quota or keeps failing hands over to the next, and a daily guard refuses a run today's quota can't hold.
+- **`--agents rules`** runs the rules alone: deterministic, free, and the baseline every AI result is reported against.
+- **The "why"** is the model's own reasoning, with the decision record: the cited signals, the caps, the rules' answer, and the quoted playbook and policy passages.
 - **Analyst conversations still happen.** Case notes are saved as Meko conversation turns that other agents can find with `context_search`. To ask questions about a case, analysts use Meko's portal chat (WorkbenchLM).
-- **Patterns are drafted from data:** the indicators a closed case shares (browser string, IP prefix, device, payee or bank account, order of signals, timing).
-- **Optional extra:** a free local model through Ollama to polish explanations (Could priority). Nothing depends on it.
-- **What we give up:** `track_token_usage` and a "tokens per decision" metric. We report Meko calls and context returned per decision instead.
+- **Patterns are drafted from data** (M3): the indicators a closed case shares (browser string, IP prefix, device, payee or bank account, order of signals, timing).
+- **Tokens:** every model call is recorded, per batch review and per decision, in the run record and `runs/llm-usage.jsonl`.
 
 ## 4. Users and stories
 
@@ -154,7 +157,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | ID | Requirement | Pri |
 | --- | --- | --- |
 | C1 | Runs on every sensitive event (credential or payout change: email, phone, password, payout method or 2FA; password reset, transfer, payout, card charge ≥ ₹10,000) and on any new signal ≥ 0.7. All other events are allowed without review, each with a one-line reason. | M |
-| C2 | Risk = noisy-OR of the strongest signal of each type in the last 72 hours. Policy: risk ≥ 0.8 is BLOCK, 0.5–0.8 is STEP-UP, anything lower is ALLOW. A known device plus travel alone is capped at STEP-UP. The policy text lives in the knowledge base (`step-up-policy.md`) and is mirrored in code. | M |
+| C2 | Risk = noisy-OR of the strongest signal of each type in the last 72 hours. Policy: risk ≥ 0.8 is BLOCK, 0.5–0.8 is STEP-UP, anything lower is ALLOW. A known device plus travel alone is capped at STEP-UP. With the AI agents, the decision agent's model estimates the risk and decides, within the guardrails above. The policy text lives in the knowledge base (`step-up-policy.md`) and is mirrored in code. | M |
 | C3 | Decision record: action, risk, signals used, patterns matched, rules applied, quoted passages from the matching fraud playbook and from the step-up policy (with document IDs), plain-English reason, latency. It also holds a retrieval record for every Meko search any agent made for this event: tool, datapack, query, returned IDs, used IDs, errors. | M |
 | C4 | Trace: one Meko conversation per case. Every STEP-UP and every BLOCK gets its own `conversation_add_message`, with the decision record as output plus `reasoning` and `plan`. The decision agent's searches pass the case's `conversation_id`, so the portal can show them under it (K11). The record lists every search either way. The dashboard links to the trace. | M |
 | C5 | Allow ledger: one trace turn per simulated day lists every ALLOW, reviewed or not, by event ID, with its reason, the signals behind it and any searches made for it. Every ALLOW is therefore explained in a Meko trace without a turn of its own. | M |
@@ -263,9 +266,10 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 
 | Area | Requirement |
 | --- | --- |
-| Cost | $0: Meko Free plan, no paid APIs |
-| Meko quota | Per ON run: at most 120 conversation calls (STEP-UP and BLOCK traces, case files, 14 allow-ledger turns) and 800 searches, checked by the M2 dry run before the first ON run. The Free plan allows 1,000 memory searches and 1,000 KB searches a month (K8), so it fits about one full ON run a month; the owner upgrades to Meko Standard when it runs out. Readers can still reproduce an ON run on a Free account. All 10 lifetime datapack slots: the default one and `tripwire-spike` (already used), 2 working ones, and 6 fresh `patterns` datapacks, because promoted patterns can't be deleted through the API (K7). None is spare. |
-| Reproducibility | Same seed and mode give the same decisions. Any variance from Meko indexing timing is measured and reported. |
+| Cost | $0: Meko Free plan, free tiers of Gemini and Groq, no paid APIs |
+| Meko quota | Per ON run: at most 120 conversation calls (STEP-UP and BLOCK traces, case files, 14 allow-ledger turns) and 800 searches, checked by the M2 dry run before the first ON run. The Free plan allows 1,000 memory searches and 1,000 KB searches a month (K8). Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents, plus 50–80 KB searches, so it fits two or three ON runs a month; the owner upgrades when it runs out. Readers can still reproduce an ON run on a Free account. All 10 lifetime datapack slots: the default one and `tripwire-spike` (already used), 2 working ones, and 6 fresh `patterns` datapacks, because promoted patterns can't be deleted through the API (K7). None is spare. |
+| Model quota | Free tiers, per model per day: 500 requests on each Gemini Flash-Lite model; 1,000 requests and 200K tokens on each Groq model. An AI run of seed 42 makes about 165 batch reviews and 100 decision calls. A guard refuses a run that today's quota can't hold. |
+| Reproducibility | With `--agents rules`, the same seed and mode give the same decisions. With `--agents llm`, model answers vary between runs: every model call is recorded, and results report the spread. Any variance from Meko indexing timing is measured and reported. |
 | Security | The Meko key lives in `.env` on the server side only. The static demo has no keys. All data is synthetic. |
 | Speed | A fast-mode run finishes in under 10 minutes |
 | Accessibility | Keyboard navigation, colorblind-safe risk colors that also carry text labels, WCAG AA contrast |

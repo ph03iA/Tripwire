@@ -25,7 +25,7 @@ These apply to every PR. CI enforces the first two.
    - security
    - accessibility
 6. **Agents never see ground truth.** Code under `src/agents/` may not import the generator, the runner or the metrics (ESLint `no-restricted-imports`). Only the runner (for OTP outcomes) and `metrics.ts` read labels.
-7. **Deterministic by default:** same seed and mode, same decisions. No `Date.now()` or `Math.random()` in decision paths. Time comes from the event being replayed.
+7. **Deterministic by default:** same seed and mode, same decisions with `--agents rules`. With `--agents llm` the models' answers vary, so every model call is recorded (the run record and `runs/llm-usage.jsonl`), and each model decision keeps the rules' own answer beside it. No `Date.now()` or `Math.random()` in decision paths. Time comes from the event being replayed.
 
 ## 2. Module map
 
@@ -41,7 +41,11 @@ packages/engine/src/
     index.ts               AGENTS, ownerOf(), detect(), noisyOr()
   knowledge/render.ts      renders knowledge/risk-rules.md from the agents' rules
   knowledge/upload.ts      uploads knowledge/ into tripwire-patterns; npm run upload-knowledge
-  agents/decision.ts       decision agent: triggers, risk, policy, reasoning (pure)
+  agents/decision.ts       decision agent: triggers, risk, policy, the caps (capAction), reasoning (pure)
+  agents/review.ts readings.ts batch.ts   AI detection (M2.5): batch prompt and checks, the floor, pattern readings and alarm, batching
+  agents/judgment.ts       AI decision (M2.5): prompt, answer checks, guardrails
+  llm/client.ts models.ts budget.ts   Gemini and Groq chat client (fetch, strict JSON), candidates and model lists, daily quota log and guard
+  llm/check.ts check-cli.ts            npm run llm-check: the same calls to every candidate model, scored against the labels
   signals/local.ts         OFF mode: each agent's own signals, in process
   signals/meko.ts          ON mode: everyone's signals through Meko, one search per event
   config.ts                env parsing and validation
@@ -51,6 +55,7 @@ packages/engine/src/
   runner/outcomes.ts       stops, step-ups, locks
   runner/trace.ts          run, case and ledger conversations, quotes, trace turns, the R8 audit
   runner/quota.ts          monthly quota guard
+  runner/review.ts decider.ts   ask the models in order with hand-over, retry once, fall back to the rules
   runner/cli.ts            npm run replay
   metrics.ts               scoring against labels
   ── later milestones ──
@@ -233,8 +238,8 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
   - Triggers per C1: every account change (email, phone, password, payout method, 2FA), password reset, transfer and payout, a card charge of ₹10,000 or more, and any event with a signal ≥ 0.7. Everything else is allowed without review, with a one-line reason.
   - It sees the signals its mode allows, through the same `SignalStore`: in OFF mode only the owning agent's, earlier and on the event itself; in ON mode everyone's. Earlier ones are already filtered to the same account, device, IP or payee within 72 h.
   - Risk is the noisy-OR of the strongest signal per type. A tie goes to the newer signal, then the lower event ID, so the input order never changes a decision.
-  - Policy: ≥ 0.8 BLOCK, 0.5–0.8 STEP-UP, else ALLOW. A known device plus travel alone is capped at STEP-UP: a BLOCK whose only signals are impossible travel, on a device in the profile. `knowledge/step-up-policy.md` states the same numbers, and a test checks it.
-  - The reason is a template over the decision record, so nothing is generated text. `rulesApplied` lists the rules behind the signals used, then the policy rule (`policy.block`, `policy.step-up`, `policy.allow` or `policy.travel-cap`).
+  - Policy: ≥ 0.8 BLOCK, 0.5–0.8 STEP-UP, else ALLOW. `capAction` holds the caps, for the rules' decisions and the model's alike. A known device plus travel alone is capped at STEP-UP: a BLOCK whose only signals are impossible travel, on a device in the profile. A BLOCK needs the rules' own signals to reach 0.8, else it's a STEP-UP. A STEP-UP that uses a model signal needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more, else it's an ALLOW. `knowledge/step-up-policy.md` states the same numbers, and a test checks it.
+  - In rules mode the reason is a template over the decision record, so nothing is generated text. In llm mode it's the model's own reasoning, plus the cap's sentence when one applied. `rulesApplied` lists the rules behind the signals used, then the policy rule (`policy.block`, `policy.step-up`, `policy.allow`, or the cap: `policy.travel-cap`, `policy.ai-cap`, `policy.ai-weak-cap`).
   - **Traces (`runner/trace.ts`):**
     - Each account gets one case conversation per run, opened at its first Meko call (`session_id` = hash of the run ID and `case:<account>`). `conversation_create` isn't counted in the quota (K8).
     - Each STEP-UP and BLOCK gets its own turn in the case (C4): the decision record as output, the reasoning, and a plan that ends with the outcome. Before it, two `knowledgebase_search` calls in `tripwire-patterns`, filed under the case, fetch the playbook passage and the policy passage it quotes (C3). The policy passage must come from `step-up-policy.md` and the playbook passage from one of the playbooks, by the document IDs the CLI reads before the run (`knowledgeDocuments`), and never from a learned pattern. A passage no search returned is listed in the decision's `missingQuotes`, and the CLI reports it. ALLOWs get no quotes.

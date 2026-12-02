@@ -29,13 +29,21 @@ context-con/
 
 ## Who does what
 
-Nothing on this list calls an LLM (see the PRD's decision). Every decision is deterministic, so runs are free and reproducible.
+With `--agents rules`, nothing on this list calls a model, and every decision is deterministic. With `--agents llm` (M2.5, see the PRD's decision), each detection agent's model also reviews its events and adds signals on top of its rules, and the decision agent's model decides within guardrails; see [AI agents](#ai-agents-m25) below.
 
 | Component | How it decides | Meko calls (ON mode) |
 | --- | --- | --- |
 | Login / Device / Txn / Support agents | Rules over their own events, plus Postgres counts and the account profiles. The device agent also sees every event that has client fields, alongside its owning agent. When their score is ≥ 0.2 they recall shared signals and approved patterns. A recalled signal counts only on an entity match inside the 72-hour window. | `memory_add` a **risk signal** when score ≥ 0.4. `memory_search` by account, device, IP or payee, scoped to the run with `run_id` (K2); `knowledgebase_search` on `patterns` for approved patterns (K3). Every search is recorded. |
 | Decision agent | Runs on every sensitive event and on any signal ≥ 0.7. Risk = noisy-OR of the strongest signal per type in the last 72h: ≥ 0.8 BLOCK, 0.5–0.8 STEP-UP, else ALLOW. Writes the "why" from the decision record, quoting the matching fraud playbook and the step-up policy. STEP-UPs and BLOCKs get their own trace turn; every ALLOW goes into the daily allow ledger. | `memory_search` (signals) and `knowledgebase_search` (playbook and policy passages, patterns), each with the case `conversation_id`; `conversation_create` / `conversation_add_message` with a fact-free user turn, the decision record as output, `reasoning` and `plan` |
 | Analyst agent | When a case closes, extracts the indicators the case shares (browser string, IP prefix, device, payee or bank, signal order, timing) into a pattern template, and writes an incident report. | Candidate pattern and incident report → `artifact_put` (no memory until approved; the case keeps its list of version hashes). Approve → approval conversation in `patterns`, `memory_add` linked to it, `memory_promote`, then confirm in the promoted list (K4). Reject → the draft is marked rejected. |
+
+### AI agents (M2.5)
+
+- **Batches.** Each detection agent queues the events it handles. A batch is reviewed when it holds 50 events, or at once when the event just added can't wait: it gets a decision with evidence on an account, device, IP address or payee the batch already holds, or it trips the pattern alarm (a successful login or sensitive event whose browser, IP address or device is shared by at least 5 accounts with at least 5 failed logins in the last hour). That's about 170 batch reviews per seed-42 run; reviewing on every reading would be 726. A review closed by a decision reuses that decision's memory search, so reviews make no Meko searches of their own. (A live AI run still made 351 memory searches against the rules' 311: it writes more signals, and more of them aren't indexed yet when an event searches.)
+- **What a review sees:** the batch, each event's rule readings marked shared or not, the pattern readings over the agent's last hour, and the signals the closing decision recalled. It answers in strict JSON. Event IDs and types are limited to the batch's and the agent's own.
+- **The floor.** A proposal is shared only when it scores 0.4 or more and beats every signal already on its event with its type. Rule signals are never changed.
+- **Decisions.** The decision agent's model gets the event, the account, the signals the decision may see, the step-up policy and the five playbooks. Its answer is checked, then capped (`capAction`, shared with the rules): no BLOCK on travel alone on the owner's device or without the rules' own signals at 0.8, and no STEP-UP that leans on weak model signals. A STEP-UP on rule signals is the model's own judgment, and stands. `need_more` runs one entity search, which in OFF mode reads only the owner agent's signals. The record keeps `decidedBy`, the rules' own answer, the guardrails, the search and the tokens, and the trace turn names the model.
+- **Models and hand-over.** `DETECTION_MODELS` and `DECISION_MODELS` in `llm/models.ts`. A bad answer is asked once more. A lasting failure (a 429 the client couldn't wait out, a refused key or request) takes a model out for the run; a passing one (a 5xx, a timeout) hands over that call only.
 
 Datapacks:
 - `signals`: signals, case conversations and the allow ledger. Cleared at the start of every ON run. Each run writes its signals under its own run conversation and recalls them with `run_id`, so runs never mix (K2).
@@ -134,16 +142,29 @@ type Retrieval = {
 type Decision = {
   eventId: string; accountId: string; ts: string; trigger: "sensitive" | "signal";
   action: "ALLOW" | "STEP_UP" | "BLOCK";
-  risk: number;           // noisy-OR, 0..1
-  capped: boolean;        // a BLOCK lowered to STEP-UP: travel only, on a profile device
-  signalsUsed: string[];  // "<eventId>/<ruleId>" of the strongest signal of each type
+  risk: number;           // 0..1: the noisy-OR, or in llm mode the model's own estimate
+  capped: boolean;        // the action was lowered by a cap, named in rulesApplied (policy.travel-cap, policy.ai-cap, policy.ai-weak-cap)
+  signalsUsed: string[];  // "<eventId>/<ruleId>" of the strongest signal of each type, or in llm mode those the model cited
   rulesApplied: string[]; // those signals' rules, then the policy rule
   quotes: { documentId: string; text: string }[];  // playbook + step-up policy passages, on a STEP-UP or BLOCK (ON only)
   retrievals: Retrieval[];                          // every Meko search made for this event
-  reasoning: string;      // the plain-English "why", a template over the fields above, also sent to Meko
+  reasoning: string;      // the plain-English "why", also sent to Meko: a template over the fields above, or in llm mode the model's own
   conversationId?: string;
   outcome: "allowed" | "passed" | "failed" | "blocked";
   latencyMs: number;
+  // llm mode only
+  decidedBy?: string;                                // the model, or "rules" when none decided
+  rules?: { action: Action; risk: number };          // what the rules alone would have done
+  guardrails?: string[];                             // every cap or fallback that shaped the decision
+  needMore?: { entity: string; found: number };      // the one extra search the model asked for
+  modelCalls?: number; tokens?: TokenUsage;
+};
+
+type Review = {            // llm mode: one batch a detection agent's model reviewed
+  agent: AgentName; reason: "decision" | "alarm" | "size" | "end"; closedBy: string; events: number; promptChars: number;
+  model?: string; calls: number; tokens?: TokenUsage;
+  proposed: number; added: number;                   // signals it proposed, and those shared on top of the rules'
+  fallback?: string;                                 // why the rules' signals stood alone
 };
 ```
 

@@ -8,7 +8,9 @@ A takeover happens in small steps: a burst of failed logins, a new device, an em
 ## How it works
 Four detection agents (login, device, transaction, support) write **risk signals** to shared Meko memory and read each other's. A decision agent turns them into **ALLOW / STEP-UP / BLOCK**, and every decision is saved with its reasoning as a Meko decision trace. When an analyst approves a confirmed attack pattern, it is promoted to a Meko learning, so the next attacker using the same tactics is caught earlier.
 
-Decisions are deterministic (rules + shared memory + approved patterns), so Tripwire runs on Meko's Free plan with no paid APIs and every result is reproducible.
+Each agent has two halves. Its rules measure every event, and what they share is always shared: they're the floor. With `--agents llm`, its model also reviews every event in batches and adds what the rules miss, such as one browser failing logins on many accounts, and the decision agent's model weighs the signals against the step-up policy and the playbooks, inside guardrails that code enforces. `--agents rules` runs the rules alone: deterministic, and the baseline every AI result is compared with. Nothing costs money: Meko's Free plan and free tiers of Gemini and Groq.
+
+On seed 42, with Meko on, the AI agents stop the credential-stuffing attacks (s1, and the repeat attacker s5) at the attacker's login, a phase earlier than the rules, with no legit customer blocked. The cost was friction: legit customers asked for a code went from 17 to 31 of 259 sensitive events. A cap added since brings that to 12 when the same run is replayed ([results](docs/results.md)).
 
 | Doc | What's in it |
 | --- | --- |
@@ -18,7 +20,7 @@ Decisions are deterministic (rules + shared memory + approved patterns), so Trip
 | [Technical design](docs/design.md) | Layout, agents, event schema, scenarios |
 | [Meko API notes](docs/meko-api.md) | How Meko is called from TypeScript, Free-plan limits |
 | [Week-1 checks](docs/spikes.md) | What the live Meko API does: answers to K1–K11 |
-| [Results](docs/results.md) | Seed 42 so far: Meko ON vs OFF, live and dry, with what Meko's memory did |
+| [Results](docs/results.md) | Seed 42 so far: the rules and the AI agents, with Meko OFF and ON, and what Meko's memory did |
 
 ## Synthetic data
 ```bash
@@ -37,8 +39,12 @@ npm run knowledge                        # regenerates knowledge/risk-rules.md a
 npm run upload-knowledge                 # uploads knowledge/ into the tripwire-patterns datapack; needs MEKO_API_KEY
 npm run replay -- --seed 42 --meko dry   # the ON pipeline against an in-process stand-in: the Meko calls a live run needs
 npm run replay -- --seed 42 --meko on    # shared signals, traces and the allow ledger in your Meko account; spends quota
+npm run replay -- --seed 42 --agents llm # the AI agents, with any --meko mode; spends free Gemini and Groq quota
+npm run llm-check                        # the same test calls to every candidate model, scored against the labels
 ```
 OFF mode needs no account and makes no network calls. ON mode needs `MEKO_API_KEY` in `.env`, the `tripwire-signals` and `tripwire-patterns` datapacks, and the knowledge docs uploaded. It runs the dry pass first and refuses to start if the run could break the per-run ceiling or go over this month's Meko quota. Only one ON run at a time can use the signals datapack. A run on seed 42 makes about 700 Meko calls, at about a second each. The upload sends only files whose bytes changed, and spends no search quota.
+
+The AI agents need `GEMINI_API_KEY` and `GROQ_API_KEY` in `.env`; the free tiers are enough. A run counts its model calls first and refuses to start when today's free quota can't hold them. Only the synthetic events are sent; Google uses free-tier prompts to improve its products.
 
 ## Check Meko
 ```bash
@@ -78,6 +84,7 @@ Milestones are in the [build plan](docs/plan.md).
 - [x] M0: Meko account, `signals` / `patterns` datapacks, week-1 checks (the quota's reset day is still unknown)
 - [x] M1: Postgres store, knowledge docs and their upload, runner, all four detection agents (OFF mode)
 - [ ] M2: live slice: shared signals, decision agent, traces; s2 stopped in Meko. Built; the first live run stopped s2 at the reset ([results](docs/results.md)).
+- [x] M2.5: AI agents on free-tier models, on top of the rules and inside guardrails ([results](docs/results.md))
 - [ ] M3: analyst agent, approvals → learnings, repeat attacker stopped earlier
 - [ ] M4–M5: dashboard
 - [ ] M6: held-out evaluation, walkthroughs, docs
