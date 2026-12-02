@@ -48,6 +48,19 @@ test("guardrails: travel alone on the owner's device never blocks, and a BLOCK n
   assert.deepEqual(guarded(judgment({ action: "STEP_UP", cites: [keyOf(travel)] }), e, [travel], profile).used, [travel]);
 });
 
+test("a model's STEP-UP on rule signals stands; one that leans on a weak model signal needs more behind it", () => {
+  const change = sig("support.sensitive-change", "sensitive_change", 0.4);
+  const weakAi = sig("device.ai-review", "new_device", 0.5);
+  const stepUp = (...on: RiskSignal[]) => guarded(judgment({ action: "STEP_UP", risk: 0.55, cites: on.map(keyOf) }), e, [change, weakAi], profile);
+  const own = stepUp(change); // #20's first version allowed this one, blaming model signals it didn't use
+  assert.deepEqual([own.action, own.cap, own.reasoning], ["STEP_UP", undefined, "Far from home."], "its own judgment, on a rule signal");
+  assert.deepEqual([stepUp(change, weakAi).action, stepUp(change, weakAi).cap], ["ALLOW", "ai-weak"], "it leans on a weak model signal");
+  const strong = sig("login.ai-review", "credential_stuffing", 0.7);
+  assert.equal(guarded(judgment({ action: "STEP_UP", risk: 0.7, cites: [keyOf(strong)] }), e, [strong], profile).action, "STEP_UP", "0.7 is enough");
+  const half = sig("txn.payout-new-bank", "payout_new_bank", 0.6);
+  assert.equal(guarded(judgment({ action: "STEP_UP", risk: 0.7, cites: [keyOf(weakAi)] }), e, [half, weakAi], profile).action, "STEP_UP", "the rules reach 0.5");
+});
+
 test("need_more names one entity: a device, an IP address or a payee", () => {
   assert.equal(namesEntity("device:dev_home")!(travel), true);
   assert.equal(namesEntity("ip:27.55.1.1")!(travel), true);

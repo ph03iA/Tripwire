@@ -58,7 +58,7 @@ test("the agents' models can't ask for a code on weak signals alone, nor block o
   const ai = (type: SignalType, score: number) => sig(type, score, { ruleId: "device.ai-review" });
   const weak = decide(login, [ai("new_device", 0.6)], profile);
   assert.deepEqual([weak.action, weak.cap, weak.risk], ["ALLOW", "ai-weak", 0.6], "a 0.6 model signal alone is allowed");
-  assert.match(weak.reasoning, /Only weak signals from the agents' models put it at STEP-UP level/);
+  assert.match(weak.reasoning, /It leans on weak signals from the agents' models, so it's allowed/);
   assert.deepEqual(decide(login, [ai("new_device", 0.7)], profile).action, "STEP_UP", "0.7 from a model is enough for a code");
   assert.deepEqual(decide(login, [sig("shared_device", 0.5), ai("new_device", 0.4)], profile).action, "STEP_UP", "the rules' own 0.5 is enough");
   const twoWeak = decide(login, [ai("new_device", 0.6), ai("shared_device", 0.6)], profile);
