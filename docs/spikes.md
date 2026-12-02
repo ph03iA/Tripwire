@@ -67,5 +67,5 @@ The Free plan allows 10 datapacks, ever, and this uses all of them:
 
 ## Still open
 
-- The day the monthly quota resets. The Usage page doesn't show it.
+- The day the monthly quota resets. The Usage page doesn't show it. It isn't the 1st: on 2026-12-02 the November count was still running, and Meko refused the search after the 1,000th with `free_tier_limit_reached`. The quota guard (`runner/quota.ts`) still assumes the 1st, so it let that run start; it changes with the plan's new limits.
 - AMP (K5): the recommendation is to keep PGlite.

@@ -48,7 +48,7 @@ The REST API has **no** memory-add, memory-search or knowledge-search endpoints.
 | Artifacts | 5 MB each, expire 30 days after last access |
 | REST rate | 60 req/min per key (burst 10, `Retry-After: 60`), 10 req/s per IP (burst 20) |
 | AMP compute | 0.5 vCPU (K5) |
-| Monthly reset date | Not documented and not on the Usage page; ask on Discord (K8) |
+| Monthly reset date | Not documented and not on the Usage page; ask on Discord (K8). **Not the 1st:** on 2026-12-02 the November count was still running. It stood at 990 memory searches; a run's first 10 were accepted and the 11th got `free_tier_limit_reached`. |
 
 A 2,000-event run can't call Meko for every event. Agents score events locally, and only risk signals, non-trivial decisions and patterns reach Meko. Each run is also recorded to `runs/*.json`, so dashboard replays and metrics don't spend quota.
 
