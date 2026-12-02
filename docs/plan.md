@@ -76,8 +76,8 @@ Exit check: `npm run replay -- --seed 42 --meko off` writes signals and a `runs/
 | ✅ Detection agents review every event in batches on top of the rules floor, with pattern readings and the pattern alarm (#16, #18) | A1–A7 |
 | ✅ The decision agent's model decides within guardrails, with `need_more` and the rules as fallback (#17) | C1–C3 |
 | ✅ After a stop, an unverified device gets a code instead of a refusal (#19) | R2 |
-| ✅ Weak model signals alone can't ask for a code; a passing model failure keeps the model (#20) | C2 |
-| ✅ AI runs of seed 42: three with Meko off, one live with Meko on ([results](results.md)) | §8 |
+| ✅ Weak model signals can't ask for a code; a passing model failure keeps the model (#20) | C2 |
+| ✅ AI runs of seed 42: two with Meko off, one live with Meko on ([results](results.md)) | §8 |
 | Re-measure #20 on a live run once the quota allows | §8 |
 
 ### M3 Memory pays off (Dec 14–20)

@@ -17,18 +17,19 @@ The same stream, with the rules alone and with the AI agents (`--agents llm`), w
 | Legit events refused after a stop | 0 | 0 | 8 | 0 | 0 |
 | AI signals on legit events | – | 103 | 83 | – | 119 |
 
-Runs: `42-off-llm-2026-11-30T10-37-47-849Z`, `42-off-llm-2026-11-30T11-00-19-325Z`, `42-on-2026-11-26T17-17-27-003Z` and `42-on-llm-2026-11-30T12-20-11-897Z`. Each AI run made about 165 batch reviews (Gemini 3.5 Flash-Lite) and 100 decision calls, with about 590K input tokens, all on free tiers.
+Runs: `42-off-llm-2026-11-30T10-37-47-849Z`, `42-off-llm-2026-11-30T11-00-19-325Z`, `42-on-2026-11-26T17-17-27-003Z` and `42-on-llm-2026-11-30T12-20-11-897Z`. Each AI run made about 165 batch reviews (Gemini 3.5 Flash-Lite, about 590K input tokens) and 100 decision calls (about 240K), all on free tiers.
 
 What it shows:
 - **The spray is caught at the login.** With the pattern readings, the login agent's model flags s1's spray (one browser, 16 accounts, failures 40 s apart) and the attacker's successful login, so s1 and s5 are stopped two phases earlier than the rules with Meko off, and one earlier than the rules with Meko on.
 - **No legit customer is blocked** in any run.
-- **Friction is the cost.** With Meko on, every decision sees every agent's signals, so the detection models' weak flags on legit customers reached many decisions: 26 of the AI run's 34 legit step-ups cite one. #20 caps that: a STEP-UP needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more. Replayed on the signals each decision saw, the live run's legit step-ups go from 34 to 15, and all 6 attack step-ups stay. A live run will measure it.
-- **The decision model mostly agrees with the rules** on the same signals. With Meko off, Gemini 3.1 Flash-Lite changed 15 of 101 decisions: 8 fewer legit step-ups, 7 more. In the live run gpt-oss-120b made every decision, because one passing failure took Gemini 3.1 Flash-Lite out for the run; #20 fixes that.
+- **Friction is the cost.** With Meko on, every decision sees every agent's signals, so the detection models' flags on legit customers reach many more decisions: 26 of the AI run's 34 legit step-ups use one, 22 of them only weak ones (0.4–0.6). #20 caps that: a STEP-UP that uses a model signal needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more. An offline replay of the live run from its record (its own searches, signals and judgments) gives back all 270 decisions and every metric on the code that made it. On #20 it gives 15 legit step-ups instead of 34, and 12 on sensitive events (4.6%) instead of 31, with the same 7 attack stops at the same phases. How the model reacts to the new policy text isn't measured until a live run.
+- **The decision model mostly agrees with the rules** on the same signals. With Meko off, Gemini 3.1 Flash-Lite changed 15 of 101 decisions: 8 legit step-ups removed, 6 added, and one attack event allowed (a failed login in the spray; s1 was still stopped at its login). In the live run gpt-oss-120b made every decision and changed 3, all legit step-ups removed. One passing failure had taken Gemini 3.1 Flash-Lite out for the run; #20 fixes that.
+- **More signals, more repeat searches.** The live AI run made 351 memory searches against the rules' 311. The extra ones are almost all repeats for signals Meko hadn't indexed yet (74 against 37), since the run wrote 371 signals against 149. Knowledge-base searches went from 50 to 82: two for each STEP-UP or BLOCK.
 
 Caveats:
 - **One run per version.** Model answers vary between runs.
 - **The detection-fix column** also carries a decision change that was reverted: the model raised its risk numbers to keep stepping customers up, and one fallback to the rules locked an account whose owner was then refused 8 times. Its decision numbers don't describe main, and #19 has since replaced those refusals with a code.
-- **The Meko-off AI runs predate #18 and #19.** The live run includes both.
+- **The first Meko-off AI run predates #18, and both predate #19.** The live run includes both.
 
 ## Seed 42, M2 (2026-11-26)
 
