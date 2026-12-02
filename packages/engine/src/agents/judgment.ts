@@ -88,7 +88,7 @@ export function namesEntity(entity: string): ((s: RiskSignal) => boolean) | unde
 
 /**
  * The guardrails code applies to a valid judgment, the same caps the rules obey (`capAction`): no BLOCK on travel
- * alone on the owner's device or on the models' signals alone, and no STEP-UP on weak model signals alone. The verdict
+ * alone on the owner's device or on the models' signals alone, and no STEP-UP that leans on weak ones. The verdict
  * uses the cited signals, the model's risk and its reasoning.
  */
 export function guarded(j: Judgment, e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined): Verdict {
