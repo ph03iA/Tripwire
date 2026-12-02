@@ -1,5 +1,5 @@
 import type { AccountProfile, RiskSignal, TripwireEvent } from "../types.js";
-import { type Action, CAP_REASON, capFor, type Verdict } from "./decision.js";
+import { type Action, CAP_REASON, capAction, type Verdict } from "./decision.js";
 import { describe, type Prompt } from "./review.js";
 
 /**
@@ -87,14 +87,14 @@ export function namesEntity(entity: string): ((s: RiskSignal) => boolean) | unde
 }
 
 /**
- * The guardrails code applies to a valid judgment, the same caps the rules obey: travel alone on a device in the
- * profile never blocks (C2), and a BLOCK needs the rules' own evidence, so one that only the models' signals reach is a
- * STEP-UP (which still stops an attacker). The verdict uses the cited signals, the model's risk and its reasoning.
+ * The guardrails code applies to a valid judgment, the same caps the rules obey (`capAction`): no BLOCK on travel
+ * alone on the owner's device or on the models' signals alone, and no STEP-UP that leans on weak ones. The verdict
+ * uses the cited signals, the model's risk and its reasoning.
  */
 export function guarded(j: Judgment, e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined): Verdict {
   const used = j.cites.map((key) => signals.find((s) => keyOf(s) === key)!);
-  const cap = j.action === "BLOCK" ? capFor(e, signals, used, profile) : undefined;
-  return { action: cap ? "STEP_UP" : j.action, risk: j.risk, used, capped: cap !== undefined, ...(cap && { cap }),
+  const { action, cap } = capAction(j.action, e, signals, used, profile);
+  return { action, risk: j.risk, used, capped: cap !== undefined, ...(cap && { cap }),
     reasoning: `${j.reasoning}${cap ? CAP_REASON[cap] : ""}` };
 }
 

@@ -8,6 +8,13 @@ export class LlmError extends HttpError {
   override name = "LlmError";
 }
 
+const LASTING = new Set([400, 401, 403, 404, 429]);
+/**
+ * A failure that will repeat for the rest of a run: a quota or rate limit the client couldn't wait out (429), a key the
+ * provider refuses (401, 403), or a request it rejects (400, 404). A 5xx, a timeout or a dropped connection is passing.
+ */
+export const isLastingFailure = (err: unknown) => err instanceof LlmError && LASTING.has(err.status ?? 0);
+
 export type JsonSchema = Record<string, unknown>;
 export type ChatRequest = { model: ModelSpec; system: string; user: string; schemaName: string; schema: JsonSchema; maxTokens?: number };
 export type TokenUsage = { input: number; cached: number; output: number; total: number };
