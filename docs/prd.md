@@ -266,8 +266,8 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 
 | Area | Requirement |
 | --- | --- |
-| Cost | $0: Meko Free plan, free tiers of Gemini and Groq, no paid APIs |
-| Meko quota | Per ON run: at most 120 conversation calls (STEP-UP and BLOCK traces, case files, 14 allow-ledger turns) and 800 searches, checked by the M2 dry run before the first ON run. The Free plan allows 1,000 memory searches and 1,000 KB searches a month (K8). Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents, plus 50–80 KB searches, so it fits two or three ON runs a month; the owner upgrades when it runs out. Readers can still reproduce an ON run on a Free account. All 10 lifetime datapack slots: the default one and `tripwire-spike` (already used), 2 working ones, and 6 fresh `patterns` datapacks, because promoted patterns can't be deleted through the API (K7). None is spare. |
+| Cost | $0: Meko's Standard tier (free for ContextCon; one ON run also fits the Free plan), free tiers of Gemini and Groq, no paid APIs |
+| Meko quota | Per ON run: at most 120 conversation calls (STEP-UP and BLOCK traces, case files, 14 allow-ledger turns) and 800 searches, checked by the M2 dry run before the first ON run. Since 2026-12-05 the account is on Meko's free Standard tier for ContextCon teams, until Jan 31, 2027: 5,000 memory searches, 5,000 KB searches and 10,000 conversation messages a month. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents, plus 50–80 KB searches, so about ten fit in a month. Readers can still reproduce an ON run on a Free account, which allows 1,000 of each search a month (K8). Datapacks: the default one and `tripwire-spike` (already used), 2 working ones, and a fresh `patterns` datapack for each of the 6 evaluation runs, because promoted patterns can't be deleted through the API (K7). That's all 10 the Free plan allows; Standard allows 50. |
 | Model quota | Free tiers, per model per day: 500 requests on each Gemini Flash-Lite model; 1,000 requests and 200K tokens on each Groq model. An AI run of seed 42 makes about 165 batch reviews and 100 decision calls. A guard refuses a run that today's quota can't hold. |
 | Reproducibility | With `--agents rules`, the same seed and mode give the same decisions. With `--agents llm`, model answers vary between runs: every model call is recorded, and results report the spread. Any variance from Meko indexing timing is measured and reported. |
 | Security | The Meko key lives in `.env` on the server side only. The static demo has no keys. All data is synthetic. |
@@ -278,7 +278,7 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 ## 10. Assumptions and constraints
 
 - Solo build over about 8 weeks, with lower capacity over the holidays (Dec 24 – Jan 1).
-- Meko Free plan. If quota runs short, ask for credits on the Meko Discord.
+- Meko's free Standard tier for ContextCon teams, until Jan 31, 2027. The Free plan's searches ran out on 2026-12-02.
 - Node and TypeScript throughout; React + Vite for the dashboard.
 
 ## 11. Risks and open questions
