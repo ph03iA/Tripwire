@@ -3,9 +3,9 @@ import { defaultRun, loadRun, loadRuns, useLoad, useRoute } from "./data";
 import type { RunSummary } from "./engine";
 import { indexRun, type RunIndex } from "./model/run";
 import { Account } from "./pages/Account";
+import { DecisionPage } from "./pages/Decision";
 import { Feed } from "./pages/Feed";
 import { Overview } from "./pages/Overview";
-import { Placeholder } from "./pages/Placeholder";
 import { href, type Page, type Route } from "./route";
 import { Nav } from "./ui/Nav";
 
@@ -14,7 +14,7 @@ const PAGES: { [K in Page["name"]]: (p: PageProps<K>) => ReactNode } = {
   overview: (p) => <Overview run={p.run} runs={p.runs} />,
   feed: (p) => <Feed key={p.run.record.runId} run={p.run} />, // a new run starts its playback over
   account: (p) => <Account run={p.run} accountId={p.page.accountId} />,
-  decision: (p) => <Placeholder run={p.run} title={`Decision on ${p.page.eventId}`} />,
+  decision: (p) => <DecisionPage run={p.run} eventId={p.page.eventId} />,
 };
 
 export function App() {

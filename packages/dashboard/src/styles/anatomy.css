@@ -1,0 +1,483 @@
+/* The decision page (U3): the verdict, the record down the side with numbered callouts, and the notes that take it apart. */
+
+/* ---------- the head ---------- */
+.anatomy-head {
+  display: grid;
+  gap: 22px;
+  margin-bottom: 64px;
+}
+
+.anatomy-head__verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.22em;
+  font-weight: 300;
+  font-size: clamp(56px, 9vw, 128px);
+  line-height: 0.95;
+  letter-spacing: -0.05em;
+}
+
+.anatomy-head__verdict .shape {
+  width: 0.56em;
+  height: 0.56em;
+  filter: drop-shadow(0 0 18px currentColor);
+}
+
+.anatomy-head__risk {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-weight: 300;
+  letter-spacing: -0.07em;
+}
+
+.anatomy-head__why {
+  display: grid;
+  gap: 8px;
+  max-width: 920px;
+  margin-top: 8px;
+  padding: 18px 22px;
+}
+
+.anatomy-head__why blockquote {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.65;
+}
+
+/* ---------- the record and the notes ---------- */
+.anatomy {
+  display: grid;
+  grid-template-columns: minmax(300px, 372px) minmax(0, 1fr);
+  align-items: start;
+  gap: 64px;
+}
+
+.record {
+  position: sticky;
+  top: 92px;
+  padding: 14px 18px 6px;
+}
+
+.record__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.record__row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13px;
+}
+
+.record__row:last-child {
+  border-bottom: 0;
+}
+
+.record__row dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.record__row dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.callout {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(200, 245, 96, 0.55);
+  border-radius: 50%;
+  color: var(--lime);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.note {
+  padding: 28px 0 56px;
+  border-top: 1px solid var(--hairline);
+}
+
+.note:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.note__title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.note__title .callout {
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
+}
+
+.note__lede {
+  max-width: 640px;
+  margin-bottom: 22px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* ① signals, by agent */
+.agents4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.agent4 {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 16px 18px;
+}
+
+.agent4 h3 {
+  font-size: 11px;
+}
+
+.signal {
+  display: grid;
+  gap: 6px;
+}
+
+.signal + .signal {
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+.signal__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.signal__evidence {
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.signal__meta {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ② how the risk adds up */
+.riskbar {
+  display: grid;
+  gap: 28px;
+  margin: 0;
+  padding-top: 26px;
+}
+
+.riskbar__track {
+  position: relative;
+  height: 18px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+
+.riskbar__seg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-right: 2px solid var(--bg);
+}
+
+.riskbar__seg:first-child {
+  border-radius: 5px 0 0 5px;
+}
+
+.riskbar__tone--0 { background: #ededef; }
+.riskbar__tone--1 { background: #a1a1a8; }
+.riskbar__tone--2 { background: #74747c; }
+.riskbar__tone--3 { background: #55555c; }
+
+.riskbar__tone--meko {
+  background: var(--violet);
+  box-shadow: 0 0 18px rgba(167, 139, 250, 0.45);
+}
+
+/* the policy lines, labelled above the bar */
+.riskbar__line {
+  position: absolute;
+  top: -7px;
+  bottom: -7px;
+  border-left: 1px dashed currentColor;
+}
+
+.riskbar__line--stepup { color: var(--stepup); }
+.riskbar__line--block { color: var(--block); }
+
+.riskbar__line span {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  transform: translateX(-50%);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+/* where the signals end: the rules' risk, labelled below */
+.riskbar__end {
+  position: absolute;
+  top: calc(100% + 10px);
+  transform: translateX(-50%);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.riskbar__end::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  height: 6px;
+  border-left: 1px solid var(--text);
+}
+
+/* the model's own risk, on an AI run */
+.riskbar__model,
+.riskbar__tick {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--lime);
+  box-shadow: 0 0 10px var(--lime);
+}
+
+.riskbar__model {
+  position: absolute;
+  top: -6px;
+  bottom: -6px;
+  margin-left: -1.5px;
+}
+
+.riskbar__tick {
+  display: inline-block;
+  height: 14px;
+  margin-right: 10px;
+  vertical-align: -2px;
+}
+
+.riskbar__legend {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.riskbar__legend li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 13px;
+}
+
+.riskbar__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.riskbar__formula {
+  padding: 12px 14px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.riskbar__note {
+  font-size: 14px;
+}
+
+/* ③ the policy, and who decided */
+.policy {
+  display: grid;
+  gap: 16px;
+}
+
+.policy__rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  font-size: 15px;
+}
+
+.policy__rule .mono {
+  padding: 3px 10px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  font-size: 12.5px;
+}
+
+.who {
+  display: grid;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.who__guardrail {
+  padding: 8px 12px;
+  border-left: 2px solid var(--stepup);
+  border-radius: 0 8px 8px 0;
+  background: rgba(245, 181, 68, 0.06);
+  font-size: 12.5px;
+}
+
+/* ④ what it quotes */
+.quotes {
+  display: grid;
+  gap: 14px;
+}
+
+.quote {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 16px 20px;
+  border-left: 2px solid var(--violet);
+  border-radius: 0 12px 12px 0;
+  background: linear-gradient(90deg, rgba(167, 139, 250, 0.08), rgba(167, 139, 250, 0.015) 70%);
+}
+
+.quote figcaption {
+  color: var(--violet);
+}
+
+.quote blockquote {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+
+.quote--missing {
+  padding: 14px 18px;
+  font-size: 14px;
+}
+
+/* ⑤ the pattern it matched */
+.pattern {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 18px 20px;
+  border-color: rgba(167, 139, 250, 0.3);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.pattern__title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+}
+
+/* ⑥ the searches */
+.searches {
+  border-top: 1px solid var(--hairline);
+}
+
+.search {
+  display: grid;
+  gap: 6px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.search__query {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.search__got {
+  font-size: 12.5px;
+}
+
+/* ⑦ the trace */
+.trace {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.trace__id {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.trace__id code {
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.copy {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.copy:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+@media (max-width: 1000px) {
+  .anatomy {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 48px;
+  }
+  .record {
+    position: static;
+  }
+}
+
+@media (max-width: 640px) {
+  .agents4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .record__row {
+    grid-template-columns: 100px minmax(0, 1fr);
+  }
+}

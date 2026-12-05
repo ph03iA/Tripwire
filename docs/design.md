@@ -20,8 +20,8 @@ context-con/
       learning/             indicators.ts, analyst.ts (M3)
       run.ts                world simulator: replays events, applies outcomes, --meko on|off, writes runs/<id>.json
       metrics.ts            scores a run against the labels
-      server.ts             Hono + SSE for the dashboard; approve/reject patterns; holds the API key
-    dashboard/              React + Vite: feed, timeline, alert "why", patterns, metrics, replay
+      server/               Hono for the dashboard: serves the run records; approve/reject patterns; holds the API key
+    dashboard/              React + Vite: homepage, live feed, account timeline, decision anatomy; patterns, metrics, replay (M5)
   knowledge/                fraud playbooks, risk rules, step-up policy (.md) → `patterns` knowledge base
   data/                     events.jsonl, labels.json, accounts.json (seed 42 committed)
   runs/                     recorded runs, so replay and metrics cost no Meko quota

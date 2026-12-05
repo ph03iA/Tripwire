@@ -114,12 +114,12 @@ Generator ──► Runner ──► Detection agents ──► Decision agent �
 ```
 
 1. The generator writes a seeded stream and separate ground-truth labels (done).
-2. The runner replays events in time order: fast for metrics, paced for the demo.
+2. The runner replays events in time order, as fast as it can. For the demo, the dashboard plays the recorded run back.
 3. Each event goes to the agent that owns it. The agent scores it with its rules and Postgres counts. If the event looks suspicious, the agent recalls related signals and approved patterns from Meko. It writes a risk signal to Meko when the score is high enough.
 4. The decision agent runs on sensitive events and high-risk signals. It gathers the signals, patterns and policy, computes risk, decides, and saves the decision with its reasoning as a Meko trace.
 5. The runner applies the outcome and tracks account state.
 6. When a case closes, the analyst agent drafts a candidate pattern and an incident report. A human approves the pattern, and Meko promotes it to a learning.
-7. The dashboard shows all of it, live or from a recorded run.
+7. The dashboard shows all of it, played back from a recorded run.
 
 ## 6. Functional requirements
 
@@ -166,7 +166,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 
 | ID | Requirement | Pri |
 | --- | --- | --- |
-| R1 | Replays events in time order. `--mode fast` for metrics, `--mode paced --speed N` for the demo. | M |
+| R1 | Replays events in time order, as fast as it can, for metrics. The demo plays a recorded run back in the dashboard, at 1 simulated hour to 1 day a second: the run's real decisions, no Meko calls, and the same in the static demo. | M |
 | R2 | Stops are final for the attacker. After a BLOCK or a failed STEP-UP on an account, later events from the device that triggered it are denied on every account for the rest of the run. Payments and credential changes on the account from any device not in its profile or verified history, which means devices that passed a step-up on the account, get a STEP-UP first, so an owner on a new phone isn't turned away. The owner passes, and the device joins the verified history. An attacker fails, which is a stop, and the event is denied. Each denied event is logged with the rule that denied it. A denied event is never scored or stored: the app turns it away at the door. An event stopped by its own decision stays on record as an attempt, but never counts as account history: not as a location, a device that got in, an amount paid, or a reset. | M |
 | R3 | The runner is the world simulator. It decides OTP outcomes from the labels (the real owner passes; an attacker fails unless the scenario gave them the phone) and writes a `step_up_result` event. Agents never read labels, scenario IDs or steps. | M |
 | R4 | `--meko on\|off`. OFF means no Meko at all: each decision sees only the owning agent's own signals, with no knowledge base and no learnings. Rules and thresholds stay the same. | M |
@@ -198,6 +198,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | U7 | Public static demo built from recorded runs, with no keys in the page | S |
 | U8 | Case notes panel | S |
 | U9 | Retrieval quality panel from Meko self-learning (`selflearning_status`) | C |
+| U10 | Homepage: what Tripwire does, told with a run's own numbers: how it decides, the attacks and where each was stopped, and the repeat attacker | M |
 
 ### Docs and submission
 

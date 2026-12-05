@@ -16,6 +16,8 @@ export const fmtTime = (t: string | number) => `${fmtDate(t)} · ${fmtClock(t)}`
 export const fmtInr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 export const fmtRisk = (risk: number) => risk.toFixed(2);
 export const fmtCount = (n: number) => n.toLocaleString("en-US");
+export const count = (n: number, word: string, plural = `${word}s`) => `${fmtCount(n)} ${n === 1 ? word : plural}`;
+export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const ACTION_LABEL: Record<Action, string> = { ALLOW: "ALLOW", STEP_UP: "STEP-UP", BLOCK: "BLOCK" };
 export const MODE_LABEL: Record<RunSummary["meko"], string> = { off: "OFF", dry: "DRY", on: "LIVE" };

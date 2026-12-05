@@ -1,4 +1,5 @@
 import type { AgentName, Case, Decision, RiskSignal, SignalType, TripwireEvent } from "../engine";
+import { BLOCK_AT, STEP_UP_AT } from "./overview";
 import { signalKey, type RunIndex } from "./run";
 
 export type UsedSignal = {
@@ -69,4 +70,29 @@ export function patternBehind(run: RunIndex, eventId: string): PatternLink | und
   const memoryId = search?.usedIds[0];
   const k = memoryId === undefined ? undefined : (run.record.cases ?? []).find((c) => c.review?.memoryId === memoryId);
   return k && memoryId ? { case: k, memoryId } : undefined;
+}
+
+/** What each policy rule says, in the words of the engine's own reasoning (model.test.ts holds the two together). */
+export const POLICY_TEXT: Record<string, string> = {
+  "policy.block": `risk of ${BLOCK_AT} or more is blocked`,
+  "policy.step-up": `risk from ${STEP_UP_AT} up to ${BLOCK_AT} gets a one-time code to the registered phone`,
+  "policy.allow": `risk under ${STEP_UP_AT} is allowed`,
+  "policy.travel-cap": "The only risk is travel, on a device in the account's profile, so it's capped at STEP-UP.",
+  "policy.ai-cap": "Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
+  "policy.ai-weak-cap":
+    "It leans on weak signals from the agents' models, so it's allowed: a code needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more.",
+};
+
+/** A quoted passage: a live one starts with its place in the document ("Section: Step-up policy > Actions by risk"). */
+export function splitQuote(text: string): { section?: string; body: string } {
+  const head = /^Section: (.+)\n+/.exec(text);
+  return head ? { section: head[1]!, body: text.slice(head[0].length) } : { body: text };
+}
+
+/** The case's trace in the Meko portal: its Observe link (with the project) and the case conversation as the session. */
+export function traceUrl(portal: string | undefined, conversationId: string): string | undefined {
+  if (!portal || !URL.canParse(portal)) return undefined;
+  const url = new URL(portal);
+  url.searchParams.set("session", conversationId);
+  return url.toString();
 }
