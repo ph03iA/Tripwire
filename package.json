@@ -13,6 +13,7 @@
     "upload-knowledge": "npm run upload-knowledge -w @tripwire/engine",
     "replay": "npm run replay -w @tripwire/engine --",
     "approve": "npm run approve -w @tripwire/engine --",
+    "serve": "npm run serve -w @tripwire/engine",
     "spike": "npm run spike -w @tripwire/engine --",
     "llm-check": "npm run llm-check -w @tripwire/engine --",
     "test": "npm test -w @tripwire/engine",
