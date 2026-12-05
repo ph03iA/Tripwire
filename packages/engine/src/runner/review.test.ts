@@ -82,3 +82,14 @@ test("the floor: a proposal is shared only when it adds to what's already shared
   assert.equal(aiSignals("login", [{ eventId: "evt_1", type: "credential_stuffing", score: 0.8, evidence: "raised" }], [e1, e2], [rule])[0]!.score, 0.8,
     "a higher score than the rule's is shared beside it");
 });
+
+test("a model's shared_device needs the rule device.shared's reading on its event: other accounts on a device is measured, not judged", () => {
+  const rule: RiskSignal = { agent: "device", ruleId: "device.shared", type: "shared_device", score: 0.5, accountId: "acc_1", eventId: "evt_1",
+    eventKind: "login", ts: e1.ts, entities: { ip: e1.ip, deviceId: e1.deviceId }, evidence: "dev_1 used by 1 other account(s) in 7 days" };
+  const added = aiSignals("device", [
+    { eventId: "evt_1", type: "shared_device", score: 0.7, evidence: "the rule saw another account" },
+    { eventId: "evt_2", type: "shared_device", score: 0.9, evidence: "no other account used it" },
+    { eventId: "evt_2", type: "new_device", score: 0.7, evidence: "other types don't need a reading" },
+  ], [e1, e2], [rule]);
+  assert.deepEqual(added.map((s) => [s.eventId, s.ruleId]), [["evt_1", "device.ai-review.shared_device"], ["evt_2", "device.ai-review.new_device"]]);
+});
