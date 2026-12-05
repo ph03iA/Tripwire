@@ -1,0 +1,36 @@
+/* Design tokens: dark only. Every color a word is written in is at least 4.5:1 on every surface (tokens.test.ts). */
+:root {
+  color-scheme: dark;
+
+  /* surfaces */
+  --bg: #0B0B0C;
+  --raised: #111113;
+  --card: #161618;
+
+  /* text */
+  --text: #EDEDEF;
+  --muted: #A1A1A8;
+  --on-lime: #0B0B0C;
+
+  /* risk: never color alone, each also has a shape and a word */
+  --allow: #8B8B93;
+  --stepup: #F5B544;
+  --block: #FF6B5E;
+
+  /* brand: the playhead and focus ring; Meko memory and learned patterns */
+  --lime: #C8F560;
+  --violet: #A78BFA;
+
+  --hairline: rgba(255, 255, 255, 0.08);
+  --hairline-strong: rgba(255, 255, 255, 0.16);
+  --lime-glow: rgba(200, 245, 96, 0.14);
+  --violet-glow: rgba(167, 139, 250, 0.14);
+
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius: 18px;
+  --radius-sm: 10px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --wrap: 1240px;
+  --gutter: clamp(20px, 4vw, 48px);
+}

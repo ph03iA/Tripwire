@@ -1,0 +1,114 @@
+// The view models on a dry learning run of seed 42, built here as the engine's replay tests build it: run records are
+// git-ignored, and a dry run calls no Meko.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { generate } from "../../../engine/src/generator/generate";
+import { dryDocuments, dryMeko } from "../../../engine/src/meko/dry";
+import { replayStream } from "../../../engine/src/runner/replay";
+import { defaultRun } from "../data";
+import type { RunSummary, TripwireEvent } from "../engine";
+import { accountView } from "./account";
+import { decisionAnatomy, riskSegments } from "./anatomy";
+import { chains } from "./chains";
+import { feedRows, rowOf, ticks } from "./feed";
+import { detailLabel, fmtInr, fmtTime, kindLabel } from "./format";
+import { repeatStories } from "./repeat";
+import { eventsUpTo, indexRun } from "./run";
+
+const stream = { seed: 42, ...generate(42) };
+const record = await replayStream(stream, { mode: "dry", mcp: dryMeko(), datapacks: { signals: "dry-signals", patterns: "dry-patterns" },
+  documents: dryDocuments(), wait: async () => {}, learning: { datapackName: "dry-patterns" } });
+const run = indexRun({ record, stream });
+
+const victimEvent = (chainId: string, step: number) =>
+  stream.labels.filter((l) => l.chainId === chainId && l.role === "victim" && l.step === step).map((l) => run.event.get(l.eventId)!)[0]!;
+const s5Login = victimEvent("s5", 2).id;
+const [s1Victim, s5Victim] = [victimEvent("s1", 1).accountId, victimEvent("s5", 1).accountId];
+
+test("the index: events in time order, and the playhead's place found by time", () => {
+  assert.equal(run.events.length, stream.events.length);
+  assert.ok(run.times.every((t, i) => i === 0 || run.times[i - 1]! <= t));
+  assert.deepEqual([eventsUpTo(run, run.start - 1), eventsUpTo(run, run.start), eventsUpTo(run, run.end)], [0, 1, run.events.length]);
+});
+
+test("the feed (U1): newest first; flagged is STEP-UP, BLOCK or refused at the door; an agent filter keeps that agent's events", () => {
+  const all = feedRows(run, run.end, { action: "all" });
+  assert.equal(all.total, run.events.length);
+  assert.ok(all.rows.length === 50 && all.rows[0]!.event.ts >= all.rows[49]!.event.ts);
+  const flagged = feedRows(run, run.end, { action: "flagged" }, Infinity);
+  const expected = [...record.decisions.filter((d) => d.action !== "ALLOW").map((d) => d.eventId), ...record.denied.map((d) => d.eventId)];
+  assert.deepEqual(new Set(flagged.rows.map((r) => r.event.id)), new Set(expected));
+  const device = feedRows(run, run.end, { action: "all", agent: "device" }, Infinity);
+  assert.ok(device.total > 0 && device.rows.every((r) => r.findings.some((f) => f.agent === "device")));
+  assert.equal(feedRows(run, run.start - 1, { action: "all" }).total, 0);
+  assert.equal(ticks(run).length, record.decisions.length + record.denied.length);
+});
+
+test("U3: s5's login is a BLOCK on a pattern_match whose pattern came from s1's case, and its risk adds up from its two signals", () => {
+  assert.equal(rowOf(run, run.event.get(s5Login)!).decision?.action, "BLOCK");
+  const a = decisionAnatomy(run, s5Login)!;
+  assert.ok(a.decision.signalsUsed.includes(`${s5Login}/device.pattern-match`));
+  assert.deepEqual(a.used.map((s) => [s.type, s.score]), [["pattern_match", 0.9], ["new_device", 0.4]]);
+  assert.deepEqual([a.pattern?.case.accountId, a.pattern?.memoryId], [s1Victim, run.caseOf.get(s1Victim)!.review!.memoryId]);
+  assert.deepEqual([a.combined, a.policyRule, a.modelDecided], [a.decision.risk, "policy.block", false]);
+  assert.equal(decisionAnatomy(run, "evt_nope"), undefined);
+});
+
+test("U3: every decision's signals run end to end from 0 to its risk", () => {
+  for (const d of record.decisions) {
+    const a = decisionAnatomy(run, d.eventId)!;
+    assert.ok(Math.abs(a.combined - d.risk) < 1e-6, `${d.eventId}: ${a.combined} ≠ ${d.risk}`);
+    a.used.forEach((s, i) => assert.equal(s.from, i === 0 ? 0 : a.used[i - 1]!.to, d.eventId));
+  }
+  assert.deepEqual(riskSegments([0.9, 0.4]).map((s) => [s.from, Number(s.to.toFixed(6))]), [[0, 0.9], [0.9, 0.94]]);
+});
+
+test("chains: a prevented chain stops at the victim's first refused event, in the phase the metrics name; with learning, s5 stops at its login", () => {
+  const cs = chains(run);
+  assert.deepEqual(cs.map((c) => c.chainId), record.metrics!.chains.map((c) => c.chainId));
+  for (const c of cs.filter((x) => x.result.prevented)) {
+    assert.equal(run.label.get(c.stopEventId!)?.step, c.result.stoppedAt, c.chainId);
+    assert.equal(c.steps.find((s) => s.state === "stopped")?.step, c.result.stoppedAt, c.chainId);
+  }
+  const s5 = cs.find((c) => c.chainId === "s5")!;
+  assert.deepEqual([s5.victim, s5.stopEventId, s5.steps.map((s) => s.state)], [s5Victim, s5Login, ["through", "stopped", "refused", "refused"]]);
+  const s1 = cs.find((c) => c.chainId === "s1")!;
+  assert.deepEqual(s1.steps.map((s) => s.label), ["failed login ×2", "login", "email change", "payout"]);
+  assert.deepEqual([s1.steps[0]!.probes, s1.steps[0]!.probeAccounts], [36, 15]);
+  for (const c of cs.filter((x) => !x.result.prevented)) assert.equal(c.steps.at(-1)!.state, "taken", c.chainId);
+});
+
+test("U2: an account's view puts its events on one axis, with the four agents' lanes, its decisions and the planted steps apart", () => {
+  const v = accountView(run, s5Victim)!;
+  assert.deepEqual(v.lanes.map((l) => l.agent), ["login", "device", "txn", "support"]);
+  assert.ok(v.domain[0] < Date.parse(v.rows[0]!.event.ts) && v.domain[1] > Date.parse(v.rows.at(-1)!.event.ts));
+  assert.deepEqual(v.chains, ["s5"]);
+  assert.ok(v.truth.some((m) => m.eventId === s5Login && m.step === 2 && m.role === "victim"));
+  assert.ok(v.decisions.some((d) => d.eventId === s5Login && d.action === "BLOCK" && d.outcome === "blocked"));
+  assert.ok(v.lanes[1]!.marks.some((m) => m.eventId === s5Login && m.type === "pattern_match" && m.shared && m.memoryId));
+  assert.equal(accountView(run, "acc_nope"), undefined);
+});
+
+test("A6: the repeat attacker, from s1's case to s5's login; no customer's login with the same browser matched", () => {
+  const stories = repeatStories(run);
+  assert.equal(stories.length, 1);
+  const [story] = stories;
+  assert.deepEqual([story!.source.accountId, story!.stop?.eventId, story!.match.event.id], [s1Victim, story!.source.closedBy, s5Login]);
+  assert.ok(story!.decoys && story!.decoys.logins > 0 && story!.decoys.matched === 0, JSON.stringify(story!.decoys));
+});
+
+test("labels: an event in a few words, its details, and times in UTC", () => {
+  const sample = (kind: TripwireEvent["kind"]) => stream.events.find((e) => e.kind === kind)!;
+  const failed = stream.events.find((e) => e.kind === "login" && !e.success)!;
+  assert.deepEqual([kindLabel(failed), kindLabel(sample("password_reset")), kindLabel(victimEvent("s1", 4))], ["failed login", "password reset", "payout"]);
+  assert.match(detailLabel(victimEvent("s1", 4)), /^₹[\d,]+/);
+  assert.deepEqual([fmtInr(4_739_900), fmtTime("2026-11-10T21:33:31.000Z")], ["₹47,399", "Nov 10 · 21:33"]);
+});
+
+test("the run a bare link opens: the newest finished learning run, else the newest finished run", () => {
+  const r = (runId: string, status: "ok" | "failed", learning: boolean) => ({ runId, status, learning }) as RunSummary;
+  assert.equal(defaultRun([r("c", "failed", true), r("b", "ok", false), r("a", "ok", true)])?.runId, "a");
+  assert.equal(defaultRun([r("c", "failed", true), r("b", "ok", false)])?.runId, "b");
+  assert.equal(defaultRun([r("c", "failed", true)])?.runId, "c");
+  assert.equal(defaultRun([]), undefined);
+});
