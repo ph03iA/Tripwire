@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { dryDocuments, dryMeko } from "../meko/dry.js";
 import type { Mcp } from "../meko/mcp.js";
@@ -144,4 +145,21 @@ test("R5: a learning run whose patterns datapack already holds a learned pattern
   const comparison = dryMeko();
   await openTrace(options(comparison));
   assert.equal(comparison.calls.get("knowledgebase_search"), undefined);
+});
+
+test("L2: an artifact is filed in the patterns datapack under its case, by the SHA-256 of its bytes; a receipt without it stops the run", async () => {
+  const dry = dryMeko();
+  const puts: Record<string, unknown>[] = [];
+  const mcp: Mcp = { ...dry, call: async (tool, args, op) => {
+    if (tool === "artifact_put") puts.push(args);
+    return dry.call(tool, args, op);
+  } };
+  const trace = await openTrace(options(mcp));
+  const text = '{"keys":["spray"]}';
+  const hash = await trace.artifact("acc_1", "case-acc_1-draft.json", "application/json", text);
+  assert.equal(hash, createHash("sha256").update(text).digest("hex"));
+  assert.equal(dry.artifacts.get(hash)?.text, text);
+  assert.deepEqual([puts[0]!.datapack_id, puts[0]!.conversation_id, puts[0]!.agent_id], ["p", trace.caseOf("acc_1"), "tripwire:analyst"]);
+  const other: Mcp = { ...dry, call: async (tool, args, op) => (tool === "artifact_put" ? { content_hash: "abc" } : dry.call(tool, args, op)) };
+  await assert.rejects((await openTrace(options(other))).artifact("acc_1", "x.json", "application/json", "{}"), /without its SHA-256/);
 });

@@ -163,6 +163,7 @@ test("need_more with Meko (dry): one memory search by the entity, kept in the de
   const meko = { mode: "dry" as const, mcp: dryMeko(), datapacks: { signals: "s", patterns: "p" }, documents: dryDocuments(), wait: async () => {} };
   const run = await replayStream(stream, meko, { reviewer: silentReviewer, decider: asking });
   assert.equal(run.status, "ok", run.error ?? "");
+  assert.equal(run.cases, undefined, "a run that doesn't learn closes no case");
   const asked = run.decisions.filter((d) => d.needMore);
   assert.ok(asked.length > 0 && asked.some((d) => d.needMore!.found > 0));
   for (const d of asked) {

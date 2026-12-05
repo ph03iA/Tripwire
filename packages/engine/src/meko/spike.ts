@@ -1,7 +1,8 @@
-// Week-1 checks against the real Meko account (docs/plan.md, K1–K11), and M3's recall and learning checks: npm run spike -- <check…>
+// Week-1 checks against the real Meko account (docs/plan.md, K1–K11), and M3's recall, learning and artifacts checks: npm run spike -- <check…>
 // Everything is written to its own datapack, tripwire-spike, which must already exist: the script never creates one.
 // Each check saves its calls to runs/spike/<check>.json, and every run appends its attempts to runs/spike/attempts.jsonl.
 // Never run in tests or CI: it spends real quota.
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -15,7 +16,7 @@ import { hitIds, SIGNALS_DATAPACK } from "../signals/meko.js";
 import type { RiskSignal, TripwireEvent } from "../types.js";
 import { connectMcp, type Mcp } from "./mcp.js";
 import { classify, type Op } from "./retry.js";
-import { type Rest, restClient } from "./rest.js";
+import { findDatapack, type Rest, restClient } from "./rest.js";
 
 const OUT = fileURLToPath(new URL("../../../../runs/spike/", import.meta.url));
 const ATTEMPTS = join(OUT, "attempts.jsonl");
@@ -466,9 +467,32 @@ async function learning(ctx: Ctx) {
     learned: hits.filter((h) => h.metadata_filters?.source === "memory").length };
 }
 
-const CHECKS: Record<string, (ctx: Ctx) => Promise<unknown>> = { k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, inventory, recall, learning };
-/** k8 reads the attempts log and k9 only lists, so neither needs the spike datapack; recall uses tripwire-signals, and learning makes its own. */
-const WITHOUT_DATAPACK = new Set(["k8", "k9", "recall", "learning"]);
+/**
+ * M3's artifacts check (L2): a run files a closed case's draft and report in its patterns datapack, under the case's
+ * conversation, which lives in tripwire-signals. Here the conversation is made in tripwire-spike, and the artifacts go
+ * to the datapack the learning check made. The same bytes must give the same hash and other bytes a new one, a hash
+ * must fetch its bytes back, and no memory may come of it (R8).
+ */
+async function artifacts(ctx: Ctx) {
+  ctx.datapackId = await spikeDatapack(ctx.rest);
+  const conversationId = await conversation(ctx, "artifacts", AGENT.analyst);
+  ctx.datapackId = await findDatapack(ctx.rest, earlier("learning").name); // made by the spike, so its answers are saved
+  const draft = (version: number) => JSON.stringify({ case: "spike", keys: ["browser", "spray"], version });
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const put = (text: string) => call(ctx, "artifact_put", { conversation_id: conversationId, agent_id: AGENT.analyst, filename: "spike-draft.json",
+    content_base64: Buffer.from(text).toString("base64"), content_type: "application/json" }, "idempotent");
+  const answers = [await put(draft(1)), await put(draft(1)), await put(draft(2))];
+  const got = await call(ctx, "artifact_get", { conversation_id: conversationId, agent_id: AGENT.analyst, content_hash: sha(draft(1)) }) as
+    { content_base64?: unknown } | null;
+  await sleep(40_000); // K6: Meko saves a memory from a turn within about 30 s; a file should leave none
+  return { hashes: answers.map((a) => (a as { content_hash?: unknown } | null)?.content_hash), sha256: [sha(draft(1)), sha(draft(2))],
+    fetched: typeof got?.content_base64 === "string" && Buffer.from(got.content_base64, "base64").toString() === draft(1),
+    memories: (await everyMemory(ctx, conversationId)).length };
+}
+
+const CHECKS: Record<string, (ctx: Ctx) => Promise<unknown>> = { k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, inventory, recall, learning, artifacts };
+/** k8 reads the attempts log and k9 only lists, so neither needs the spike datapack; recall uses tripwire-signals, learning makes its own, and artifacts picks its two. */
+const WITHOUT_DATAPACK = new Set(["k8", "k9", "recall", "learning", "artifacts"]);
 
 async function runCheck(id: string, ctx: Ctx) {
   if (!WITHOUT_DATAPACK.has(id)) ctx.datapackId ||= await spikeDatapack(ctx.rest);

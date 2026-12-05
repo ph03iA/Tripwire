@@ -6,8 +6,9 @@
 //   --agents llm  the AI agents (M2.5): the detection agents' models also review every event, on top of the rules, and
 //        the decision agent's model decides within the guardrails. It counts the model calls first and refuses to start
 //        when today's free quota can't hold them. Spends Groq and Gemini free quota.
-//   --learning on (the default) a dry or ON run learns from its closed cases (M3). A live one first creates its own
-//        patterns datapack and uploads the knowledge to it, since a learned pattern can't be deleted (PRD R5, K7).
+//   --learning on (the default) a dry or ON run learns from its closed cases (M3): the analyst drafts each one's pattern,
+//        with a fixed template, or with --agents llm a model. A live one first creates its own patterns datapack and
+//        uploads the knowledge to it, since a learned pattern can't be deleted (PRD R5, K7).
 //        off  the knowledge-only tripwire-patterns, and nothing learned: the comparison runs. OFF never learns.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -27,6 +28,7 @@ import { SIGNALS_DATAPACK } from "../signals/meko.js";
 import { lockDatapack } from "./lock.js";
 import { logUsage, overCeiling, overQuota, preflight, usageOf, usedLately, WINDOW_DAYS, withHeadroom } from "./quota.js";
 import { type AiRun, type MekoRun, replayStream, type RunRecord, type Stream } from "./replay.js";
+import { llmAnalyst } from "./analyst.js";
 import { llmDecider, localKnowledge } from "./decider.js";
 import { llmReviewer, type Review, silentReviewer } from "./review.js";
 
@@ -75,7 +77,9 @@ async function aiRun(stream: Stream): Promise<AiRun> {
     process.exit(2);
   }
   const client = llmClient({ onCall: (entry) => logCall({ ...entry, source: `replay seed ${stream.seed}` }) });
-  return { reviewer: llmReviewer({ client, models: detection }), decider: llmDecider({ client, models: deciding, knowledge: localKnowledge() }) };
+  // shortcut: the analyst's calls (at most 2 a case, about 10 cases on seed 42) aren't counted above; out of quota, it hands the draft to the template.
+  return { reviewer: llmReviewer({ client, models: detection }), decider: llmDecider({ client, models: deciding, knowledge: localKnowledge() }),
+    analyst: llmAnalyst({ client, models: deciding }) };
 }
 
 function requestsLeft(models: ModelSpec[]): number {
@@ -161,6 +165,7 @@ function report(r: RunRecord, file: string) {
   console.log(`${r.decisions.length} decisions (${["BLOCK", "STEP_UP", "ALLOW"].map((a) => `${a} ${actions.filter((x) => x === a).length}`).join(", ")}), `
     + `refused after a stop: ${r.denied.length}`);
   reportMeko(r);
+  reportLearning(r);
   reportAi(r);
   if (r.metrics) console.log(formatMetrics(r.metrics));
 }
@@ -186,6 +191,14 @@ function reportDecisions(r: RunRecord) {
   const differ = judged.filter((d) => d.rules && d.rules.action !== d.action).length;
   console.log(`AI decisions: by ${JSON.stringify(by)}; ${differ} differ from the rules; ${judged.filter((d) => d.guardrails?.length).length} with a guardrail `
     + `or fallback; ${judged.filter((d) => d.needMore).length} asked for more evidence`);
+}
+
+/** A learning run's cases: how each closed, who drafted it, and where its artifacts are (L1, L2). */
+function reportLearning(r: RunRecord) {
+  if (!r.cases) return;
+  const lost = r.cases.filter((c) => c.reason === "money lost").length;
+  console.log(`learning: ${r.cases.length} cases closed (${r.cases.length - lost} at a stop, ${lost} after money left), `
+    + `${r.cases.filter((c) => c.draftedBy !== "template").length} drafted by a model; drafts and reports filed as artifacts in ${r.learning?.datapack}`);
 }
 
 /** The ON-only lines: the R8 audit, quotes that couldn't be found, and the Meko calls. */

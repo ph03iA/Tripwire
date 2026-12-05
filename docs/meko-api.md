@@ -12,7 +12,7 @@ Read from docs.mekodata.ai on 2026-11-22. Pages: Datapack API, MCP Server refere
 | Decision traces | **MCP** | `conversation_create`, `conversation_add_message` (with `reasoning` and `plan`). `track_token_usage` exists for LLM spend; Tripwire records its model calls itself, in the run record and `runs/llm-usage.jsonl`. |
 | Create datapacks | REST | `POST /datapacks`. MCP's `datapack_create` also needs a conversation, which needs a datapack (K9). |
 | Upload playbooks to the knowledge base | REST | `POST /datapacks/{id}/knowledge-bases/upload-url` with the file's SHA-256, then a multipart POST to storage (without the Meko key: the REST client sends it only to the API), then poll `document-status`. Bytes already stored answer `already_uploaded: true`, so `npm run upload-knowledge` re-sends only changed files. A changed file's older copies are deleted only once the new copy is indexed, so a failed upload never leaves the knowledge base without the file. |
-| Incident reports and pattern drafts | REST | `POST /datapacks/{id}/artifacts`, `GET /datapacks/{id}/artifacts/{content_hash}` |
+| Incident reports and pattern drafts | MCP | `artifact_put` (file name, bytes in base64, MIME type, `conversation_id`), then `artifact_get` by its `content_hash`, the SHA-256 of the bytes. The same bytes return the same artifact, and the conversation may belong to another datapack (M3's artifacts check). REST has `POST /datapacks/{id}/artifacts` too. |
 | Analyst approval → learning | MCP | `memory_add` linked to an approval conversation, then `memory_promote`. REST `POST /promote-memories` does the same. |
 
 The REST API has **no** memory-add, memory-search or knowledge-search endpoints. Those exist only over MCP.

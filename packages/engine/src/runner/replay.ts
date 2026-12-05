@@ -13,6 +13,8 @@ import { isRelevant, localSignals, type SignalStore } from "../signals/local.js"
 import { mekoSignals, type Retrieval } from "../signals/meko.js";
 import { openStore, type EventStore } from "../store/store.js";
 import type { AccountProfile, AgentName, Label, RiskSignal, StepUpResultEvent, TripwireEvent } from "../types.js";
+import { type Analyst, templateAnalyst } from "./analyst.js";
+import { type Case, type Cases, caseTracker, noCases } from "./cases.js";
 import { type Denial, type Locks, locks, otpPasses } from "./outcomes.js";
 import type { Decider } from "./decider.js";
 import type { Review, Reviewer } from "./review.js";
@@ -69,6 +71,7 @@ export type RunRecord = {
   audit?: Audit; // R8, on every ON or dry run, failed ones included
   conversations?: Conversations;
   learning?: { datapack: string; datapackId: string }; // a learning run's own patterns datapack (R5)
+  cases?: Case[]; // a learning run's closed cases: each one's draft, and its artifacts' hashes (L1, L2)
   retrievals?: Retrieval[]; // every Meko search of the run, including those for events without a decision (C5)
   mekoCalls?: Record<string, number>; // attempts by tool, retries included, for the quota ledger (R7)
   reviews?: Review[]; // llm mode: every batch the agents' models reviewed, who answered, and what it added
@@ -96,13 +99,14 @@ type World = {
   store: EventStore;
   locks: Locks;
   trace: Trace;
+  cases: Cases;
   label(id: string): Label;
   record: RunRecord;
   seq: number;
   ai?: AiWorld;
 };
-/** llm mode: how the detection agents' models are asked. */
-export type AiRun = { reviewer: Reviewer; decider?: Decider };
+/** llm mode: how the agents' models are asked. Without an analyst, a learning run drafts with the template. */
+export type AiRun = { reviewer: Reviewer; decider?: Decider; analyst?: Analyst };
 type AiWorld = AiRun & { batches: Map<string, AgentBatch>; uaShare: AgentContext["uaShare"] };
 export type Stream = { seed: number; events: TripwireEvent[]; labels: Label[]; accounts: AccountProfile[] };
 
@@ -125,11 +129,13 @@ export async function replayStream({ seed, events, labels, accounts }: Stream, m
     session = await sessionFor(meko, record.runId);
     store = await openStore();
     const world = newWorld({ store, session, profile, label, record, uaShare: browserShares(accounts) }, ai);
+    world.cases = casesFor(world, meko, ai);
     for (const e of events) {
       await replayEvent(e, world);
       record.events++;
     }
     if (world.ai) await flushBatches(world, world.ai);
+    await world.cases.due(); // the losses the world reports after the stream ends
     record.metrics = scoreRun({ decisions: record.decisions, coded: codedIds(record), refused: refusedIds(record) }, events, labels);
   } catch (err) {
     fail(record, err);
@@ -152,8 +158,17 @@ type Parts = { store: EventStore; session: Session; profile: AgentContext["profi
 
 /** In llm mode each detection agent gets an empty batch for its model to review. */
 function newWorld({ store, session, profile, label, record, uaShare }: Parts, ai: AiRun | undefined): World {
-  return { ctx: { history: store, profile, uaShare }, signals: session.signals, store, locks: locks(profile), trace: session.trace, label, record,
-    seq: 0, ...(ai && { ai: { ...ai, batches: new Map(AGENTS.map((a) => [a.name, agentBatch()])), uaShare } }) };
+  return { ctx: { history: store, profile, uaShare }, signals: session.signals, store, locks: locks(profile), trace: session.trace, cases: noCases, label,
+    record, seq: 0, ...(ai && { ai: { ...ai, batches: new Map(AGENTS.map((a) => [a.name, agentBatch()])), uaShare } }) };
+}
+
+/** A learning run (R5) closes cases, and the analyst drafts each one's pattern into the run's patterns datapack (L1, L2). */
+function casesFor(w: World, meko: MekoRun | undefined, ai: AiRun | undefined): Cases {
+  if (!meko?.learning) return noCases;
+  const known = { share: w.ctx.uaShare, device: (acc: string, dev: string) => w.ctx.profile(acc)?.knownDevices.some((d) => d.id === dev) === true };
+  const tracker = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: w.trace.artifact, label: w.label, known, progress: meko.progress });
+  w.record.cases = tracker.cases;
+  return tracker;
 }
 
 function newRecord(seed: number, mode: RunRecord["meko"], ai: AiRun | undefined): RunRecord {
@@ -189,16 +204,19 @@ async function sessionFor(meko: MekoRun | undefined, runId: string): Promise<Ses
 }
 
 async function replayEvent(e: TripwireEvent, w: World) {
+  await w.cases.due(e.ts);
   const denial = w.locks.deny(e) ?? (await askAtDoor(e, w));
   if (denial) {
     w.record.denied.push(denial); // refused at the door, so no agent sees it and it isn't stored
-    return w.trace.ledger(e.ts, ledgerLine(e, `REFUSED by ${denial.rule} after ${denial.stopEventId}`));
+    await w.trace.ledger(e.ts, ledgerLine(e, `REFUSED by ${denial.rule} after ${denial.stopEventId}`));
+    return w.cases.settled(e, { stored: false, stopped: denial.rule === "lock.unverified-device" }); // it failed its code at the door
   }
   const staged = await detectAll(e, w.ctx, w.signals);
   await w.store.insert(e, w.seq++); // if this fails, nothing from the event reaches the record or the signal store
   await publish(staged, w.signals, w.record);
   const added = w.ai ? await reviewBatches(e, staged, w, w.ai) : [];
-  await review(e, [...staged.signals, ...added.filter((s) => s.eventId === e.id)], w, added);
+  const outcome = await review(e, [...staged.signals, ...added.filter((s) => s.eventId === e.id)], w, added);
+  await w.cases.settled(e, { stored: true, stopped: outcome === "blocked" || outcome === "failed" });
 }
 
 /**
@@ -280,11 +298,14 @@ async function flushBatches(w: World, ai: AiWorld) {
  * in OFF mode only the signals of the agent that owns the event, from earlier events and from this one. A STEP-UP or
  * BLOCK gets its own trace turn (C4); every other event goes into the day's allow ledger (C5).
  */
-async function review(e: TripwireEvent, onEvent: RiskSignal[], w: World, batchAdded: RiskSignal[] = []) {
+async function review(e: TripwireEvent, onEvent: RiskSignal[], w: World, batchAdded: RiskSignal[] = []): Promise<Outcome | undefined> {
   const owner = OWNER[e.kind];
   const visible = owner ? onEvent.filter((s) => w.signals.sees(owner, s)) : [];
   const trigger = owner && triggerOf(e, visible);
-  if (!owner || !trigger) return w.trace.ledger(e.ts, ledgerLine(e, "ALLOW unreviewed", onEvent, w.trace.retrievalsFor(e.id)));
+  if (!owner || !trigger) {
+    await w.trace.ledger(e.ts, ledgerLine(e, "ALLOW unreviewed", onEvent, w.trace.retrievalsFor(e.id)));
+    return undefined;
+  }
   const t0 = performance.now();
   const { verdict, how } = await judge(e, owner, await decisionSignals(e, owner, visible, batchAdded, w), w);
   const { quotes, missing } = verdict.action === "ALLOW" ? { quotes: [], missing: [] } : await w.trace.quotes(e, verdict);
@@ -296,10 +317,12 @@ async function review(e: TripwireEvent, onEvent: RiskSignal[], w: World, batchAd
     conversationId: w.trace.caseOf(e.accountId), outcome, latencyMs, ...how };
   w.record.decisions.push(decision);
   if (decision.action === "ALLOW") {
-    return w.trace.ledger(e.ts, ledgerLine(e, `ALLOW reviewed (${trigger}), risk ${verdict.risk.toFixed(2)}`, verdict.used, decision.retrievals));
+    await w.trace.ledger(e.ts, ledgerLine(e, `ALLOW reviewed (${trigger}), risk ${verdict.risk.toFixed(2)}`, verdict.used, decision.retrievals));
+    return outcome;
   }
   await w.trace.flagged({ eventId: e.id, action: decision.action, outcome, reasoning: decision.reasoning, record: decision,
     ...weighedBy(how) }, e.accountId);
+  return outcome;
 }
 
 /** The model that decided, for the trace turn's plan; nothing when the rules did. */
