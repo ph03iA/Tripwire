@@ -22,7 +22,7 @@ import { findDatapack, restClient } from "../meko/rest.js";
 import { formatMetrics } from "../metrics.js";
 import { SIGNALS_DATAPACK } from "../signals/meko.js";
 import { lockDatapack } from "./lock.js";
-import { logUsage, overCeiling, overQuota, preflight, usageOf, usedThisMonth, withHeadroom } from "./quota.js";
+import { logUsage, overCeiling, overQuota, preflight, usageOf, usedLately, WINDOW_DAYS, withHeadroom } from "./quota.js";
 import { type AiRun, type MekoRun, replayStream, type RunRecord, type Stream } from "./replay.js";
 import { llmDecider, localKnowledge } from "./decider.js";
 import { llmReviewer, type Review, silentReviewer } from "./review.js";
@@ -82,11 +82,11 @@ function withEvidence(r: RunRecord): number {
 async function dryRun(stream: Stream, ai?: AiRun): Promise<RunRecord> {
   const dry = await replayStream(stream, dryMode(), ai);
   const needs = usageOf(dry.mekoCalls ?? {});
-  const used = usedThisMonth();
+  const used = usedLately();
   const over = [...overCeiling(needs), ...overQuota(used, withHeadroom(needs))];
   console.log(`dry run: a live run would make ${JSON.stringify(needs)}`);
   console.log(`  calls by tool ${JSON.stringify(dry.mekoCalls)}`);
-  console.log(over.length ? `  a live run would be refused: ${over.join("; ")}` : `  it fits the per-run ceiling and this month's quota, with headroom (used so far ${JSON.stringify(used)})`);
+  console.log(over.length ? `  a live run would be refused: ${over.join("; ")}` : `  it fits the per-run ceiling and the monthly quota, with headroom (used in the last ${WINDOW_DAYS} days ${JSON.stringify(used)})`);
   return dry;
 }
 
@@ -96,7 +96,7 @@ async function liveRun(stream: Stream, ai?: AiRun): Promise<RunRecord> {
   const usage = usageOf(estimate.mekoCalls ?? {});
   if (ai?.decider) usage.memorySearches += withEvidence(estimate); // at most one need_more search per model decision
   const needed = withHeadroom(usage);
-  const refused = preflight(needed, usedThisMonth());
+  const refused = preflight(needed, usedLately());
   if (refused.length) {
     console.error(`refused before connecting (R7, PRD §9): ${refused.join("; ")}.`);
     process.exit(2);

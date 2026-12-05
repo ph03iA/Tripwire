@@ -34,7 +34,21 @@ The REST API has **no** memory-add, memory-search or knowledge-search endpoints.
 5. **`memory_add` doesn't dedupe.** Use `memory_update` to change a stored fact.
 6. **Listing and bulk deletes are paged.** `memory_get_all` returns one page at a time, and `memory_delete_all` can return `complete: false`. Extraction from conversation turns runs in the background. So the hygiene audit (PRD R8) waits for extraction, pages through everything, and repeats deletes until they report complete.
 
-## Free-tier limits (these drive the budget)
+## Limits (these drive the budget)
+
+On 2026-12-05 the account moved to Meko's free Standard tier for ContextCon teams, until Jan 31, 2027. Its caps on the portal's Usage page that day:
+
+| Limit | Standard |
+| --- | --- |
+| Conversations (`conversation_add_message`) | 10,000 / month |
+| Memory searches (`memory_search`) | 5,000 / month |
+| KB searches (`knowledgebase_search`) | 5,000 / month |
+| Memory adds (`memory_add`) | 30,000 / month |
+| Datapacks | 50 |
+| Knowledge storage | 5 GB |
+| Workbench tokens | 50 M |
+
+The upgrade kept the count: the page still showed the 1,001 memory searches, 195 KB searches and 141 conversation messages logged since 2026-11-23. The Free plan, which a reader can still reproduce an ON run on:
 
 | Limit | Value |
 | --- | --- |
@@ -48,7 +62,7 @@ The REST API has **no** memory-add, memory-search or knowledge-search endpoints.
 | Artifacts | 5 MB each, expire 30 days after last access |
 | REST rate | 60 req/min per key (burst 10, `Retry-After: 60`), 10 req/s per IP (burst 20) |
 | AMP compute | 0.5 vCPU (K5) |
-| Monthly reset date | Not documented and not on the Usage page; ask on Discord (K8). **Not the 1st:** on 2026-12-02 the November count was still running. It stood at 990 memory searches; a run's first 10 were accepted and the 11th got `free_tier_limit_reached`. |
+| Monthly reset date | Not documented and not on the Usage page; ask on Discord (K8). **Not the 1st:** on 2026-12-02 the November count was still running. It stood at 990 memory searches; a run's first 10 were accepted and the 11th got `free_tier_limit_reached`. Nor did the upgrade on 2026-12-05 reset it, so the quota guard counts the last 31 days. |
 
 A 2,000-event run can't call Meko for every event. Agents score events locally, and only risk signals, non-trivial decisions and patterns reach Meko. Each run is also recorded to `runs/*.json`, so dashboard replays and metrics don't spend quota.
 

@@ -10,7 +10,7 @@ Read these before doing anything:
 - [docs/plan.md](docs/plan.md): milestones M0–M7, week-1 checks K1–K11, quota budget, cut list.
 - [docs/engineering-spec.md](docs/engineering-spec.md): how it's built: modules, contracts, rules, testing, CI and the PR workflow.
 - [docs/design.md](docs/design.md): layout, agents, event schema, scenarios.
-- [docs/meko-api.md](docs/meko-api.md): how Meko is called from TypeScript, and Free-plan limits.
+- [docs/meko-api.md](docs/meko-api.md): how Meko is called from TypeScript, and the plan's limits.
 
 If something you find here conflicts with those docs, the docs win. Update them when a decision changes.
 

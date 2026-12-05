@@ -2,6 +2,32 @@
 
 Definitions are in the [PRD](prd.md#8-evaluation). Seed 42 is the development seed: rules and thresholds are tuned on it. The held-out results (seeds 101–105) come in M6 and go in the README.
 
+## Seed 42, AI agents with the caps and checks (2026-12-05)
+
+A live AI run on #20 (the caps), #22, #23 (the shared-device check) and #24, against the earlier live runs:
+
+| | Rules, ON live (Nov 26) | AI, ON live (Nov 30) | AI, ON live (Dec 5) |
+| --- | --- | --- | --- |
+| Attack chains prevented (of 9) | 8 | 8 | 8 |
+| Caught at least one phase early | 6 | 6 | 6 |
+| Average phases early, over prevented chains | 0.88 | 1.13 | 1.13 |
+| s1 and s5 stopped at phase | 3 | 2 | 2 |
+| BLOCKs on legit customers | 0 | 0 | 0 |
+| STEP-UPs on legit sensitive events (of 259) | 17 (6.6%) | 31 (12.0%) | 14 (5.4%) |
+| STEP-UPs on all legit events | 20 | 35 | 17 |
+| AI signals on legit events | – | 119 | 75 |
+| Model `shared_device` signals | – | 28 | 0 |
+| Memory searches / KB searches | 311 / 50 | 351 / 82 | 343 / 46 |
+
+Run: `42-on-llm-2026-12-05T09-28-21-425Z`, 34 minutes. It made 168 batch reviews (Gemini 3.5 Flash-Lite, all but one) and 100 decision calls (Gemini 3.1 Flash-Lite), about 900K tokens in all, on free tiers.
+
+What it shows:
+- **The caps and the shared-device check bring friction back under the rules'.** Legit sensitive step-ups fell from 31 to 14, near the 12 that the offline replay of #20 predicted. No model `shared_device` was shared, and model signals on legit events fell from 119 to 75. The caps lowered 11 step-ups to ALLOW and one BLOCK to a STEP-UP. The attack results didn't change: 8 of 9 prevented, and s1 and s5 stopped at the login.
+- **The decision model agreed with the rules on all 100 of its decisions,** and never asked for more evidence.
+- **Fewer legit step-ups than the rules, but partly for the wrong reason.** 14 are in both runs. The AI run added 3: two transfers on accounts whose failed logins in the spray its login model flagged at 0.8, and one transfer its device model scored 0.9 as a new device. It also dropped 6 of the rules run's, and none of those drops is the model's judgment. Each of those decisions lost the rule signal naming its account, because the memory search came back full (20 results, Meko's limit) with 16–20 model signals about other accounts. The rules run's identical searches returned none. The AI run writes more than twice the signals (328 against 149), and 307 of its 343 searches came back full. The crowding doesn't depend on the label, so it reaches attack decisions too; in this run it changed no attack outcome.
+
+Caveat: one run. Model answers vary between runs, and so does Meko's indexing.
+
 ## Seed 42, M2.5 AI agents (2026-11-30)
 
 The same stream, with the rules alone and with the AI agents (`--agents llm`), with Meko off and on:
@@ -136,7 +162,7 @@ The dry run's estimate held, apart from the A7 repeat searches. Fewer flagged de
 
 ## For M3
 
-- **Retrieval recall:** raise it from 0.49. Signals all read alike, and `memory_search` has no metadata filter.
+- **Retrieval recall:** raise it from 0.49. Signals all read alike, and `memory_search` has no metadata filter. The AI agents make it worse: in the Dec 5 live run, model signals about other accounts filled the 20 results and pushed out the rule signal naming the account, on 6 legit decisions.
   - phrase each signal around its account and entities;
   - search per entity;
   - or recall signals by listing the run's memories with `memory_get_all`, which isn't a counted search.

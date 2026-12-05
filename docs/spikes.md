@@ -55,7 +55,7 @@ Both were created on 2026-11-24.
 
 Promoted patterns can't be deleted through the API (K7), so each evaluation run gets a fresh patterns datapack. The 5 held-out seeds plus the stability re-run make 6.
 
-The Free plan allows 10 datapacks, ever, and this uses all of them:
+The Free plan allows 10 datapacks, ever, and this uses all of them (the Standard tier, since 2026-12-05, allows 50):
 - the default one and `tripwire-spike`;
 - the 2 working datapacks;
 - 6 for evaluation.
@@ -67,5 +67,5 @@ The Free plan allows 10 datapacks, ever, and this uses all of them:
 
 ## Still open
 
-- The day the monthly quota resets. The Usage page doesn't show it. It isn't the 1st: on 2026-12-02 the November count was still running, and Meko refused the search after the 1,000th with `free_tier_limit_reached`. The quota guard (`runner/quota.ts`) still assumes the 1st, so it let that run start; it changes with the plan's new limits.
+- The day the monthly quota resets. The Usage page doesn't show it. It isn't the 1st: on 2026-12-02 the November count was still running, and Meko refused the search after the 1,000th with `free_tier_limit_reached`. The quota guard (`runner/quota.ts`) assumed the 1st, so it let that run start. The upgrade to Standard on 2026-12-05 didn't reset it either: the Usage page still showed the 1,001 memory searches and 195 KB searches logged since 2026-11-23. The guard now counts the last 31 days.
 - AMP (K5): the recommendation is to keep PGlite.

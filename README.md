@@ -42,7 +42,7 @@ npm run replay -- --seed 42 --meko on    # shared signals, traces and the allow 
 npm run replay -- --seed 42 --agents llm # the AI agents, with any --meko mode; spends free Gemini and Groq quota
 npm run llm-check                        # the same test calls to every candidate model, scored against the labels
 ```
-OFF mode needs no account and makes no network calls. ON mode needs `MEKO_API_KEY` in `.env`, the `tripwire-signals` and `tripwire-patterns` datapacks, and the knowledge docs uploaded. It runs the dry pass first and refuses to start if the run could break the per-run ceiling or go over this month's Meko quota. Only one ON run at a time can use the signals datapack. A run on seed 42 makes about 700 Meko calls, at about a second each. The upload sends only files whose bytes changed, and spends no search quota.
+OFF mode needs no account and makes no network calls. ON mode needs `MEKO_API_KEY` in `.env`, the `tripwire-signals` and `tripwire-patterns` datapacks, and the knowledge docs uploaded. It runs the dry pass first and refuses to start if the run could break the per-run ceiling or go over the monthly Meko quota, which it counts over the last 31 days, since Meko's month doesn't start on the 1st. Only one ON run at a time can use the signals datapack. A run on seed 42 makes about 700 Meko calls, at about a second each. The upload sends only files whose bytes changed, and spends no search quota.
 
 The AI agents need `GEMINI_API_KEY` and `GROQ_API_KEY` in `.env`; the free tiers are enough. A run counts its model calls first and refuses to start when today's free quota can't hold them. Only the synthetic events are sent; Google uses free-tier prompts to improve its products.
 

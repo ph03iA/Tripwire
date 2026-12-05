@@ -37,7 +37,7 @@ Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **Y
 | ✅ Register on HackerEarth (name, email, company, LinkedIn, GitHub) | You | Submission |
 | ✅ Sign up for Meko Cloud (Free), create an API key under **Settings > API Keys**, put it in `.env` as `MEKO_API_KEY=` | You | K9 |
 | ✅ Create an empty public GitHub repo; then the existing history gets pushed to it | You | Submission |
-| Ask on the Meko Discord when the monthly quota resets, and whether hackathon credits are available. AMP is answered (K5). | You | K8 |
+| Ask on the Meko Discord when the monthly quota resets. Hackathon credits are answered (the free Standard tier, 2026-12-05), and so is AMP (K5). | You | K8 |
 | ✅ Meko client in `packages/engine/src/meko/`: MCP (memory, knowledge base, conversations) and REST (datapacks, uploads, artifacts, promotion) | | K9 |
 | ✅ Create the working datapacks, `tripwire-signals` and `tripwire-patterns` (created 2026-11-24; [budget](spikes.md#datapacks-budget)) | | §7 |
 | ✅ Spike script that answers K1–K11; results written to [`docs/spikes.md`](spikes.md). Only the reset date (K8) is still open. | | K1–K11 |
@@ -154,12 +154,12 @@ Every check runs from one spike script against the real Meko account (`npm run s
 
 ## Meko quota budget
 
-| Resource | Free limit | Per ON run | Notes |
+| Resource | Limit (Standard) | Per ON run | Notes |
 | --- | --- | --- | --- |
-| Conversation calls | 1,000 / month | 120 ceiling | STEP-UP and BLOCK traces, case files, allow ledger (14), approvals. Measured by the M2 dry run before the first ON run. |
-| Searches | 1,000 memory searches and 1,000 KB searches / month (K8) | ≤ 800 in all | Memory searches: agent recall, plus a signal check on each decision trigger (275 on seed 42). KB searches: patterns and playbook passages. `context_search` isn't counted, but Tripwire doesn't use it. The M2 dry run measures each kind. |
-| Datapacks | 10 ever | 2 working, 6 for evaluation | Deleting one doesn't free its slot. 4 are used (the default one, `tripwire-spike` and the 2 working ones), and promoted patterns can't be deleted through the API (K7), so this uses all 10, with none spare; see the [budget](spikes.md#datapacks-budget) |
-| Knowledge storage | 100 MB | < 1 MB | A handful of markdown files |
+| Conversation calls | 10,000 / month | 120 ceiling | STEP-UP and BLOCK traces, case files, allow ledger (14), approvals. Measured by the M2 dry run before the first ON run. |
+| Searches | 5,000 memory searches and 5,000 KB searches / month (Free: 1,000 each, K8) | ≤ 800 in all | Memory searches: agent recall, plus a signal check on each decision trigger (275 on seed 42). KB searches: patterns and playbook passages. `context_search` isn't counted, but Tripwire doesn't use it. The M2 dry run measures each kind. |
+| Datapacks | 50 (Free: 10 ever) | 2 working, 6 for evaluation | Deleting one doesn't free its slot. 4 are used (the default one, `tripwire-spike` and the 2 working ones), and promoted patterns can't be deleted through the API (K7), so this makes 10; see the [budget](spikes.md#datapacks-budget) |
+| Knowledge storage | 5 GB | < 1 MB | A handful of markdown files |
 
 All development runs use OFF mode, which makes no Meko calls. ON runs are kept for integration checks and evaluation:
 
@@ -168,12 +168,9 @@ All development runs use OFF mode, which makes no Meko calls. ON runs are kept f
 | December | M2: 2, M3: 4 | 720 |
 | January | M6 evaluation: 6, ablation: 1 (Could), demo footage: 1 | 960 (about 800 expected) |
 
-Searches set the real limit. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents, so the Free plan's 1,000 a month holds two or three ON runs. November ended at 990 of 1,000. The runs above need the upgrade, which the owner takes when the Free quota runs out.
+Searches set the real limit. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents. The Free plan's 1,000 a month ran out on 2026-12-02, and on 2026-12-05 the owner took Meko's free Standard tier for ContextCon teams, until Jan 31, 2027. Its 5,000 a month hold the runs above: about ten AI ON runs a month.
 
-**The search caps, not conversations, decide how many ON runs fit.** With up to 800 searches a run and 1,000 memory searches a month, Free fits about one full ON run a month, so the 6 December runs and 7–8 January runs don't fit as planned. The plan:
-1. The M2 dry run measures each run's real memory and KB searches before the first ON run.
-2. If they're well under the caps, the agents recall less (for example only for events a decision depends on) and Free stretches further.
-3. When the quota runs out, the owner upgrades to Meko Standard ($25/month). Its search caps aren't on the pricing page, so they're checked in the portal first.
+**The search caps, not conversations, decide how many ON runs fit.** Meko's month doesn't reset on the 1st, and the upgrade kept November's count, so the quota guard counts the last 31 days, which over-counts after a reset.
 
 The quota guard refuses a run that would go over. If the quota still runs short, drop the ablation first, then record the video from recorded runs.
 
