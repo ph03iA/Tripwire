@@ -201,6 +201,9 @@ function reportLearning(r: RunRecord) {
   console.log(`learning: ${r.cases.length} cases closed (${r.cases.length - lost} at a stop, ${lost} after money left), `
     + `${r.cases.filter((c) => c.draftedBy !== "template").length} drafted by a model; drafts and reports filed as artifacts in ${r.learning?.datapack}`);
   console.log(`  reviews: ${count("approved")} approved and promoted, ${count("rejected")} rejected, ${count("draft")} left for a person (npm run approve)`);
+  const recalls = (r.retrievals ?? []).filter((x) => x.agent === "tripwire:device" && x.tool === "knowledgebase_search");
+  const matched = recalls.filter((x) => x.usedIds.length).map((x) => `${x.eventId} (${x.usedIds.join(", ")})`);
+  console.log(`  recall: ${recalls.length} pattern searches at rare-browser logins, ${matched.length} matched${matched.length ? `: ${matched.join("; ")}` : ""}`);
 }
 
 /** The ON-only lines: the R8 audit, quotes that couldn't be found, and the Meko calls. */

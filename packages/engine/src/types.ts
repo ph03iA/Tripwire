@@ -79,7 +79,7 @@ export type AgentName = "login" | "device" | "txn" | "support";
 
 export type SignalType =
   | "credential_stuffing" | "failures_then_success" | "impossible_travel" | "login_after_support_reset" // login
-  | "new_device" | "shared_device" | "rare_user_agent" | "new_device_after_reset" // device
+  | "new_device" | "shared_device" | "rare_user_agent" | "new_device_after_reset" | "pattern_match" // device; pattern_match only from a learned pattern (A6)
   | "card_testing" | "high_value_new_payee" | "payout_new_bank" | "amount_anomaly" // txn
   | "weak_verification" | "caller_mismatch" | "sensitive_change"; // support
 

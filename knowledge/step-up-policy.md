@@ -16,6 +16,16 @@ Risk is the noisy-OR of the strongest signal of each type on the account, and on
 - **The agents' models alone.** When only the signals the agents' models added put the risk at 0.8 or more, the action is capped at STEP-UP. A block needs the rules' own evidence; a step-up still stops an attacker, who can't enter the code.
 - **Weak model signals.** A STEP-UP that leans on a signal from the agents' models needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more. Otherwise the action is allowed and listed in the allow ledger.
 
+## Learned patterns
+
+A pattern match escalates. A learned pattern is one an analyst approved after a case closed. At a successful login whose browser string is on fewer than 2% of known devices, the device agent recalls the approved patterns and checks each one against what's visible at that login:
+
+- the same browser string;
+- if the pattern has a spray: failed logins with that browser string in the hour before, on at least half as many accounts, with a median gap within a factor of two of the pattern's;
+- if the pattern has a new device: a device the account has never used.
+
+A match is a `pattern_match` signal of 0.9. Code measured it, so it counts as the rules' own evidence, and it blocks.
+
 ## Who decides
 
 - With the AI agents on, the decision agent's model weighs the signals against this policy and the playbooks, and must cite the signals it relies on. The caps above always apply to its answer.
