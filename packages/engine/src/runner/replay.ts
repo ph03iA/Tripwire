@@ -68,6 +68,7 @@ export type RunRecord = {
   metrics?: Metrics; // only on a run that finished
   audit?: Audit; // R8, on every ON or dry run, failed ones included
   conversations?: Conversations;
+  learning?: { datapack: string; datapackId: string }; // a learning run's own patterns datapack (R5)
   retrievals?: Retrieval[]; // every Meko search of the run, including those for events without a decision (C5)
   mekoCalls?: Record<string, number>; // attempts by tool, retries included, for the quota ledger (R7)
   reviews?: Review[]; // llm mode: every batch the agents' models reviewed, who answered, and what it added
@@ -82,6 +83,7 @@ export type MekoRun = {
   mcp: Mcp;
   datapacks: { signals: string; patterns: string };
   documents: KnowledgeDocuments; // the uploaded policy and playbooks, which every quote must come from
+  learning?: { datapackName: string }; // learn from closed cases into datapacks.patterns, made for this run (R5)
   wait?: Wait;
   now?: () => number;
   progress?: (line: string) => void;
@@ -134,11 +136,16 @@ export async function replayStream({ seed, events, labels, accounts }: Stream, m
   } finally {
     await auditInto(record, session);
     await store?.close().catch((err: unknown) => fail(record, err));
-    if (meko) Object.assign(record, { conversations: session?.trace.conversations(), retrievals: session?.trace.retrievals(),
-      mekoCalls: Object.fromEntries(meko.mcp.calls) });
+    if (meko) Object.assign(record, mekoFields(meko, session));
     record.finishedAt = new Date().toISOString();
   }
   return record;
+}
+
+/** What an ON or dry run adds to its record: the conversations, every search, the Meko calls, and a learning run's datapack. */
+function mekoFields(meko: MekoRun, session: Session | undefined): Partial<RunRecord> {
+  return { conversations: session?.trace.conversations(), retrievals: session?.trace.retrievals(), mekoCalls: Object.fromEntries(meko.mcp.calls),
+    ...(meko.learning && { learning: { datapack: meko.learning.datapackName, datapackId: meko.datapacks.patterns } }) };
 }
 
 type Parts = { store: EventStore; session: Session; profile: AgentContext["profile"]; label: World["label"]; record: RunRecord; uaShare: AgentContext["uaShare"] };

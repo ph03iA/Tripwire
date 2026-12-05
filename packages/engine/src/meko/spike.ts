@@ -1,4 +1,4 @@
-// Week-1 checks against the real Meko account (docs/plan.md, K1–K11), and M3's recall check: npm run spike -- <check…>
+// Week-1 checks against the real Meko account (docs/plan.md, K1–K11), and M3's recall and learning checks: npm run spike -- <check…>
 // Everything is written to its own datapack, tripwire-spike, which must already exist: the script never creates one.
 // Each check saves its calls to runs/spike/<check>.json, and every run appends its attempts to runs/spike/attempts.jsonl.
 // Never run in tests or CI: it spends real quota.
@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { type MekoConfig, mekoConfig } from "../config.js";
 import { generate } from "../generator/generate.js";
 import { isRelevant } from "../signals/local.js";
+import { freshPatternsDatapack, knowledgeFiles, learningDatapackName } from "../knowledge/upload.js";
+import { kbHits as runKbHits, PROBE_QUERY } from "../runner/trace.js";
 import { hitIds, SIGNALS_DATAPACK } from "../signals/meko.js";
 import type { RiskSignal, TripwireEvent } from "../types.js";
 import { connectMcp, type Mcp } from "./mcp.js";
@@ -451,9 +453,22 @@ async function deleteAll(ctx: Ctx, datapackId: string, run: string, signals: Ris
   return failed;
 }
 
-const CHECKS: Record<string, (ctx: Ctx) => Promise<unknown>> = { k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, inventory, recall };
-/** k8 reads the attempts log and k9 only lists, so neither needs the spike datapack or fails without it; recall uses tripwire-signals. */
-const WITHOUT_DATAPACK = new Set(["k8", "k9", "recall"]);
+/**
+ * M3's learning check: a learning run's patterns datapack, made as `npm run replay` makes one. It's created and filled
+ * with knowledge/, then searched with the run's probe: the documents answer, and no learned pattern does (R5).
+ */
+async function learning(ctx: Ctx) {
+  const name = learningDatapackName();
+  ctx.datapackId = await freshPatternsDatapack(ctx.rest, name);
+  const conversationId = await conversation(ctx, "learning probe", AGENT.runner);
+  const hits = runKbHits(await call(ctx, "knowledgebase_search", { conversation_id: conversationId, agent_id: AGENT.runner, query: PROBE_QUERY, limit: 5 }));
+  return { name, files: knowledgeFiles().length, hits: hits.length, documents: new Set(hits.map((h) => h.document_id)).size,
+    learned: hits.filter((h) => h.metadata_filters?.source === "memory").length };
+}
+
+const CHECKS: Record<string, (ctx: Ctx) => Promise<unknown>> = { k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, inventory, recall, learning };
+/** k8 reads the attempts log and k9 only lists, so neither needs the spike datapack; recall uses tripwire-signals, and learning makes its own. */
+const WITHOUT_DATAPACK = new Set(["k8", "k9", "recall", "learning"]);
 
 async function runCheck(id: string, ctx: Ctx) {
   if (!WITHOUT_DATAPACK.has(id)) ctx.datapackId ||= await spikeDatapack(ctx.rest);

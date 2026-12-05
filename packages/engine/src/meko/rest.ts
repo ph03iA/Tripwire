@@ -49,15 +49,27 @@ async function unwrap<T>(res: Response, what: string): Promise<T> {
 const isEnvelope = (x: unknown): x is Envelope => typeof x === "object" && x !== null && ("data" in x || "error" in x);
 
 /**
- * A datapack's ID, by its exact name (names are unique per account). Never creates one: the Free plan allows 10 ever,
- * so a new datapack is made by hand, with the owner's OK. The answer names the owner, so it's never echoed.
+ * A datapack's ID, by its exact name (names are unique per account). The working datapacks are made by hand, with the
+ * owner's OK; only a learning run creates one (`createDatapack`). The answer names the owner, so it's never echoed.
  */
 export async function findDatapack(rest: Rest, name: string): Promise<string> {
   const page = await rest.request<{ items?: unknown }>("GET", `datapacks?name=${encodeURIComponent(name)}&limit=1`, "read");
   if (!Array.isArray(page?.items)) throw new Error("GET /datapacks: unexpected answer");
   const id = (page.items as { datapack_id?: unknown; datapack_name?: unknown }[]).find((d) => d?.datapack_name === name)?.datapack_id;
-  if (typeof id !== "string") throw new Error(`the ${name} datapack doesn't exist: create it by hand, since each one uses one of the 10 lifetime slots`);
+  if (typeof id !== "string") throw new Error(`the ${name} datapack doesn't exist: create it by hand, with the owner's OK`);
   return id;
+}
+
+/**
+ * Creates a datapack, for a learning run's patterns (PRD R5); the Standard tier allows 50 ever. Names are unique, so a
+ * 409 means a create whose answer was lost went through, and the datapack is looked up by its name.
+ */
+export async function createDatapack(rest: Rest, name: string, description: string): Promise<string> {
+  const out = await rest.request<{ datapack_id?: unknown }>("POST", "datapacks", "idempotent", { name, description }).catch((err: unknown) => {
+    if (err instanceof MekoError && err.status === 409) return undefined;
+    throw err;
+  });
+  return typeof out?.datapack_id === "string" ? out.datapack_id : findDatapack(rest, name);
 }
 
 function parseJson(text: string): unknown {

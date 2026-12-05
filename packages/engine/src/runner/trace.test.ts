@@ -129,3 +129,19 @@ test("quotes come only from the policy and the playbooks, and a missing one is r
   assert.deepEqual(right.quotes.map((q) => q.documentId), [docs.playbooks[2], docs.policy]);
   assert.deepEqual(right.missing, []);
 });
+
+test("R5: a learning run whose patterns datapack already holds a learned pattern stops before it starts; without learning, no probe", async () => {
+  const learned = dryMeko();
+  const withPattern: Mcp = { ...learned, call: async (name, args, op) => (name === "knowledgebase_search"
+    ? { results: [{ id: "m1", chunk_text: "[pattern] a learned one", document_id: "approval", metadata_filters: { source: "memory" } }] }
+    : learned.call(name, args, op)) };
+  await assert.rejects(openTrace({ ...options(withPattern), learning: { datapackName: "tripwire-patterns-x" } }),
+    /R5: tripwire-patterns-x already holds 1 learned pattern/);
+
+  const fresh = dryMeko(); // its knowledge base has only the uploaded docs
+  await openTrace({ ...options(fresh), learning: { datapackName: "p" } });
+  assert.equal(fresh.calls.get("knowledgebase_search"), 1, "one probe search");
+  const comparison = dryMeko();
+  await openTrace(options(comparison));
+  assert.equal(comparison.calls.get("knowledgebase_search"), undefined);
+});

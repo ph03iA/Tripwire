@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
 import { mekoConfig } from "../config.js";
-import { findDatapack, restClient } from "../meko/rest.js";
-import { knowledgeFiles, uploadFile } from "./upload.js";
+import { createDatapack, findDatapack, restClient } from "../meko/rest.js";
+import { knowledgeFiles, learningDatapackName, uploadFile } from "./upload.js";
 
 const noWait = async () => {};
 const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -89,4 +89,22 @@ test("the knowledge docs are found by exact name, and every doc name is unique",
   const names = knowledgeFiles().map((f) => basename(f));
   assert.equal(new Set(names).size, names.length);
   assert.ok(names.includes("step-up-policy.md") && names.includes("risk-rules.md") && names.includes("support-desk-takeover.md"), names.join(", "));
+});
+
+test("a learning run's datapack is named by the run's UTC second", () => {
+  assert.equal(learningDatapackName(new Date("2026-12-05T13:14:54.426Z")), "tripwire-patterns-20261205131454");
+});
+
+test("a learning run's datapack is created by name; a create whose answer was lost (409 on the retry) is looked up", async () => {
+  const calls: string[] = [];
+  const api = (createStatus: number) => async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`);
+    if (init?.method === "POST") return createStatus === 201 ? ok({ datapack_id: "dp-new", name: "tripwire-patterns-1" })
+      : new Response(JSON.stringify({ data: null, error: { code: "CONFLICT", message: "a datapack with this name already exists" } }), { status: 409 });
+    return ok({ items: [{ datapack_id: "dp-found", datapack_name: new URL(String(input)).searchParams.get("name") }] });
+  };
+  const rest = (status: number) => restClient(mekoConfig({ MEKO_API_KEY: "mko_tkn_test" }), { fetch: api(status), wait: noWait });
+  assert.equal(await createDatapack(rest(201), "tripwire-patterns-1", "d"), "dp-new");
+  assert.equal(await createDatapack(rest(409), "tripwire-patterns-1", "d"), "dp-found");
+  assert.deepEqual(calls, ["POST /api/v1/datapacks", "POST /api/v1/datapacks", "GET /api/v1/datapacks"]);
 });
