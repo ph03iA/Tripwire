@@ -9,7 +9,7 @@ Read from docs.mekodata.ai on 2026-11-22. Pages: Datapack API, MCP Server refere
 | Write/read risk signals | **MCP** | `memory_add`, `memory_search`, `memory_update`, `memory_get_all` |
 | Search across memory + KB + conversations | **MCP** | `context_search` (results in separate `memory` / `knowledge_base` / `conversation` buckets, plus `match_quality` and `agent_hint`) |
 | Search playbooks, rules and approved patterns | **MCP** | `knowledgebase_search` (hybrid semantic + keyword). It is the only search that finds promoted patterns (K3). |
-| Decision traces | **MCP** | `conversation_create`, `conversation_add_message` (with `reasoning` and `plan`). `track_token_usage` exists for LLM spend, but Tripwire makes no LLM calls. |
+| Decision traces | **MCP** | `conversation_create`, `conversation_add_message` (with `reasoning` and `plan`). `track_token_usage` exists for LLM spend; Tripwire records its model calls itself, in the run record and `runs/llm-usage.jsonl`. |
 | Create datapacks | REST | `POST /datapacks`. MCP's `datapack_create` also needs a conversation, which needs a datapack (K9). |
 | Upload playbooks to the knowledge base | REST | `POST /datapacks/{id}/knowledge-bases/upload-url` with the file's SHA-256, then a multipart POST to storage (without the Meko key: the REST client sends it only to the API), then poll `document-status`. Bytes already stored answer `already_uploaded: true`, so `npm run upload-knowledge` re-sends only changed files. A changed file's older copies are deleted only once the new copy is indexed, so a failed upload never leaves the knowledge base without the file. |
 | Incident reports and pattern drafts | REST | `POST /datapacks/{id}/artifacts`, `GET /datapacks/{id}/artifacts/{content_hash}` |
@@ -48,7 +48,7 @@ The REST API has **no** memory-add, memory-search or knowledge-search endpoints.
 | Artifacts | 5 MB each, expire 30 days after last access |
 | REST rate | 60 req/min per key (burst 10, `Retry-After: 60`), 10 req/s per IP (burst 20) |
 | AMP compute | 0.5 vCPU (K5) |
-| Monthly reset date | Not documented and not on the Usage page; ask on Discord (K8) |
+| Monthly reset date | Not documented and not on the Usage page; ask on Discord (K8). **Not the 1st:** on 2026-12-02 the November count was still running. It stood at 990 memory searches; a run's first 10 were accepted and the 11th got `free_tier_limit_reached`. |
 
 A 2,000-event run can't call Meko for every event. Agents score events locally, and only risk signals, non-trivial decisions and patterns reach Meko. Each run is also recorded to `runs/*.json`, so dashboard replays and metrics don't spend quota.
 

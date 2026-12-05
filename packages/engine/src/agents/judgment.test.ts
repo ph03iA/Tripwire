@@ -10,7 +10,7 @@ const profile: AccountProfile = { id: "acc_1", registeredPhone: "+910000000000",
 const sig = (ruleId: string, type: SignalType, score: number): RiskSignal => ({ agent: "login", ruleId, type, score, accountId: "acc_1", eventId: "evt_9",
   eventKind: "login", ts: e.ts, entities: { ip: e.ip, deviceId: e.deviceId }, evidence: "x" });
 const travel = sig("login.impossible-travel", "impossible_travel", 0.7);
-const aiStuffing = sig("login.ai-review", "credential_stuffing", 0.9);
+const aiStuffing = sig("login.ai-review.credential_stuffing", "credential_stuffing", 0.9);
 const burst = sig("login.failure-burst", "credential_stuffing", 0.8);
 const knowledge = { policy: "# Step-up policy\nBLOCK at risk 0.8 or more.", playbooks: ["# Playbook: travel"] };
 const judgment = (over: Partial<Judgment>): Judgment => ({ action: "BLOCK", risk: 0.9, cites: [keyOf(travel)], reasoning: "Far from home.", needMore: "", ...over });
@@ -19,7 +19,7 @@ test("the prompt gives the model the policy, the playbooks and the account, and 
   const p = judgmentPrompt({ event: e, signals: [travel, aiStuffing], profile }, knowledge);
   assert.ok(p.system.includes(knowledge.policy) && p.system.includes(knowledge.playbooks[0]!));
   assert.match(p.user, /home Mumbai,IN; 1 known devices, and this device is known/);
-  assert.match(JSON.stringify(p.schema), /"enum":\["evt_9\/login\.impossible-travel","evt_9\/login\.ai-review"\]/);
+  assert.match(JSON.stringify(p.schema), /"enum":\["evt_9\/login\.impossible-travel","evt_9\/login\.ai-review\.credential_stuffing"\]/);
   const again = judgmentPrompt({ event: e, signals: [travel], profile, asked: { entity: "device:dev_x" } }, knowledge);
   assert.match(again.system, /need_more: an empty string; you've had your one search/);
   assert.match(again.user, /You asked shared memory for device:dev_x/);
@@ -50,12 +50,12 @@ test("guardrails: travel alone on the owner's device never blocks, and a BLOCK n
 
 test("a model's STEP-UP on rule signals stands; one that leans on a weak model signal needs more behind it", () => {
   const change = sig("support.sensitive-change", "sensitive_change", 0.4);
-  const weakAi = sig("device.ai-review", "new_device", 0.5);
+  const weakAi = sig("device.ai-review.new_device", "new_device", 0.5);
   const stepUp = (...on: RiskSignal[]) => guarded(judgment({ action: "STEP_UP", risk: 0.55, cites: on.map(keyOf) }), e, [change, weakAi], profile);
   const own = stepUp(change); // #20's first version allowed this one, blaming model signals it didn't use
   assert.deepEqual([own.action, own.cap, own.reasoning], ["STEP_UP", undefined, "Far from home."], "its own judgment, on a rule signal");
   assert.deepEqual([stepUp(change, weakAi).action, stepUp(change, weakAi).cap], ["ALLOW", "ai-weak"], "it leans on a weak model signal");
-  const strong = sig("login.ai-review", "credential_stuffing", 0.7);
+  const strong = sig("login.ai-review.credential_stuffing", "credential_stuffing", 0.7);
   assert.equal(guarded(judgment({ action: "STEP_UP", risk: 0.7, cites: [keyOf(strong)] }), e, [strong], profile).action, "STEP_UP", "0.7 is enough");
   const half = sig("txn.payout-new-bank", "payout_new_bank", 0.6);
   assert.equal(guarded(judgment({ action: "STEP_UP", risk: 0.7, cites: [keyOf(weakAi)] }), e, [half, weakAi], profile).action, "STEP_UP", "the rules reach 0.5");

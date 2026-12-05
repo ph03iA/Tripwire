@@ -98,11 +98,12 @@ export function checkReview(json: unknown, agent: Agent, events: TripwireEvent[]
 }
 
 /** Marks a signal an agent's model added, as opposed to one of its rules. */
-export const isAiSignal = (s: RiskSignal) => s.ruleId.endsWith(".ai-review");
+export const isAiSignal = (s: RiskSignal) => s.ruleId.includes(".ai-review.");
 
 /**
  * The floor: the proposals that add to what's already shared. One is kept when it scores WRITE_AT or more and beats
- * every signal already on its event with its type, and it's shared as the agent's own `<agent>.ai-review`. No shared
+ * every signal already on its event with its type, and it's shared as the agent's own `<agent>.ai-review.<type>`: with the type in
+ * it, two signals on one event keep their own keys. No shared
  * signal is changed, so the model can raise an event's risk but never lower it.
  */
 export function aiSignals(agent: AgentName, proposed: Proposed[], events: TripwireEvent[], shared: RiskSignal[]): RiskSignal[] {
@@ -116,7 +117,7 @@ export function aiSignals(agent: AgentName, proposed: Proposed[], events: Tripwi
     .filter((p) => !shared.some((s) => s.eventId === p.eventId && s.type === p.type && s.score >= p.score))
     .map((p) => {
       const e = byId.get(p.eventId)!;
-      return { agent, ruleId: `${agent}.ai-review`, type: p.type, score: p.score, accountId: e.accountId, eventId: e.id, eventKind: e.kind,
+      return { agent, ruleId: `${agent}.ai-review.${p.type}`, type: p.type, score: p.score, accountId: e.accountId, eventId: e.id, eventKind: e.kind,
         ts: e.ts, entities: entitiesOf(e), evidence: p.evidence.trim() };
     });
 }

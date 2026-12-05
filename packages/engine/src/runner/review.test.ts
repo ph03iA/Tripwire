@@ -68,7 +68,7 @@ test("a failing or exhausted model hands over to the next and stays out; with no
     canUse: () => true })(input), ConfigError, "a missing key fails the run instead of running without AI");
 });
 
-test("the floor: a proposal is shared only when it adds to what's already shared, as the agent's own ai-review", () => {
+test("the floor: a proposal is shared only when it adds to what's already shared, as the agent's own ai-review.<type>", () => {
   const rule: RiskSignal = { agent: "login", ruleId: "login.failure-burst", type: "credential_stuffing", score: 0.6, accountId: "acc_1", eventId: "evt_1",
     eventKind: "login", ts: e1.ts, entities: { ip: e1.ip, deviceId: e1.deviceId }, evidence: "5 failures in 15 min" };
   const added = aiSignals("login", [
@@ -77,7 +77,7 @@ test("the floor: a proposal is shared only when it adds to what's already shared
     { eventId: "evt_2", type: "credential_stuffing", score: 0.7, evidence: "inside the spray" },
     { eventId: "evt_2", type: "credential_stuffing", score: 0.9, evidence: " the success inside the spray " },
   ], [e1, e2], [rule]);
-  assert.deepEqual(added.map((s) => [s.eventId, s.ruleId, s.score, s.evidence]), [["evt_2", "login.ai-review", 0.9, "the success inside the spray"]]);
+  assert.deepEqual(added.map((s) => [s.eventId, s.ruleId, s.score, s.evidence]), [["evt_2", "login.ai-review.credential_stuffing", 0.9, "the success inside the spray"]]);
   assert.deepEqual(added[0]!.entities, { ip: e1.ip, deviceId: e1.deviceId });
   assert.equal(aiSignals("login", [{ eventId: "evt_1", type: "credential_stuffing", score: 0.8, evidence: "raised" }], [e1, e2], [rule])[0]!.score, 0.8,
     "a higher score than the rule's is shared beside it");
