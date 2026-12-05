@@ -26,4 +26,14 @@ export default defineConfig(
       }],
     },
   },
+  {
+    // PRD §9: the page gets the engine's types, never its code: the engine runs in Node and holds the keys. Tests may run it.
+    files: ["packages/dashboard/src/**"],
+    ignores: ["packages/dashboard/src/**/*.test.ts"],
+    rules: {
+      "@typescript-eslint/no-restricted-imports": ["error", {
+        patterns: [{ group: ["**/engine/**"], allowTypeImports: true, message: "Import only types from the engine (import type)." }],
+      }],
+    },
+  },
 );

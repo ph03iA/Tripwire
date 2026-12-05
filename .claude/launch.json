@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "api", "runtimeExecutable": "npm", "runtimeArgs": ["run", "serve"], "port": 8787 },
+    { "name": "dashboard", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dashboard"], "port": 5173 }
+  ]
+}

@@ -1,0 +1,78 @@
+import type { ReactNode } from "react";
+import type { Action, RunSummary } from "../engine";
+import { ACTION_LABEL, fmtRisk, MODE_LABEL } from "../model/format";
+
+export type MarkKind = Action | "REFUSED";
+
+const SHAPES: Record<MarkKind, ReactNode> = {
+  ALLOW: <circle cx="5" cy="5" r="3.3" fill="currentColor" />,
+  STEP_UP: <path d="M5 .6 9.4 5 5 9.4.6 5z" fill="currentColor" />,
+  BLOCK: (
+    <>
+      <rect x="0.9" y="0.9" width="8.2" height="8.2" rx="1.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M3.2 3.2l3.6 3.6M6.8 3.2 3.2 6.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </>
+  ),
+  REFUSED: (
+    <>
+      <circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M2.3 7.7 7.7 2.3" stroke="currentColor" strokeWidth="1.5" />
+    </>
+  ),
+};
+const CLASS: Record<MarkKind, string> = { ALLOW: "allow", STEP_UP: "stepup", BLOCK: "block", REFUSED: "refused" };
+const WORD: Record<MarkKind, string> = { ...ACTION_LABEL, REFUSED: "REFUSED" };
+
+/** A risk mark is a shape and a word as well as a color (PRD §9): ● ALLOW, ◆ STEP-UP, ⊠ BLOCK, ⊘ REFUSED. */
+export function Shape({ kind }: { kind: MarkKind }) {
+  return (
+    <svg className="shape" viewBox="0 0 10 10" aria-hidden="true">
+      {SHAPES[kind]}
+    </svg>
+  );
+}
+
+export function Mark({ kind, risk }: { kind: MarkKind; risk?: number }) {
+  return (
+    <span className={`mark mark--${CLASS[kind]}`}>
+      <Shape kind={kind} />
+      {WORD[kind]}
+      {risk !== undefined && <span className="mark__risk">{fmtRisk(risk)}</span>}
+    </span>
+  );
+}
+
+export const markClass = (kind: MarkKind) => CLASS[kind];
+
+export function ModeBadge({ mode }: { mode: RunSummary["meko"] }) {
+  return <span className={`badge badge--${mode}`}>{MODE_LABEL[mode]}</span>;
+}
+
+export function FigLabel({ n, children }: { n: string; children: ReactNode }) {
+  return (
+    <p className="fig">
+      <span className="fig__n">FIG {n}</span>
+      <span aria-hidden="true">/</span>
+      <span>{children}</span>
+    </p>
+  );
+}
+
+/** The tripwire: a wire, broken by a diamond. */
+export function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M3 16h8.5M20.5 16H29" stroke="var(--lime)" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M16 11l5 5-5 5-5-5z" fill="var(--lime)" />
+    </svg>
+  );
+}
+
+export function PillLink({ href, children, ghost }: { href: string; children: ReactNode; ghost?: boolean }) {
+  return (
+    <a className={`pill ${ghost ? "pill--ghost" : "pill--solid"}`} href={href}>
+      {children}
+      <span className="pill__arrow" aria-hidden="true">↗</span>
+    </a>
+  );
+}

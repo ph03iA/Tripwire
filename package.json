@@ -14,10 +14,12 @@
     "replay": "npm run replay -w @tripwire/engine --",
     "approve": "npm run approve -w @tripwire/engine --",
     "serve": "npm run serve -w @tripwire/engine",
+    "dashboard": "npm run dev -w @tripwire/dashboard",
+    "build": "npm run build -w @tripwire/dashboard",
     "spike": "npm run spike -w @tripwire/engine --",
     "llm-check": "npm run llm-check -w @tripwire/engine --",
-    "test": "npm test -w @tripwire/engine",
-    "typecheck": "npm run typecheck -w @tripwire/engine",
+    "test": "npm test --workspaces",
+    "typecheck": "npm run typecheck --workspaces",
     "lint": "eslint ."
   },
   "devDependencies": {
