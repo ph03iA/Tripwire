@@ -13,7 +13,15 @@ type Args = Record<string, unknown>;
 /** The words a memory search matches on: IDs like acc_0042 or dev_9f3a, and IP addresses. */
 const ID_WORD = /\b(?:[a-z]{3}_[0-9a-z]+|\d{1,3}(?:\.\d{1,3}){3})\b/g;
 
-export type DryMeko = Mcp & { memories: Map<string, Memory>; conversations: Map<string, Conversation>; artifacts: Map<string, Artifact> };
+export type DryMeko = Mcp & { memories: Map<string, Memory>; promoted: Map<string, Memory>; conversations: Map<string, Conversation>; artifacts: Map<string, Artifact> };
+
+/** Meko lists conversation IDs with dashes (K4). */
+const dashed = (id: string) => (/^[0-9a-f]{32}$/.test(id) ? `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}` : id);
+const pageOf = <T>(all: T[], a: Args) => {
+  const size = Number(a.page_size ?? 100);
+  const page = Number(a.page ?? 1);
+  return { rows: all.slice((page - 1) * size, page * size), page, total_pages: Math.max(1, Math.ceil(all.length / size)) };
+};
 
 /** The stand-in's knowledge base holds every knowledge doc, under these IDs. */
 const dryId = (file: string) => `dry:${basename(file)}`;
@@ -27,6 +35,7 @@ export const dryDocuments = () => ({ policy: dryId(POLICY_FILE), playbooks: play
  */
 export function dryMeko(): DryMeko {
   const memories = new Map<string, Memory>();
+  const promoted = new Map<string, Memory>(); // approved patterns (L4)
   const conversations = new Map<string, Conversation>();
   const artifacts = new Map<string, Artifact>(); // by content hash
   const calls = new Map<string, number>();
@@ -82,10 +91,24 @@ export function dryMeko(): DryMeko {
       return { deleted_count: doomed.length, complete: true };
     },
     memory_get_all(a) {
-      const size = Number(a.page_size ?? 100);
-      const page = Number(a.page ?? 1);
-      const all = [...memories.values()];
-      return { memories: all.slice((page - 1) * size, page * size), page, total_pages: Math.max(1, Math.ceil(all.length / size)) };
+      // Like Meko, it lists the whole datapack whatever conversation it's given.
+      if (!a.promoted) {
+        const { rows, ...page } = pageOf([...memories.values()], a);
+        return { memories: rows, ...page };
+      }
+      const { rows, ...page } = pageOf([...promoted.values()], a);
+      return { promoted_memories: rows.map((m) => ({ id: m.id, conversation_id: dashed(m.conversation_id), agent_id: m.agent_id, data: m.data })),
+        total: promoted.size, ...page };
+    },
+    memory_promote(a) {
+      // A promoted memory leaves the private store (K4), and a repeat comes back in not_found_ids.
+      const ids = (a.memory_ids as string[] | undefined) ?? [];
+      const inserted = ids.filter((id) => memories.has(id));
+      for (const id of inserted) {
+        promoted.set(id, memories.get(id)!);
+        memories.delete(id);
+      }
+      return { inserted_ids: inserted, updated_ids: [], not_found_ids: ids.filter((id) => !inserted.includes(id)) };
     },
     memory_delete_by_id: (a) => ({ deleted: memories.delete(String(a.memory_id)) }),
     artifact_put(a) {
@@ -101,6 +124,7 @@ export function dryMeko(): DryMeko {
   return {
     calls,
     memories,
+    promoted,
     conversations,
     artifacts,
     async call(tool, args) {
