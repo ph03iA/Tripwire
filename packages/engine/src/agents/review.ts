@@ -104,7 +104,9 @@ export const isAiSignal = (s: RiskSignal) => s.ruleId.includes(".ai-review.");
  * The floor: the proposals that add to what's already shared. One is kept when it scores WRITE_AT or more and beats
  * every signal already on its event with its type, and it's shared as the agent's own `<agent>.ai-review.<type>`: with the type in
  * it, two signals on one event keep their own keys. No shared
- * signal is changed, so the model can raise an event's risk but never lower it.
+ * signal is changed, so the model can raise an event's risk but never lower it. A shared_device also needs the rule
+ * device.shared's reading on its event: whether other accounts used the device is a fact code measures, and the models
+ * claimed it on devices no other account had ever used.
  */
 export function aiSignals(agent: AgentName, proposed: Proposed[], events: TripwireEvent[], shared: RiskSignal[]): RiskSignal[] {
   const byId = new Map(events.map((e) => [e.id, e]));
@@ -115,6 +117,7 @@ export function aiSignals(agent: AgentName, proposed: Proposed[], events: Tripwi
   }
   return [...best.values()]
     .filter((p) => !shared.some((s) => s.eventId === p.eventId && s.type === p.type && s.score >= p.score))
+    .filter((p) => p.type !== "shared_device" || shared.some((s) => s.eventId === p.eventId && s.ruleId === "device.shared"))
     .map((p) => {
       const e = byId.get(p.eventId)!;
       return { agent, ruleId: `${agent}.ai-review.${p.type}`, type: p.type, score: p.score, accountId: e.accountId, eventId: e.id, eventKind: e.kind,
