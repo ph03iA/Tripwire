@@ -2,14 +2,14 @@
 // git-ignored, and a dry run calls no Meko.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCK_AT as ENGINE_BLOCK_AT, STEP_UP_AT as ENGINE_STEP_UP_AT } from "../../../engine/src/agents/decision";
+import { BLOCK_AT as ENGINE_BLOCK_AT, CAP_REASON, STEP_UP_AT as ENGINE_STEP_UP_AT } from "../../../engine/src/agents/decision";
 import { generate } from "../../../engine/src/generator/generate";
 import { dryDocuments, dryMeko } from "../../../engine/src/meko/dry";
 import { replayStream } from "../../../engine/src/runner/replay";
 import { defaultRun } from "../data";
 import type { RunSummary, TripwireEvent } from "../engine";
 import { accountView } from "./account";
-import { decisionAnatomy, riskSegments } from "./anatomy";
+import { decisionAnatomy, POLICY_TEXT, riskSegments, splitQuote, traceUrl } from "./anatomy";
 import { chains } from "./chains";
 import { agentScores, feedRows, newestAlert, rowOf, ticks } from "./feed";
 import { field } from "./field";
@@ -71,6 +71,19 @@ test("U3: every decision's signals run end to end from 0 to its risk", () => {
     a.used.forEach((s, i) => assert.equal(s.from, i === 0 ? 0 : a.used[i - 1]!.to, d.eventId));
   }
   assert.deepEqual(riskSegments([0.9, 0.4]).map((s) => [s.from, Number(s.to.toFixed(6))]), [[0, 0.9], [0.9, 0.94]]);
+});
+
+test("U3 in words: each policy rule as the engine's reasoning words it, a live passage apart from its section, and the trace link", () => {
+  for (const d of record.decisions.filter((x) => x.signalsUsed.length > 0)) {
+    const rule = d.rulesApplied.at(-1)!;
+    assert.ok(d.reasoning.includes(POLICY_TEXT[rule]!), `${d.eventId}: ${rule}`);
+  }
+  for (const [cap, text] of Object.entries(CAP_REASON)) assert.equal(POLICY_TEXT[`policy.${cap}-cap`], text.trim());
+  assert.deepEqual(splitQuote("Section: Step-up policy > Actions by risk\n\nBLOCK at 0.8."),{ section: "Step-up policy > Actions by risk", body: "BLOCK at 0.8." });
+  assert.deepEqual(splitQuote("(dry run) a passage"), { body: "(dry run) a passage" });
+  assert.equal(traceUrl("https://portal.example/observe?project=p1", "abc"), "https://portal.example/observe?project=p1&session=abc");
+  assert.equal(traceUrl(undefined, "abc"), undefined);
+  assert.equal(traceUrl("not a url", "abc"), undefined);
 });
 
 test("chains: a prevented chain stops at the victim's first refused event, in the phase the metrics name; with learning, s5 stops at its login", () => {

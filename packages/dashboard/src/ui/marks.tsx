@@ -1,6 +1,7 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Action, RunSummary } from "../engine";
 import { ACTION_LABEL, fmtRisk, MODE_LABEL } from "../model/format";
+import { BLOCK_AT, STEP_UP_AT } from "../model/overview";
 
 export type MarkKind = Action | "REFUSED";
 
@@ -50,6 +51,19 @@ export function ShapeAt({ kind, x, y, size = 12 }: { kind: MarkKind; x: string; 
     <svg x={x} y={y} width="1" height="1" overflow="visible" className={`mark--${CLASS[kind]}`}>
       <g transform={`translate(${-size / 2} ${-size / 2}) scale(${size / 10})`}>{SHAPES[kind]}</g>
     </svg>
+  );
+}
+
+/** The risk on a 0–1 rule, with the policy lines marked. */
+export function Meter({ risk }: { risk: number }) {
+  const style = { "--v": risk, "--at-step": STEP_UP_AT, "--at-block": BLOCK_AT } as CSSProperties;
+  return (
+    <span className="meter-wrap">
+      <span className="meter" style={style} aria-hidden="true">
+        <span className="meter__fill" />
+      </span>
+      <span className="num">{fmtRisk(risk)}</span>
+    </span>
   );
 }
 

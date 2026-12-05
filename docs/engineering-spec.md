@@ -61,9 +61,8 @@ packages/engine/src/
   runner/review.ts decider.ts analyst.ts   ask the models in order with hand-over, retry once, fall back to the rules (the analyst: to its template)
   runner/cli.ts            npm run replay
   metrics.ts               scoring against labels
-  ── later milestones ──
-  server/                  Hono + SSE for the dashboard (M4)
-packages/dashboard/        React + Vite (M4–M5)
+  server/                  M4: the dashboard's API (Hono): the run records, and a person's review of a draft
+packages/dashboard/        M4–M5: React + Vite. model/ (pure view models, tested), figures/, pages/, ui/, styles/
 knowledge/                 risk-rules.md (generated), fraud playbooks, step-up policy
 ```
 
@@ -265,6 +264,13 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
     - A match is the device agent's `pattern_match` signal (`device.pattern-match`, 0.9), naming the pattern's case and memory. Code measured it, so it counts with the rules' signals and can BLOCK. `knowledge/step-up-policy.md` states the rule (C2). It runs in the runner, not as a device rule, since agents can't import `learning/`.
 
   Each pattern gets its own approval conversation, a `memory_add` linked to it, `memory_promote`, and confirmation in the promoted list (K4). Patterns are found with `knowledgebase_search`; a hit with `metadata_filters.source: "memory"` is a learned pattern, and anything else is a playbook passage (K3). A promoted pattern can't be deleted (K7), so each evaluation run starts from a fresh patterns datapack (R5). A learning run (`--learning on`, the default with `--meko on` or `dry`) creates `tripwire-patterns-<UTC second>` with `POST /datapacks`, uploads `knowledge/`, waits until every file is indexed, and quotes from it. Its record names the datapack. Before the run, a `knowledgebase_search` probe must find no learned pattern there. `--learning off` uses `tripwire-patterns` and learns nothing.
+- **Dashboard (M4, `server/`, `packages/dashboard/`):**
+  - **Server:** `npm run serve` binds Hono to 127.0.0.1:8787 and refuses any other host name (DNS rebinding). `GET /api/runs` lists `runs/*.json` with their headline numbers. `GET /api/runs/:id` returns the record and the stream rebuilt from its seed with `generate`, gzipped. `POST /api/runs/:id/cases/:account/review` is a person's approval or rejection of a draft (L3): same-origin JSON only, on a live learning run's record, through `reviewDraft`. It's the only server path that calls Meko.
+  - **Playback (R1):** the feed plays a recorded run back, so there's no paced CLI mode and no SSE. It shows the run's real decisions, calls nothing, and works the same in the static demo (U7).
+  - **Types only from the engine:** the page imports the engine through `src/engine.ts` with `import type`, and ESLint enforces it, so no engine code and no key reaches the browser. The engine values it shows (`BLOCK_AT`, `STEP_UP_AT`, the policy wording) are copied, and a test holds them equal.
+  - **Views are pure functions** in `src/model/`, tested on a dry learning run of seed 42 that the test builds (run records are git-ignored).
+  - **The trace link (C4):** a live decision names its case conversation. With `VITE_MEKO_PORTAL_URL` set to the portal's Observe link (with `?project=`), the decision page links the trace with `&session=<conversation>`. Vite reads only `VITE_` names, from `packages/dashboard/.env*`, so the keys in the root `.env` can't reach the bundle.
+  - **Look:** dark only, Geist and Geist Mono self-hosted, and no UI kit, chart or animation library. A risk is a shape and a word as well as a color (PRD §9). Motion follows `prefers-reduced-motion` until the person picks.
 
 ## 7. Testing
 

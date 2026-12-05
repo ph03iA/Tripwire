@@ -23,7 +23,7 @@ Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **Y
 | [M2 Thin live slice](#m2-thin-live-slice-dec-713) | Dec 7–13 | In a live ON run, s2 is stopped at the reset and its trace, with every search, is in the Meko portal. A stopped chain's payment is denied. The hygiene audit passes. ON vs OFF table for seed 42. |
 | [M2.5 AI agents](#m25-ai-agents-nov-28dec-13) | Nov 28–Dec 13 | Detection and decision agents run on free-tier models on top of the rules, within guardrails. AI vs rules on seed 42, with Meko off and on. |
 | [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON with the rules alone, s5 is stopped at its login by a BLOCK citing the s1 pattern, confirmed in the promoted list; without learning, at the email change. With the AI agents it's stopped at its login either way, and with learning that decision uses the pattern. No rare-browser decoy is blocked. Met in dry runs; the live check is in M6. |
-| [M4 Dashboard I](#m4-dashboard-i-dec-2127) | Dec 21–27 | A paced run can be watched live in the browser |
+| [M4 Dashboard I](#m4-dashboard-i-dec-2127) | Dec 21–27 | A recorded run can be played back in the browser, and every decision taken apart |
 | [M5 Dashboard II](#m5-dashboard-ii-dec-28jan-3) | Dec 28–Jan 3 | The metrics page shows the seed-42 ON and OFF runs |
 | [M6 Evaluation and docs](#m6-evaluation-and-docs-jan-410) | Jan 4–10 | Results table filled from held-out seeds. A clean clone runs the OFF demo in under 5 minutes. A fast run finishes in under 10 minutes. |
 | [M7 Ship](#m7-ship-jan-1117) | Jan 11–17 | Submitted on HackerEarth |
@@ -97,12 +97,13 @@ Holiday week, so the scope stays small.
 
 | Task | Req |
 | --- | --- |
-| `packages/dashboard` (React + Vite); Hono server with SSE in the engine package | U1–U3 |
-| Approval endpoint on the server, moved from M3 | L3 |
-| Paced replay mode | R1 |
-| Live feed with risk colors and text labels | U1 |
-| Account timeline | U2 |
-| Alert view: decision, why, signals by agent, patterns, rules with the playbook quote, link to the Meko trace | U3 |
+| ✅ `packages/dashboard` (React + Vite, no UI kit); a Hono server in the engine package that serves the run records. No SSE: playback reads the record | U1–U3 |
+| ✅ Approval endpoint on the server, moved from M3. The queue that calls it is M5's | L3 |
+| ✅ Paced replay, as playback of a recorded run in the dashboard rather than a CLI mode | R1 |
+| ✅ Homepage: the run as an ASCII field, its numbers, how Tripwire decides, the attacks, the repeat attacker | U10 |
+| ✅ Live feed with risk colors and text labels | U1 |
+| ✅ Account timeline | U2 |
+| ✅ Alert view: decision, why, signals by agent, how the risk adds up, patterns, rules with the playbook quote, link to the Meko trace | U3 |
 
 ### M5 Dashboard II (Dec 28–Jan 3)
 
