@@ -44,6 +44,9 @@ export async function knowledgeDocuments(rest: Rest, datapackId: string): Promis
   return { policy: idOf(POLICY_FILE), playbooks: playbookFiles().map((f) => idOf(basename(f))) };
 }
 
+/** A learning run's patterns datapack: tripwire-patterns-YYYYMMDDhhmmss, in UTC. Datapack names are unique. */
+export const learningDatapackName = (at = new Date()) => `${PATTERNS_DATAPACK}-${at.toISOString().replace(/\D/g, "").slice(0, 14)}`;
+
 /**
  * A learning run's own patterns datapack (PRD R5): created, with every knowledge doc uploaded and indexed, so its quotes
  * work as in tripwire-patterns. Learned patterns can't be deleted through the API (K7), so each learning run needs one.

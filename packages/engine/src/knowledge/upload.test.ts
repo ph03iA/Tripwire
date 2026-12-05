@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { test } from "node:test";
 import { mekoConfig } from "../config.js";
 import { createDatapack, findDatapack, restClient } from "../meko/rest.js";
-import { knowledgeFiles, uploadFile } from "./upload.js";
+import { knowledgeFiles, learningDatapackName, uploadFile } from "./upload.js";
 
 const noWait = async () => {};
 const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -89,6 +89,10 @@ test("the knowledge docs are found by exact name, and every doc name is unique",
   const names = knowledgeFiles().map((f) => basename(f));
   assert.equal(new Set(names).size, names.length);
   assert.ok(names.includes("step-up-policy.md") && names.includes("risk-rules.md") && names.includes("support-desk-takeover.md"), names.join(", "));
+});
+
+test("a learning run's datapack is named by the run's UTC second", () => {
+  assert.equal(learningDatapackName(new Date("2026-12-05T13:14:54.426Z")), "tripwire-patterns-20261205131454");
 });
 
 test("a learning run's datapack is created by name; a create whose answer was lost (409 on the retry) is looked up", async () => {

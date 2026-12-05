@@ -22,7 +22,7 @@ const TURN_READABLE_AFTER_MS = 10_000; // K10: a turn shows in conversation_get 
 const LEDGER_PART_CHARS = 12_000; // K10 stored a 13,149-character turn whole
 const QUOTE_CHARS = 400;
 const KB_LIMIT = 5; // room for the required document among other hits
-const PROBE_QUERY = "approved attack pattern learned from a closed case"; // R5: a learned pattern ranks for this
+export const PROBE_QUERY = "approved attack pattern learned from a closed case"; // R5: a learned pattern ranks for this
 const DELETE_ROUNDS = 20;
 // R8: a turn's user input is mined for a memory, so it is fixed and says nothing; the details go in output and reasoning.
 const FLAGGED_INPUT = "Explain the flagged decision recorded in this turn.";
@@ -282,7 +282,7 @@ function packLines(lines: string[], max: number): string[] {
 }
 
 type KbHit = { id: string; chunk_text: string; document_id: string; metadata_filters?: { source?: string } };
-function kbHits(out: unknown): KbHit[] {
+export function kbHits(out: unknown): KbHit[] {
   const results = (out as { results?: unknown } | null)?.results;
   if (!Array.isArray(results)) throw new Error("knowledgebase_search: unexpected answer");
   return results.filter((r): r is KbHit => typeof r?.id === "string" && typeof r.chunk_text === "string" && typeof r.document_id === "string");

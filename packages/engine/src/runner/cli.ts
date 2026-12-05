@@ -18,7 +18,7 @@ import { generate } from "../generator/generate.js";
 import { logCall, usedToday } from "../llm/budget.js";
 import { llmClient } from "../llm/client.js";
 import { DECISION_MODELS, DETECTION_MODELS, modelNamed, type ModelSpec } from "../llm/models.js";
-import { freshPatternsDatapack, knowledgeDocuments, PATTERNS_DATAPACK } from "../knowledge/upload.js";
+import { freshPatternsDatapack, knowledgeDocuments, learningDatapackName, PATTERNS_DATAPACK } from "../knowledge/upload.js";
 import { dryDocuments, dryMeko } from "../meko/dry.js";
 import { connectMcp } from "../meko/mcp.js";
 import { findDatapack, type Rest, restClient } from "../meko/rest.js";
@@ -123,7 +123,7 @@ async function liveRun(stream: Stream, ai?: AiRun): Promise<RunRecord> {
 
 /** R5: a learning run's own patterns datapack, named for when it started. */
 async function freshPatterns(rest: Rest): Promise<{ id: string; name: string }> {
-  const name = `${PATTERNS_DATAPACK}-${new Date().toISOString().replace(/D/g, "").slice(0, 14)}`;
+  const name = learningDatapackName();
   const id = await freshPatternsDatapack(rest, name);
   console.log(`learning: created ${name} and uploaded the knowledge to it`);
   return { id, name };

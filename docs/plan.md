@@ -85,7 +85,7 @@ Exit check: `npm run replay -- --seed 42 --meko off` writes signals and a `runs/
 | Task | Req |
 | --- | --- |
 | ✅ Memory search with the AI agents: model signals go under their own conversation, which recall doesn't search, and the search limit goes from 20 to 50 ([spike](spikes.md#other-things-learned)). Recall 0.17 → 0.76 on a live AI run, attack results unchanged ([results](results.md)) | A5 |
-| Pattern reset: a fresh patterns datapack per learning run, with a probe search before it; `--learning off` for the comparison | R5 |
+| ✅ Pattern reset: a fresh patterns datapack per learning run, with a probe search before it; `--learning off` for the comparison ([live check](spikes.md#other-things-learned), 2026-12-05) | R5 |
 | Analyst agent: case closes → indicators → candidate pattern and incident report, both saved as artifacts, with a version-hash list per case | L1, L2 |
 | Approval: simulated approval for batch runs, and `npm run approve`. On approval: approval conversation, `memory_add` linked to it, promote, confirm in the promoted list. The HTTP endpoint moves to M4. | L3, L4 |
 | Agents recall approved patterns at successful logins with a rare browser string, and add `pattern_match` signals on the indicators visible there | A6 |
