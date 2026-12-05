@@ -15,7 +15,7 @@ export type DenyRule = "lock.device" | "lock.unverified-device";
 export type Denial = { eventId: string; accountId: string; rule: DenyRule; stopEventId: string };
 
 /** The events a stop guards on its account: payments and credential changes (R2). */
-const isGuarded = (e: TripwireEvent) => e.kind === "transaction" || e.kind === "account_change" || e.kind === "password_reset";
+export const isGuarded = (e: TripwireEvent) => e.kind === "transaction" || e.kind === "account_change" || e.kind === "password_reset";
 
 /**
  * Stops are final for the attacker (PRD R2). After a BLOCK or a failed step-up, the device that triggered it is

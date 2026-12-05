@@ -34,6 +34,9 @@ const sharedDevice: Rule = {
   },
 };
 
+/** A browser string on fewer known devices than this is rare: the device agent flags it, and the analyst counts it as an indicator. */
+export const RARE_UA_SHARE = 0.02;
+
 const rareBrowser: Rule = {
   id: "device.rare-ua",
   type: "rare_user_agent",
@@ -41,7 +44,7 @@ const rareBrowser: Rule = {
   async fire(e, { uaShare }) {
     if (!hasClient(e)) return null;
     const share = uaShare(e.userAgent);
-    return share < 0.02 ? { score: 0.2, evidence: `browser string on ${(share * 100).toFixed(1)}% of known devices` } : null;
+    return share < RARE_UA_SHARE ? { score: 0.2, evidence: `browser string on ${(share * 100).toFixed(1)}% of known devices` } : null;
   },
 };
 

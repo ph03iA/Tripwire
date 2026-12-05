@@ -44,6 +44,7 @@ packages/engine/src/
   agents/decision.ts       decision agent: triggers, risk, policy, the caps (capAction), reasoning (pure)
   agents/review.ts readings.ts batch.ts   AI detection (M2.5): batch prompt and checks, the floor, pattern readings and alarm, batching
   agents/judgment.ts       AI decision (M2.5): prompt, answer checks, guardrails
+  learning/indicators.ts analyst.ts   M3: what code measures on a closed case and how a pattern matches a login; the analyst's template, prompt and checks
   llm/client.ts models.ts budget.ts   Gemini and Groq chat client (fetch, strict JSON), candidates and model lists, daily quota log and guard
   llm/check.ts check-cli.ts            npm run llm-check: the same calls to every candidate model, scored against the labels
   signals/local.ts         OFF mode: each agent's own signals, in process
@@ -53,19 +54,19 @@ packages/engine/src/
   meko/dry.ts              in-process stand-in for Meko: --meko dry, and the tests' Meko
   runner/replay.ts         the world simulator: replay loop, run record
   runner/outcomes.ts       stops, step-ups, locks
-  runner/trace.ts          run, case and ledger conversations, quotes, trace turns, the R8 audit
+  runner/trace.ts          run, case and ledger conversations, quotes, trace turns, artifacts, the R8 audit
+  runner/cases.ts          M3: a learning run's cases: when one closes, the analyst's draft, its artifacts
   runner/quota.ts          monthly quota guard
-  runner/review.ts decider.ts   ask the models in order with hand-over, retry once, fall back to the rules
+  runner/review.ts decider.ts analyst.ts   ask the models in order with hand-over, retry once, fall back to the rules (the analyst: to its template)
   runner/cli.ts            npm run replay
   metrics.ts               scoring against labels
   ── later milestones ──
-  agents/analyst.ts        pattern drafts, incident reports (M3)
   server/                  Hono + SSE for the dashboard (M4)
 packages/dashboard/        React + Vite (M4–M5)
 knowledge/                 risk-rules.md (generated), fraud playbooks, step-up policy
 ```
 
-Dependencies only point downward: `types` ← `store` ← `agents` ← `signals` ← `runner` ← `server`/CLIs.
+Dependencies only point downward: `types` ← `store` ← `agents` ← `learning` ← `signals` ← `runner` ← `server`/CLIs.
 
 ## 3. Event store (D4)
 
@@ -248,7 +249,12 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 - **Dry run (M2, before the first ON run):** `--meko dry` runs the whole ON pipeline against an in-process stand-in for Meko (`meko/dry.ts`) and reports the conversation calls and searches the run would make. The stand-in answers with the shapes the live API gave in the week-1 checks, searches by ideal keyword match, and mines a memory from each turn as Meko does (K6), so the audit runs too. The quota guard and the PRD §9 ceiling are checked against these measured numbers, not estimates.
 - **Outcomes (M2, `runner/outcomes.ts`):** R2 and R3. The runner answers a step-up from the labels: the owner passes and an attacker fails. A stop (a BLOCK or a failed step-up) locks the device that triggered it on every account (`lock.device`). It also makes the account ask for a one-time code before payments, password resets and account changes from any device outside its profile that hasn't passed a step-up on it (`lock.unverified-device`); the devices that passed one are the "verified history". The owner passes, and the event goes on. An attacker fails, which is a stop like any failed step-up: that device is locked on every account, and the event is refused under `lock.unverified-device`. One code per event: a STEP-UP on an event that passed its code at the door is answered by it. Friction counts the legit events that got a code, from either. An event refused by a lock is never scored or stored, since the app turns it away at the door. An event stopped by its own decision was scored and stored before its decision, so it's marked `refused` in the store (§3). Prevention is computed from what the runner refused (PRD §8): a chain is prevented when its takeover event was refused, and stopped at the phase of its first refused event.
 - **Quota guard (M2, `runner/quota.ts`):** every ON run appends what it sent to `runs/quota.jsonl`, in the same line shape as the spike's `runs/spike/attempts.jsonl`. The guard adds up both logs over the last 31 days into the three counters Meko caps (K8): conversation messages, memory searches and KB searches. An ON run refuses to start, before it connects, when the dry pass's counts plus 25% break PRD §9's per-run ceiling (120 conversation messages, 800 searches) or don't fit what's left of the Standard tier's 10,000, 5,000 and 5,000 a month. `shortcut:` the limits are hard-coded, and Meko's month reset neither on the 1st nor at the upgrade, so the last 31 days stand in for it: they hold any month's usage so far, and over-count after a reset.
-- **Learning loop (M3):** L1–L4 exactly as the PRD states. Each pattern gets its own approval conversation, a `memory_add` linked to it, `memory_promote`, and confirmation in the promoted list (K4). Patterns are found with `knowledgebase_search`; a hit with `metadata_filters.source: "memory"` is a learned pattern, and anything else is a playbook passage (K3). A promoted pattern can't be deleted (K7), so each evaluation run starts from a fresh patterns datapack (R5). A learning run (`--learning on`, the default with `--meko on` or `dry`) creates `tripwire-patterns-<UTC second>` with `POST /datapacks`, uploads `knowledge/`, waits until every file is indexed, and quotes from it. Its record names the datapack. Before the run, a `knowledgebase_search` probe must find no learned pattern there. `--learning off` uses `tripwire-patterns` and learns nothing.
+- **Learning loop (M3):** L1–L4 exactly as the PRD states.
+  - **Cases (L1, `runner/cases.ts`):** a learning run closes at most one case per account: at its first stop on a successful login or a payment or credential change, or when money leaves it. A stop on a failed login closes none, since the password check had already refused that login. Money leaving is reported by the world a simulated day after a payment goes through, as a chargeback would be, from the labels the agents never see. Code measures the case (`learning/indicators.ts`) in the hour up to its closing event: the browser string and its share of known devices; the failed logins sharing it on any account, when they reach the pattern alarm's thresholds; whether the device is new to the account; the payees, and which are new; and the account's events in order.
+  - **The analyst (L1):** it picks the indicators that define the pattern, only from those measured, and writes the incident report. With `--agents rules` it's a template that takes every indicator setting the case apart (a rare browser string, a spray, a new device, a new payee) or else the sequence. With `--agents llm` it's the decision models, Gemini first, and the template when none gives a valid draft. Code then lists the logins on other accounts, up to the close, that the pattern would have matched, which the approver sees (L3).
+  - **Artifacts (L2):** the draft (JSON: the case, the pattern's keys with every measured value, its matches) and the report (Markdown) go to the run's patterns datapack with MCP `artifact_put`, under the case conversation. The record's case keeps each one's SHA-256, Meko's `content_hash`, which `artifact_get` fetches ([artifacts check](spikes.md#other-things-learned)).
+
+  Each pattern gets its own approval conversation, a `memory_add` linked to it, `memory_promote`, and confirmation in the promoted list (K4). Patterns are found with `knowledgebase_search`; a hit with `metadata_filters.source: "memory"` is a learned pattern, and anything else is a playbook passage (K3). A promoted pattern can't be deleted (K7), so each evaluation run starts from a fresh patterns datapack (R5). A learning run (`--learning on`, the default with `--meko on` or `dry`) creates `tripwire-patterns-<UTC second>` with `POST /datapacks`, uploads `knowledge/`, waits until every file is indexed, and quotes from it. Its record names the datapack. Before the run, a `knowledgebase_search` probe must find no learned pattern there. `--learning off` uses `tripwire-patterns` and learns nothing.
 
 ## 7. Testing
 

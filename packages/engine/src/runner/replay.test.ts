@@ -152,9 +152,9 @@ test("a failed step-up stops the attacker: their device is refused everywhere, a
   assert.equal(record.events, stream.length);
 });
 
-// ON mode, against the in-process stand-in for Meko: the same pipeline a live run takes, with ideal search.
+// ON mode, against the in-process stand-in for Meko: the same pipeline a live run takes, with ideal search. Like the CLI, it learns.
 const onDryOptions = (mcp: Mcp) => ({ mode: "dry" as const, mcp, datapacks: { signals: "dry-signals", patterns: "dry-patterns" },
-  documents: dryDocuments(), wait: async () => {} });
+  documents: dryDocuments(), wait: async () => {}, learning: { datapackName: "dry-patterns" } });
 const dry = dryMeko();
 let dryRun: RunRecord | undefined;
 const onDry = async () => (dryRun ??= await replayStream({ seed: 42, events, labels, accounts },
@@ -200,6 +200,30 @@ test("ON (dry): the hygiene audit leaves only this run's signals, and the same s
   const comparable = (r: RunRecord) => r.decisions.map((d) => ({ ...d, latencyMs: 0, conversationId: "",
     retrievals: d.retrievals.map((x) => ({ ...x, conversationId: "" })) }));
   assert.deepEqual(comparable(again), comparable(record));
+  assert.deepEqual(again.cases, record.cases, "the same cases, drafts and artifact hashes");
+});
+
+test("ON (dry), learning: a case closes at a stop on a successful login or a payment or credential change, or a day after money leaves (L1, L2)", async () => {
+  const record = await onDry();
+  const label = new Map(labels.map((l) => [l.eventId, l]));
+  const caseOf = (chainId: string) => record.cases!.find((c) => label.get(c.closedBy)?.chainId === chainId)!;
+  const [s1, s5, lost] = [caseOf("s1"), caseOf("s5"), caseOf("s4-1")];
+  assert.deepEqual([s1.closedBy, s1.reason, s1.keys, s1.wouldHaveMatched, s1.draftedBy], [victimEvents("s1", 3)[0], "stopped", ["browser", "spray"], [], "template"]);
+  assert.deepEqual([s5.closedBy, s5.keys, s5.wouldHaveMatched], [victimEvents("s5", 3)[0], ["browser", "spray"], victimEvents("s1", 2)],
+    "s5's pattern would have matched one login before it: s1's");
+  const payment = events.find((e) => e.id === victimEvents("s4-1", 2)[0])!;
+  assert.deepEqual([lost.closedBy, lost.reason, lost.closedAt], [payment.id, "money lost", new Date(Date.parse(payment.ts) + 24 * 60 * 60_000).toISOString()]);
+  const byId = new Map(events.map((e) => [e.id, e]));
+  assert.ok(record.cases!.every((c) => byId.get(c.closedBy)!.kind !== "login" || (byId.get(c.closedBy) as { success: boolean }).success),
+    "no case closes on a failed login");
+  assert.equal(new Set(record.cases!.map((c) => c.accountId)).size, record.cases!.length, "one case per account");
+  for (const c of record.cases!) {
+    assert.deepEqual([c.versions.draft.length, c.versions.report.length], [1, 1], c.accountId);
+    const draft = JSON.parse(dry.artifacts.get(c.versions.draft[0]!)!.text);
+    assert.deepEqual([draft.status, draft.pattern.keys, draft.wouldHaveMatched], ["draft", c.keys, c.wouldHaveMatched]);
+    assert.ok(dry.artifacts.get(c.versions.report[0]!)!.text.startsWith(`# ${c.title}\n`));
+  }
+  assert.equal((await run()).cases, undefined, "OFF never learns");
 });
 
 test("a payout stopped at its step-up doesn't become the owner's last location (review finding 2)", async () => {

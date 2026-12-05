@@ -14,9 +14,10 @@ context-con/
     engine/src/
       types.ts              events, labels, account profiles (signals, decisions and patterns come next)
       generator/            seeded stream: rng, world, scenarios, decoys, background, generate, index (CLI)
-      meko/                 mcp.ts (memory, knowledge base, conversations), rest.ts (datapacks, uploads, artifacts, promotion)
+      meko/                 mcp.ts (memory, knowledge base, conversations, artifacts), rest.ts (datapacks, uploads, promotion)
       db/                   Postgres store, filled as the runner replays (AMP if the Free plan allows it, else PGlite)
-      agents/               login.ts, device.ts, txn.ts, support.ts, decision.ts, analyst.ts
+      agents/               login.ts, device.ts, txn.ts, support.ts, decision.ts
+      learning/             indicators.ts, analyst.ts (M3)
       run.ts                world simulator: replays events, applies outcomes, --meko on|off, writes runs/<id>.json
       metrics.ts            scores a run against the labels
       server.ts             Hono + SSE for the dashboard; approve/reject patterns; holds the API key
@@ -35,7 +36,7 @@ With `--agents rules`, nothing on this list calls a model, and every decision is
 | --- | --- | --- |
 | Login / Device / Txn / Support agents | Rules over their own events, plus Postgres counts and the account profiles. The device agent also sees every event that has client fields, alongside its owning agent. When their score is ≥ 0.2 they recall shared signals and approved patterns. A recalled signal counts only on an entity match inside the 72-hour window. | `memory_add` a **risk signal** when score ≥ 0.4. `memory_search` by account, device, IP or payee, scoped to the run with `run_id` (K2); `knowledgebase_search` on `patterns` for approved patterns (K3). Every search is recorded. |
 | Decision agent | Runs on every sensitive event and on any signal ≥ 0.7. Risk = noisy-OR of the strongest signal per type in the last 72h: ≥ 0.8 BLOCK, 0.5–0.8 STEP-UP, else ALLOW. Writes the "why" from the decision record, quoting the matching fraud playbook and the step-up policy. STEP-UPs and BLOCKs get their own trace turn; every ALLOW goes into the daily allow ledger. | `memory_search` (signals) and `knowledgebase_search` (playbook and policy passages, patterns), each with the case `conversation_id`; `conversation_create` / `conversation_add_message` with a fact-free user turn, the decision record as output, `reasoning` and `plan` |
-| Analyst agent | When a case closes, extracts the indicators the case shares (browser string, IP prefix, device, payee or bank, signal order, timing) into a pattern template, and writes an incident report. | Candidate pattern and incident report → `artifact_put` (no memory until approved; the case keeps its list of version hashes). Approve → approval conversation in `patterns`, `memory_add` linked to it, `memory_promote`, then confirm in the promoted list (K4). Reject → the draft is marked rejected. |
+| Analyst agent | When a case closes, picks the indicators that define a pattern from those code measured on the case (the browser string and its rarity, failed logins that share it across accounts, a new device, payees, the order of events), and writes an incident report. | Candidate pattern and incident report → `artifact_put` (no memory until approved; the case keeps its list of version hashes). Approve → approval conversation in `patterns`, `memory_add` linked to it, `memory_promote`, then confirm in the promoted list (K4). Reject → the draft is marked rejected. |
 
 ### AI agents (M2.5)
 

@@ -25,6 +25,7 @@ Every check writes only to a disposable `tripwire-spike` datapack, which the scr
 - `memory_search` drops rows under a raw similarity of 0.2, but anything above that comes back even when it's unrelated. K3's search for a card-testing pattern returned K1's device signal at 0.32. So the ON store's entity match is required, not optional.
 - **M3's recall check (2026-12-05, `npm run spike -- recall`)** repeated the 79 decision searches of that day's live AI run that should have returned an earlier rule signal, on the run's 328 signals in `tripwire-signals`. Rule signals found: 3 of 103 at limit 20, 7 at 50, 13 at 100. Model signals took 92–96% of the results at every limit. After deleting the run's 148 model signals under 0.7, the 35 left still took 92% at limit 20, and 6 of 103 were found. Meko returned the full 50 and 100 in the same time as 20 (median 0.8 s). So model signals now go under their own conversation, which recall doesn't search, and the limit is 50. The check deleted only that run's memories, which the next ON run deletes anyway.
 - **M3's learning check (2026-12-05, `npm run spike -- learning`)** made a learning run's datapack the way a run does: `POST /datapacks`, then the 7 knowledge files uploaded and indexed, in 56 s. The run's probe search found a document chunk and no learned pattern.
+- **M3's artifacts check (2026-12-05, `npm run spike -- artifacts`)** filed a small JSON file with `artifact_put` in the learning check's datapack, under a conversation from `tripwire-spike`, as a run files a case's draft under its case. The answer's `content_hash` is the SHA-256 of the bytes. The same bytes came back as the same artifact, changed bytes as a new one, and `artifact_get` by the hash returned the bytes. No memory appeared in that datapack within 40 s.
 - Some answers carry the account owner's name and email: `memory_get_all` rows and `GET /datapacks`. Raw answers are never logged.
 - Datapack names are unique per account (409 on a repeat), and `GET /datapacks?name=…&limit=1` finds one by exact name.
 - REST allows 60 requests a minute per key (burst 10, `Retry-After: 60`) and 10 a second per IP.
@@ -46,6 +47,7 @@ Single calls from the development machine to Meko Cloud, as measured by the spik
 | `conversation_create` | 0.3–1.6 s |
 | `conversation_add_message` | 0.5–0.7 s (readable after about 8 s) |
 | `memory_get_all`, `memory_delete_all`, `memory_promote` | 0.3–0.4 s |
+| `artifact_put`, `artifact_get` | 0.3–0.4 s |
 
 ## Datapacks: budget
 
