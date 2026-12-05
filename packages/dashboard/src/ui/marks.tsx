@@ -44,6 +44,15 @@ export function Mark({ kind, risk }: { kind: MarkKind; risk?: number }) {
 
 export const markClass = (kind: MarkKind) => CLASS[kind];
 
+/** A mark's shape inside an SVG, centred on (x, y), which may be percentages of the SVG's size. */
+export function ShapeAt({ kind, x, y, size = 12 }: { kind: MarkKind; x: string; y: string; size?: number }) {
+  return (
+    <svg x={x} y={y} width="1" height="1" overflow="visible" className={`mark--${CLASS[kind]}`}>
+      <g transform={`translate(${-size / 2} ${-size / 2}) scale(${size / 10})`}>{SHAPES[kind]}</g>
+    </svg>
+  );
+}
+
 export function ModeBadge({ mode }: { mode: RunSummary["meko"] }) {
   return <span className={`badge badge--${mode}`}>{MODE_LABEL[mode]}</span>;
 }

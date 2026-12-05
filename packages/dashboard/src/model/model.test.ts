@@ -11,12 +11,13 @@ import type { RunSummary, TripwireEvent } from "../engine";
 import { accountView } from "./account";
 import { decisionAnatomy, riskSegments } from "./anatomy";
 import { chains } from "./chains";
-import { feedRows, rowOf, ticks } from "./feed";
+import { agentScores, feedRows, newestAlert, rowOf, ticks } from "./feed";
 import { field } from "./field";
-import { detailLabel, fmtInr, fmtTime, kindLabel } from "./format";
+import { detailLabel, fmtDate, fmtInr, fmtTime, kindLabel } from "./format";
 import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, offBaseline, runFacts, STEP_UP_AT } from "./overview";
 import { repeatStories } from "./repeat";
 import { eventsUpTo, indexRun } from "./run";
+import { keyStep, tickLabel, timeTicks } from "./timeline";
 
 const stream = { seed: 42, ...generate(42) };
 const record = await replayStream(stream, { mode: "dry", mcp: dryMeko(), datapacks: { signals: "dry-signals", patterns: "dry-patterns" },
@@ -45,6 +46,12 @@ test("the feed (U1): newest first; flagged is STEP-UP, BLOCK or refused at the d
   assert.ok(device.total > 0 && device.rows.every((r) => r.findings.some((f) => f.agent === "device")));
   assert.equal(feedRows(run, run.start - 1, { action: "all" }).total, 0);
   assert.equal(ticks(run).length, record.decisions.length + record.denied.length);
+  const alert = newestAlert(ticks(run), run.start - 1, run.end)!; // what playback announces: the newest STEP-UP, BLOCK or refusal
+  assert.ok(alert.action !== "ALLOW" && ticks(run).every((k) => k.action === "ALLOW" || k.t <= alert.t));
+  assert.equal(newestAlert(ticks(run), alert.t, run.end), undefined);
+  const scores = agentScores(run, rowOf(run, run.event.get(s5Login)!)); // one chip per agent, its strongest finding
+  assert.deepEqual(scores.map((s) => s.agent), [...new Set(scores.map((s) => s.agent))]);
+  assert.ok(scores.some((s) => s.agent === "device" && s.type === "pattern_match" && s.shared));
 });
 
 test("U3: s5's login is a BLOCK on a pattern_match whose pattern came from s1's case, and its risk adds up from its two signals", () => {
@@ -84,12 +91,25 @@ test("chains: a prevented chain stops at the victim's first refused event, in th
 test("U2: an account's view puts its events on one axis, with the four agents' lanes, its decisions and the planted steps apart", () => {
   const v = accountView(run, s5Victim)!;
   assert.deepEqual(v.lanes.map((l) => l.agent), ["login", "device", "txn", "support"]);
-  assert.ok(v.domain[0] < Date.parse(v.rows[0]!.event.ts) && v.domain[1] > Date.parse(v.rows.at(-1)!.event.ts));
+  const marked = [...v.lanes.flatMap((l) => l.marks), ...v.decisions, ...v.refused, ...v.truth].map((m) => m.t);
+  assert.ok(v.domain[0] < Math.min(...marked) && v.domain[1] > Math.max(...marked));
+  assert.ok(v.domain[1] - v.domain[0] < 2 * 3_600_000, "the axis spans the attack's half hour, not the customer's two weeks");
   assert.deepEqual(v.chains, ["s5"]);
   assert.ok(v.truth.some((m) => m.eventId === s5Login && m.step === 2 && m.role === "victim"));
   assert.ok(v.decisions.some((d) => d.eventId === s5Login && d.action === "BLOCK" && d.outcome === "blocked"));
   assert.ok(v.lanes[1]!.marks.some((m) => m.eventId === s5Login && m.type === "pattern_match" && m.shared && m.memoryId));
   assert.equal(accountView(run, "acc_nope"), undefined);
+});
+
+test("the axis and the playhead: round UTC ticks at the smallest step that fits, and keys that stay inside the run", () => {
+  const from = Date.UTC(2026, 10, 10, 21, 2, 30);
+  assert.deepEqual(timeTicks(from, from + 3_600_000).map(tickLabel), ["21:10", "21:20", "21:30", "21:40", "21:50", "22:00"]);
+  const days = timeTicks(run.start, run.end, 20);
+  assert.ok(days.length >= 13 && days.every((t) => t % 86_400_000 === 0) && tickLabel(days[0]!) === fmtDate(days[0]!));
+  assert.equal(keyStep(run, run.start, "ArrowLeft", false), run.start);
+  assert.equal(keyStep(run, run.start, "ArrowRight", true), run.start + 86_400_000);
+  assert.equal(keyStep(run, run.start, "End", false), run.end);
+  assert.equal(keyStep(run, run.start, "a", false), undefined);
 });
 
 test("A6: the repeat attacker, from s1's case to s5's login; no customer's login with the same browser matched", () => {
