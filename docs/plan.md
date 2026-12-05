@@ -22,7 +22,7 @@ Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **Y
 | [M1 Data and agents, OFF mode](#m1-data-and-agents-off-mode-nov-30dec-6) | Nov 30–Dec 6 | An OFF run on seed 42 writes signals and a run file; a test proves no query sees an event before it's replayed |
 | [M2 Thin live slice](#m2-thin-live-slice-dec-713) | Dec 7–13 | In a live ON run, s2 is stopped at the reset and its trace, with every search, is in the Meko portal. A stopped chain's payment is denied. The hygiene audit passes. ON vs OFF table for seed 42. |
 | [M2.5 AI agents](#m25-ai-agents-nov-28dec-13) | Nov 28–Dec 13 | Detection and decision agents run on free-tier models on top of the rules, within guardrails. AI vs rules on seed 42, with Meko off and on. |
-| [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON with the rules alone, s5 is stopped at its login by a BLOCK citing the s1 pattern, confirmed in the promoted list; without learning, at the email change. With the AI agents it's stopped at its login either way, and with learning that decision uses the pattern. No rare-browser decoy is blocked. |
+| [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON with the rules alone, s5 is stopped at its login by a BLOCK citing the s1 pattern, confirmed in the promoted list; without learning, at the email change. With the AI agents it's stopped at its login either way, and with learning that decision uses the pattern. No rare-browser decoy is blocked. Met in dry runs; the live check is in M6. |
 | [M4 Dashboard I](#m4-dashboard-i-dec-2127) | Dec 21–27 | A paced run can be watched live in the browser |
 | [M5 Dashboard II](#m5-dashboard-ii-dec-28jan-3) | Dec 28–Jan 3 | The metrics page shows the seed-42 ON and OFF runs |
 | [M6 Evaluation and docs](#m6-evaluation-and-docs-jan-410) | Jan 4–10 | Results table filled from held-out seeds. A clean clone runs the OFF demo in under 5 minutes. A fast run finishes in under 10 minutes. |
@@ -89,7 +89,7 @@ Exit check: `npm run replay -- --seed 42 --meko off` writes signals and a `runs/
 | ✅ Analyst agent: case closes → indicators → candidate pattern and incident report, both saved as artifacts, with a version-hash list per case. A dry learning run of seed 42 closes 9 cases, s1 and s5 at the email change on the rare browser and the spray ([artifacts check](spikes.md#other-things-learned), 2026-12-05) | L1, L2 |
 | ✅ Approval: a simulated analyst reviews each draft a simulated day after its case closes, and `npm run approve` lets a person review a draft a run left. On approval: approval conversation, `memory_add` linked to it, promote, confirm in the promoted list. A dry learning run of seed 42 approves and promotes s1, s2, s3, s4-1, s4-2 and s5, rejects 2 look-alikes, and leaves 1 for a person. The HTTP endpoint moves to M4. | L3, L4 |
 | ✅ Agents recall approved patterns at successful logins with a rare browser string, and add `pattern_match` signals on the indicators visible there. In a dry learning run of seed 42, the rules stop s5 at its login (phase 2) with s1's pattern, against the email change without learning. The 6 customers' rare-browser logins that get the pattern back don't match it. | A6 |
-| Tune thresholds, on seed 42 only. Four live ON runs: the rules with and without learning, the AI agents with and without. | §8 |
+| ✅ Learning runs of seed 42, dry: s5 is stopped at its login with learning and at the email change without, and no decoy matches. One live run without learning (2026-12-05). The live learning runs and any tuning they call for move to M6, after the app is built ([results](results.md)). | §8 |
 
 ### M4 Dashboard I (Dec 21–27)
 
@@ -118,6 +118,7 @@ Holiday week again, and the end of December's quota, so no live evaluation runs.
 
 | Task | Req |
 | --- | --- |
+| M3's live learning runs of seed 42, the first live runs since M3: the rules and the AI agents, each with learning. They check M3's exit criterion, and a look-alike BLOCK on a known device decides the known-device cap ([results](results.md)) | §8 |
 | Evaluation after the quota reset: seeds 101–105, one OFF and one ON run each, plus one stability re-run of an ON seed from the same starting state | D5, R5 |
 | Could: one "ON without learnings" run, to separate shared signals from learned patterns | §8 |
 | Results table (prevented, caught early, per chain) and method in the README | DOC1, DOC3 |
