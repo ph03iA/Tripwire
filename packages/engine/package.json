@@ -11,7 +11,8 @@
     "spike": "tsx src/meko/spike.ts",
     "llm-check": "tsx src/llm/check-cli.ts",
     "test": "tsx --test \"src/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "serve": "tsx src/server/serve.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
@@ -20,6 +21,8 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.0",
-    "@modelcontextprotocol/sdk": "^1.32.2"
+    "@hono/node-server": "^2.1.11",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "hono": "^4.13.23"
   }
 }
