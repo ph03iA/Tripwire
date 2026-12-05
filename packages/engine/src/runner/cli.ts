@@ -1,4 +1,4 @@
-// CLI: npm run replay -- [--seed 42] [--meko off|dry|on] [--agents rules|llm] [--out runs]
+// CLI: npm run replay -- [--seed 42] [--meko off|dry|on] [--agents rules|llm] [--learning on|off] [--out runs]
 //   off  no Meko calls at all (PRD R4)
 //   dry  the whole ON pipeline against an in-process stand-in for Meko: counts the calls a live run would make
 //   on   the real Meko account. It runs the dry pass first and refuses to start when that estimate, with headroom,
@@ -6,6 +6,9 @@
 //   --agents llm  the AI agents (M2.5): the detection agents' models also review every event, on top of the rules, and
 //        the decision agent's model decides within the guardrails. It counts the model calls first and refuses to start
 //        when today's free quota can't hold them. Spends Groq and Gemini free quota.
+//   --learning on (the default) a dry or ON run learns from its closed cases (M3). A live one first creates its own
+//        patterns datapack and uploads the knowledge to it, since a learned pattern can't be deleted (PRD R5, K7).
+//        off  the knowledge-only tripwire-patterns, and nothing learned: the comparison runs. OFF never learns.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,10 +18,10 @@ import { generate } from "../generator/generate.js";
 import { logCall, usedToday } from "../llm/budget.js";
 import { llmClient } from "../llm/client.js";
 import { DECISION_MODELS, DETECTION_MODELS, modelNamed, type ModelSpec } from "../llm/models.js";
-import { knowledgeDocuments, PATTERNS_DATAPACK } from "../knowledge/upload.js";
+import { freshPatternsDatapack, knowledgeDocuments, PATTERNS_DATAPACK } from "../knowledge/upload.js";
 import { dryDocuments, dryMeko } from "../meko/dry.js";
 import { connectMcp } from "../meko/mcp.js";
-import { findDatapack, restClient } from "../meko/rest.js";
+import { findDatapack, type Rest, restClient } from "../meko/rest.js";
 import { formatMetrics } from "../metrics.js";
 import { SIGNALS_DATAPACK } from "../signals/meko.js";
 import { lockDatapack } from "./lock.js";
@@ -28,14 +31,16 @@ import { llmDecider, localKnowledge } from "./decider.js";
 import { llmReviewer, type Review, silentReviewer } from "./review.js";
 
 const { values } = parseArgs({
-  options: { seed: { type: "string", default: "42" }, meko: { type: "string", default: "off" }, agents: { type: "string", default: "rules" }, out: { type: "string" } },
+  options: { seed: { type: "string", default: "42" }, meko: { type: "string", default: "off" }, agents: { type: "string", default: "rules" },
+    learning: { type: "string", default: "on" }, out: { type: "string" } },
 });
 const RUNS: Record<string, (stream: Stream, ai?: AiRun) => Promise<RunRecord>> = { off: (stream, ai) => replayStream(stream, undefined, ai), dry: dryRun, on: liveRun };
 const runMode = RUNS[values.meko ?? "off"];
-if (!runMode || !["rules", "llm"].includes(values.agents ?? "rules")) {
-  console.error(`--meko must be off, dry or on, and --agents rules or llm, not ${values.meko} and ${values.agents}`);
+if (!runMode || !["rules", "llm"].includes(values.agents ?? "rules") || !["on", "off"].includes(values.learning ?? "on")) {
+  console.error(`--meko must be off, dry or on, --agents rules or llm, and --learning on or off, not ${values.meko}, ${values.agents} and ${values.learning}`);
   process.exit(2);
 }
+const learning = values.learning !== "off";
 
 const seed = Number(values.seed);
 const stream: Stream = { seed, ...generate(seed) }; // a bad seed throws a RangeError before anything runs
@@ -47,7 +52,8 @@ if (record.status === "failed") {
 }
 
 function dryMode(): MekoRun {
-  return { mode: "dry", mcp: dryMeko(), datapacks: { signals: "dry-signals", patterns: "dry-patterns" }, documents: dryDocuments(), wait: async () => {} };
+  return { mode: "dry", mcp: dryMeko(), datapacks: { signals: "dry-signals", patterns: "dry-patterns" }, documents: dryDocuments(), wait: async () => {},
+    ...(learning && { learning: { datapackName: "dry-patterns" } }) };
 }
 
 /**
@@ -103,14 +109,24 @@ async function liveRun(stream: Stream, ai?: AiRun): Promise<RunRecord> {
   }
   const cfg = mekoConfig();
   const rest = restClient(cfg);
-  const datapacks = { signals: await findDatapack(rest, SIGNALS_DATAPACK), patterns: await findDatapack(rest, PATTERNS_DATAPACK) };
-  const documents = await knowledgeDocuments(rest, datapacks.patterns);
-  const release = lockDatapack(datapacks.signals, `seed ${stream.seed}`);
+  const signals = await findDatapack(rest, SIGNALS_DATAPACK);
+  const release = lockDatapack(signals, `seed ${stream.seed}`);
   try {
-    return await onMeko(stream, { mode: "on", mcp: await connectMcp(cfg), datapacks, documents, progress: (line) => console.log(`  ${line}`) }, needed, ai);
+    const patterns = learning ? await freshPatterns(rest) : { id: await findDatapack(rest, PATTERNS_DATAPACK), name: PATTERNS_DATAPACK };
+    const documents = await knowledgeDocuments(rest, patterns.id);
+    return await onMeko(stream, { mode: "on", mcp: await connectMcp(cfg), datapacks: { signals, patterns: patterns.id }, documents,
+      progress: (line) => console.log(`  ${line}`), ...(learning && { learning: { datapackName: patterns.name } }) }, needed, ai);
   } finally {
     release();
   }
+}
+
+/** R5: a learning run's own patterns datapack, named for when it started. */
+async function freshPatterns(rest: Rest): Promise<{ id: string; name: string }> {
+  const name = `${PATTERNS_DATAPACK}-${new Date().toISOString().replace(/D/g, "").slice(0, 14)}`;
+  const id = await freshPatternsDatapack(rest, name);
+  console.log(`learning: created ${name} and uploaded the knowledge to it`);
+  return { id, name };
 }
 
 async function onMeko(stream: Stream, run: MekoRun, needed: ReturnType<typeof usageOf>, ai?: AiRun): Promise<RunRecord> {

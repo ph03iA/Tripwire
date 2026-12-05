@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { USER_AGENT } from "../config.js";
-import type { Rest } from "../meko/rest.js";
+import { createDatapack, type Rest } from "../meko/rest.js";
 import { MekoError, type Wait } from "../meko/retry.js";
 
 export const KNOWLEDGE_DIR = fileURLToPath(new URL("../../../../knowledge/", import.meta.url));
@@ -42,6 +42,16 @@ export async function knowledgeDocuments(rest: Rest, datapackId: string): Promis
     return id;
   };
   return { policy: idOf(POLICY_FILE), playbooks: playbookFiles().map((f) => idOf(basename(f))) };
+}
+
+/**
+ * A learning run's own patterns datapack (PRD R5): created, with every knowledge doc uploaded and indexed, so its quotes
+ * work as in tripwire-patterns. Learned patterns can't be deleted through the API (K7), so each learning run needs one.
+ */
+export async function freshPatternsDatapack(rest: Rest, name: string, deps: Deps = {}): Promise<string> {
+  const id = await createDatapack(rest, name, "Tripwire: the knowledge, and the patterns one learning run learns (PRD R5)");
+  for (const file of knowledgeFiles()) await uploadFile(rest, id, file, deps);
+  return id;
 }
 
 type Ticket = { url: string; key: string; already_uploaded: boolean; fields?: Record<string, string> };

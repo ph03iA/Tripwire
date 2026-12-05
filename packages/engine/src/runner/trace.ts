@@ -22,6 +22,7 @@ const TURN_READABLE_AFTER_MS = 10_000; // K10: a turn shows in conversation_get 
 const LEDGER_PART_CHARS = 12_000; // K10 stored a 13,149-character turn whole
 const QUOTE_CHARS = 400;
 const KB_LIMIT = 5; // room for the required document among other hits
+const PROBE_QUERY = "approved attack pattern learned from a closed case"; // R5: a learned pattern ranks for this
 const DELETE_ROUNDS = 20;
 // R8: a turn's user input is mined for a memory, so it is fixed and says nothing; the details go in output and reasoning.
 const FLAGGED_INPUT = "Explain the flagged decision recorded in this turn.";
@@ -67,6 +68,7 @@ export type TraceOptions = {
   runId: string;
   datapacks: { signals: string; patterns: string };
   documents: KnowledgeDocuments;
+  learning?: { datapackName: string }; // a learning run, with its own patterns datapack (R5)
   wait?: Wait;
   now?: () => number;
   progress?: (line: string) => void;
@@ -90,6 +92,7 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
   const { mcp, runId, datapacks, wait = sleep, now = Date.now } = o;
   const playbooks = new Set(o.documents.playbooks);
   const policyDoc = new Set([o.documents.policy]);
+  const patternsName = o.learning?.datapackName ?? PATTERNS_DATAPACK;
   const inSignals = { datapack_id: datapacks.signals };
   const retrievals: Retrieval[] = [];
   const cases = new Map<string, Promise<string>>();
@@ -178,9 +181,17 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
       query, limit: KB_LIMIT }, "read");
     const hits = kbHits(out);
     const hit = hits.find((h) => accepted.has(h.document_id) && h.metadata_filters?.source !== "memory");
-    retrievals.push({ eventId: e.id, agent: DECISION, tool: "knowledgebase_search", datapack: PATTERNS_DATAPACK, conversationId, query,
+    retrievals.push({ eventId: e.id, agent: DECISION, tool: "knowledgebase_search", datapack: patternsName, conversationId, query,
       returnedIds: hits.map((h) => h.id), usedIds: hit ? [hit.id] : [] });
     return hit && { documentId: hit.document_id, text: hit.chunk_text.length > QUOTE_CHARS ? `${hit.chunk_text.slice(0, QUOTE_CHARS)}…` : hit.chunk_text };
+  }
+
+  /** R5: a learning run's patterns datapack starts with no learned pattern, which a search would return as source "memory" (K3). */
+  async function noLearnedPatterns() {
+    const out = await mcp.call("knowledgebase_search", { datapack_id: datapacks.patterns, conversation_id: run, agent_id: RUNNER, query: PROBE_QUERY,
+      limit: KB_LIMIT }, "read");
+    const learned = kbHits(out).filter((h) => h.metadata_filters?.source === "memory").length;
+    if (learned) throw new Error(`R5: ${patternsName} already holds ${learned} learned pattern(s), and a learning run starts with none`);
   }
 
   function caseFor(accountId: string): Promise<string> {
@@ -195,6 +206,7 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
   const run = await conversation("run", `tripwire run ${runId}`, RUNNER);
   const ledger = await conversation("ledger", `allow ledger, run ${runId}`, DECISION);
   for (const agentId of RESET_AGENTS) await deleteAll(agentId); // R5: each run starts with an empty signals datapack
+  if (o.learning) await noLearnedPatterns();
 
   return {
     run,
