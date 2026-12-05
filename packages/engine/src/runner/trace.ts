@@ -15,7 +15,7 @@ export type Quoted = { quotes: Quote[]; missing: ("playbook" | "policy")[] };
 
 const RUNNER = "tripwire:runner";
 const DECISION = "tripwire:decision";
-const ANALYST = "tripwire:analyst";
+export const ANALYST = "tripwire:analyst";
 /** Every agent that can leave memories in the signals datapack: the four that write signals, and the one whose turns Meko mines (K6). */
 const RESET_AGENTS = ["tripwire:login", "tripwire:device", "tripwire:txn", "tripwire:support", DECISION];
 const EXTRACTION_SETTLE_MS = 60_000; // K6: Meko saves a memory from a turn within about 30 s
@@ -78,7 +78,33 @@ export type TraceOptions = {
 };
 
 /** A hex session_id becomes the conversation ID unchanged (K10), so every ID is known before its conversation exists. */
-const sessionId = (runId: string, key: string) => createHash("sha256").update(`${runId}:${key}`).digest("hex").slice(0, 32);
+export const sessionId = (runId: string, key: string) => createHash("sha256").update(`${runId}:${key}`).digest("hex").slice(0, 32);
+
+/** A write that failed without a clear refusal may still have been applied: its outcome is checked, never assumed. */
+const unlessRefused = (err: unknown) => {
+  if (classify(err) === "permanent") throw err;
+  return undefined;
+};
+
+/** Opens the conversation with the ID `id`. Without a readable receipt, it exists only if Meko knows the ID (an unknown one answers not_found, K10). */
+export async function openConversation(mcp: Mcp, datapackId: string, id: string, title: string, agentId: string): Promise<string> {
+  const out = await mcp.call("conversation_create", { datapack_id: datapackId, title, agent_id: agentId, session_id: id }, "idempotent").catch(unlessRefused);
+  const got = (out as { id?: unknown } | null | undefined)?.id;
+  if (got === id) return id;
+  if (typeof got === "string") throw new Error("conversation_create answered with an ID other than its session_id (K10 changed)");
+  await mcp.call("conversation_get", { datapack_id: datapackId, conversation_id: id, agent_id: agentId }, "read");
+  return id;
+}
+
+/** L2: an artifact, never a memory, so nothing unconfirmed is recalled. Meko keys it by the bytes' SHA-256, which fetches it back. */
+export async function putArtifact(mcp: Mcp, a: { datapackId: string; conversationId: string; filename: string; contentType: string; text: string }): Promise<string> {
+  const bytes = Buffer.from(a.text);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const out = await mcp.call("artifact_put", { datapack_id: a.datapackId, conversation_id: a.conversationId, agent_id: ANALYST, filename: a.filename,
+    content_base64: bytes.toString("base64"), content_type: a.contentType }, "idempotent");
+  if ((out as { content_hash?: unknown } | null)?.content_hash !== hash) throw new Error(`artifact_put: ${a.filename} came back without its SHA-256 as content_hash (L2)`);
+  return hash;
+}
 
 const PLAN = {
   BLOCK: "Risk is 0.8 or more: refuse the action and lock out the device that made it",
@@ -106,22 +132,7 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
   let aiSignals: Promise<string> | undefined;
   let aiSignalsId: string | undefined;
 
-  /** A write that failed without a clear refusal may still have been applied: its outcome is checked, never assumed. */
-  const unlessRefused = (err: unknown) => {
-    if (classify(err) === "permanent") throw err;
-    return undefined;
-  };
-
-  async function conversation(key: string, title: string, agentId: string): Promise<string> {
-    const id = sessionId(runId, key);
-    const out = await mcp.call("conversation_create", { ...inSignals, title, agent_id: agentId, session_id: id }, "idempotent").catch(unlessRefused);
-    const got = (out as { id?: unknown } | null | undefined)?.id;
-    if (got === id) return id;
-    if (typeof got === "string") throw new Error("conversation_create answered with an ID other than its session_id (K10 changed)");
-    // No readable receipt: the conversation exists only if Meko knows its ID (an unknown one answers not_found, K10).
-    await mcp.call("conversation_get", { ...inSignals, conversation_id: id, agent_id: agentId }, "read");
-    return id;
-  }
+  const conversation = (key: string, title: string, agentId: string) => openConversation(mcp, datapacks.signals, sessionId(runId, key), title, agentId);
 
   /**
    * Conversation writes carry a seed, so a retry stores nothing new. A turn counts as written only with Meko's receipt
@@ -234,15 +245,8 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
             : "Combine the strongest signal of each type as a noisy-OR", PLAN[turn.action], `Outcome: ${turn.outcome}`],
         seed: `${runId}:${turn.eventId}` }, header);
     },
-    /** L2: an artifact, never a memory, so nothing unconfirmed is recalled. Meko keys it by the bytes' SHA-256, which fetches it back. */
-    async artifact(accountId, filename, contentType, text) {
-      const bytes = Buffer.from(text);
-      const hash = createHash("sha256").update(bytes).digest("hex");
-      const out = await mcp.call("artifact_put", { datapack_id: datapacks.patterns, conversation_id: await caseFor(accountId), agent_id: ANALYST, filename,
-        content_base64: bytes.toString("base64"), content_type: contentType }, "idempotent");
-      if ((out as { content_hash?: unknown } | null)?.content_hash !== hash) throw new Error(`artifact_put: ${filename} came back without its SHA-256 as content_hash (L2)`);
-      return hash;
-    },
+    artifact: async (accountId, filename, contentType, text) =>
+      putArtifact(mcp, { datapackId: datapacks.patterns, conversationId: await caseFor(accountId), filename, contentType, text }),
     async ledger(ts, line) {
       const day = ts.slice(0, 10);
       if (ledgerDay !== undefined && day !== ledgerDay) await flushLedger();

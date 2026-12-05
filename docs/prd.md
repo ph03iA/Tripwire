@@ -181,8 +181,8 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | --- | --- | --- |
 | L1 | When a case closes (stopped, or money lost), the analyst agent extracts the indicators the case shares and drafts a candidate pattern | M |
 | L2 | The candidate pattern and the incident report are saved as Meko artifacts, not memories, so nothing unconfirmed enters memory. Each review adds a new version. Artifacts are fetched by content hash, so each case keeps its own list of version hashes. | M |
-| L3 | Approve or reject in the dashboard. Batch runs approve confirmed attacks automatically 24 simulated hours after the case closes, standing in for an analyst who checked the case. | M |
-| L4 | Approving creates an approval conversation in `patterns`, saves the pattern with `memory_add` linked to it, then promotes it with `POST /promote-memories`. Success is confirmed by finding the ID in the promoted list. Retries are bounded, and approving an already-promoted pattern does nothing. Rejecting only marks the draft rejected. Agents therefore only ever retrieve approved patterns. | M |
+| L3 | Approve or reject in the dashboard. Batch runs approve confirmed attacks automatically 24 simulated hours after the case closes, standing in for an analyst who checked the case, unless the pattern would have matched a legit login; they reject every other draft. Until the dashboard, a person reviews a draft a run left with `npm run approve`. | M |
+| L4 | Approving creates an approval conversation in `patterns`, saves the pattern with `memory_add` linked to it, then promotes it with `memory_promote` (MCP's form of `POST /promote-memories`). Success is confirmed by finding the ID in the promoted list. Retries are bounded, and approving an already-promoted pattern does nothing. Rejecting only marks the draft rejected. Agents therefore only ever retrieve approved patterns. | M |
 | L5 | Analyst case notes saved as conversation turns on the case. Depends on K6: what Meko extracts from them. | S |
 
 ### Dashboard
@@ -215,7 +215,7 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 | Meko part | Use in Tripwire | Calls |
 | --- | --- | --- |
 | Memory | Risk signals shared across agents | `memory_add`, `memory_search`, `memory_delete_all` (run reset and hygiene) |
-| Learnings | Patterns a human approved, promoted to Collective Memory | `memory_add` in `patterns` on approval, then `POST /promote-memories` |
+| Learnings | Patterns a human approved, promoted to Collective Memory | `memory_add` in `patterns` on approval, then `memory_promote` |
 | Knowledge base | Fraud playbooks (the matching one quoted in each decision), risk rules, step-up policy, approved patterns | REST upload, `knowledgebase_search`, `context_search` |
 | Conversations | One case file per alert: decisions and analyst notes | `conversation_create`, `conversation_add_message` |
 | Decision traces | `reasoning` and `plan` on every STEP-UP and BLOCK, searches attributed to the case, and a daily allow ledger that explains every ALLOW | `conversation_add_message`, `conversation_id` on searches |

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Mcp } from "../meko/mcp.js";
-import { UnknownOutcomeError, type Wait } from "../meko/retry.js";
+import { findAfterUnknown, type Wait } from "../meko/retry.js";
 import type { AgentName, RiskSignal, TripwireEvent } from "../types.js";
 import { namesEntity } from "../agents/judgment.js";
 import { isAiSignal } from "../agents/review.js";
@@ -10,7 +10,6 @@ export const SIGNALS_DATAPACK = "tripwire-signals";
 const SEARCH_LIMIT = 50; // as fast as 20 (spike, 2026-12-05), and a result counts only once code checks it, so prompts don't grow
 const FRESH_MS = 30_000; // A7: a signal written this recently may not be searchable yet
 const SEARCH_AGAIN_AFTER_MS = [2000, 4000];
-const KEY_LOOKUP_AFTER_MS = [0, 2000, 3000]; // about 5 s (spec §6)
 
 /** One Meko search made for an event, kept in its decision record (PRD C3). */
 export type Retrieval = {
@@ -120,18 +119,7 @@ export function mekoSignals(o: MekoSignalOptions): MekoSignalStore {
     [...written].filter(([id, w]) => !returned.has(id) && w.signal.eventId !== e.id && now() - w.at <= FRESH_MS && isRelevant(w.signal, e))
       .map(([id]) => id);
 
-  /** memory_add stores duplicates, so a write whose answer was lost is looked up by its key, never resent (spec §6). */
-  async function afterUnknownOutcome(err: unknown, key: string): Promise<string> {
-    if (!(err instanceof UnknownOutcomeError)) throw err;
-    for (const ms of KEY_LOOKUP_AFTER_MS) {
-      await wait(ms);
-      const id = await memoryWithKey(key);
-      if (id) return id;
-    }
-    throw new Error(`memory_add for ${key}: the outcome is unknown and the signal isn't in Meko, so the run stops rather than risk writing it twice`);
-  }
-
-  /** memory_get_all isn't a search, so the lookup spends no search quota. */
+  /** memory_add stores duplicates, so a write whose answer was lost is looked up by its key; memory_get_all isn't a search, so this spends no search quota. */
   async function memoryWithKey(key: string): Promise<string | undefined> {
     for (let page = 1; ; page++) {
       const out = await mcp.call("memory_get_all", { datapack_id: datapackId, conversation_id: run, page, page_size: 100 }, "read");
@@ -148,7 +136,8 @@ export function mekoSignals(o: MekoSignalOptions): MekoSignalStore {
       const key = keyOf(s);
       const ai = isAiSignal(s);
       const id = await mcp.call("memory_add", { datapack_id: datapackId, conversation_id: ai ? await o.aiSignals() : run, agent_id: agentId(s.agent), text: lineOf(s),
-        metadata: JSON.stringify({ key, accountId: s.accountId, ...s.entities }) }, "write-once").then(receiptId, (err) => afterUnknownOutcome(err, key));
+        metadata: JSON.stringify({ key, accountId: s.accountId, ...s.entities }) }, "write-once")
+        .then(receiptId, (err) => findAfterUnknown(err, () => memoryWithKey(key), `memory_add for ${key}`, wait));
       s.memoryId = id; // the record's copy of the signal carries its Meko ID
       if (!ai) written.set(id, { signal: s, at: now() }); // the ones a search can return
       trusted.add(id);
@@ -167,7 +156,7 @@ type Page = { memories: { id: string; data?: unknown; agent_id?: string }[]; tot
 export const isPage = (x: unknown): x is Page =>
   typeof x === "object" && x !== null && "memories" in x && Array.isArray(x.memories) && "total_pages" in x && typeof x.total_pages === "number";
 
-function receiptId(out: unknown): string {
+export function receiptId(out: unknown): string {
   const id = (out as { results?: { id?: unknown }[] } | null)?.results?.[0]?.id;
   if (typeof id !== "string") throw new Error("memory_add: no memory ID in the answer");
   return id;
