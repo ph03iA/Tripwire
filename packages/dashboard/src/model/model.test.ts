@@ -2,6 +2,7 @@
 // git-ignored, and a dry run calls no Meko.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { BLOCK_AT as ENGINE_BLOCK_AT, STEP_UP_AT as ENGINE_STEP_UP_AT } from "../../../engine/src/agents/decision";
 import { generate } from "../../../engine/src/generator/generate";
 import { dryDocuments, dryMeko } from "../../../engine/src/meko/dry";
 import { replayStream } from "../../../engine/src/runner/replay";
@@ -11,7 +12,9 @@ import { accountView } from "./account";
 import { decisionAnatomy, riskSegments } from "./anatomy";
 import { chains } from "./chains";
 import { feedRows, rowOf, ticks } from "./feed";
+import { field } from "./field";
 import { detailLabel, fmtInr, fmtTime, kindLabel } from "./format";
+import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, offBaseline, runFacts, STEP_UP_AT } from "./overview";
 import { repeatStories } from "./repeat";
 import { eventsUpTo, indexRun } from "./run";
 
@@ -111,4 +114,34 @@ test("the run a bare link opens: the newest finished learning run, else the newe
   assert.equal(defaultRun([r("c", "failed", true), r("b", "ok", false)])?.runId, "b");
   assert.equal(defaultRun([r("c", "failed", true)])?.runId, "c");
   assert.equal(defaultRun([]), undefined);
+});
+
+test("the hero's field: every cell inside the grid and one per place, a wire where each chain was stopped, and s5's login drawn as a stop", () => {
+  const [cols, rows] = [120, 40];
+  const { cells, wires } = field(run, cols, rows);
+  assert.ok(cells.every((c) => c.col >= 0 && c.col < cols && c.row >= 0 && c.row < rows));
+  assert.equal(new Set(cells.map((c) => c.row * cols + c.col)).size, cells.length);
+  assert.equal(wires.length, record.metrics!.prevented);
+  const s5 = wires.find((w) => w.chainId === "s5")!;
+  assert.equal(cells.find((c) => c.col === s5.col && c.row === s5.row)?.tone, "stop");
+});
+
+test("the homepage's numbers: the engine's policy lines, every shared signal counted once, and s5's BLOCK featured", () => {
+  assert.deepEqual([BLOCK_AT, STEP_UP_AT], [ENGINE_BLOCK_AT, ENGINE_STEP_UP_AT]);
+  assert.equal(agentStats(run).reduce((n, a) => n + a.shared, 0), record.signals.length);
+  assert.equal(Object.values(actionCounts(run)).reduce((n, c) => n + c, 0), record.decisions.length);
+  assert.deepEqual(mekoStats(run), { memories: record.signals.filter((x) => x.memoryId).length, searches: record.retrievals!.length,
+    patterns: record.cases!.filter((k) => k.status === "approved").length });
+  assert.equal(featuredDecision(run, repeatStories(run)[0])?.eventId, s5Login);
+  assert.equal(featuredDecision(run)?.risk, Math.max(...record.decisions.filter((d) => d.action === "BLOCK").map((d) => d.risk)));
+  const m = record.metrics!;
+  assert.ok(runFacts(run).includes(`${m.prevented} of ${m.chains.length} attack chains stopped`));
+  assert.equal(runFacts(run).at(-1), "$0 to run");
+});
+
+test("G5: each chain is compared with the OFF run of the same seed and agents; an OFF run has nothing to compare with", () => {
+  const off = (seed: number, agents: RunSummary["agents"]) => ({ runId: `off-${seed}-${agents}`, seed, agents, meko: "off", status: "ok", metrics: record.metrics }) as RunSummary;
+  assert.equal(offBaseline(run, [off(7, "rules"), off(42, "llm")]), undefined);
+  assert.equal(offBaseline(run, [off(42, "rules")])?.size, record.metrics!.chains.length);
+  assert.equal(offBaseline({ ...run, record: { ...record, meko: "off" } }, [off(42, "rules")]), undefined);
 });

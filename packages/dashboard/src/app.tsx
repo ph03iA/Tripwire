@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { defaultRun, loadRun, loadRuns, useLoad, useRoute } from "./data";
 import type { RunSummary } from "./engine";
 import { indexRun, type RunIndex } from "./model/run";
+import { Overview } from "./pages/Overview";
 import { Placeholder } from "./pages/Placeholder";
 import { href, type Page, type Route } from "./route";
 import { Nav } from "./ui/Nav";
 
 type PageProps<K extends Page["name"]> = { page: Extract<Page, { name: K }>; run: RunIndex; runs: RunSummary[] };
 const PAGES: { [K in Page["name"]]: (p: PageProps<K>) => ReactNode } = {
-  overview: (p) => <Placeholder run={p.run} title="Overview" />,
+  overview: (p) => <Overview run={p.run} runs={p.runs} />,
   feed: (p) => <Placeholder run={p.run} title="Live feed" />,
   account: (p) => <Placeholder run={p.run} title={`Account ${p.page.accountId}`} />,
   decision: (p) => <Placeholder run={p.run} title={`Decision on ${p.page.eventId}`} />,
