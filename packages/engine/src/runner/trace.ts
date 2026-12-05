@@ -33,6 +33,7 @@ export type TraceTurn = { eventId: string; action: "STEP_UP" | "BLOCK"; outcome:
 /** What the runner needs from Meko besides signals. OFF mode gets `noTrace`, which makes no calls at all. */
 export type Trace = {
   run: string; // the run conversation
+  aiSignals(): Promise<string>; // the models' signals' conversation, opened at the first one
   caseFor(accountId: string): Promise<string>;
   caseOf(accountId: string): string | undefined;
   log(r: Retrieval): void;
@@ -42,11 +43,13 @@ export type Trace = {
   flagged(turn: TraceTurn, accountId: string): Promise<void>;
   ledger(ts: string, line: string): Promise<void>;
   finish(trusted: Set<string>): Promise<{ kept: number; deleted: number }>;
-  conversations(): { run: string; ledger: string; cases: Record<string, string> };
+  conversations(): Conversations;
 };
+export type Conversations = { run: string; ledger: string; aiSignals?: string; cases: Record<string, string> };
 
 export const noTrace: Trace = {
   run: "",
+  aiSignals: async () => "",
   caseFor: async () => "",
   caseOf: () => undefined,
   log: () => {},
@@ -94,6 +97,8 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
   let lastConversationCall = now();
   let ledgerDay: string | undefined;
   let ledgerLines: string[] = [];
+  let aiSignals: Promise<string> | undefined;
+  let aiSignalsId: string | undefined;
 
   /** A write that failed without a clear refusal may still have been applied: its outcome is checked, never assumed. */
   const unlessRefused = (err: unknown) => {
@@ -193,6 +198,7 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
 
   return {
     run,
+    aiSignals: () => (aiSignals ??= conversation("ai-signals", `model signals, run ${runId}`, RUNNER).then((c) => (aiSignalsId = c))),
     caseFor,
     caseOf: (accountId) => resolved.get(accountId),
     log: (r) => void retrievals.push(r),
@@ -238,7 +244,7 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
       if (unseen) throw new Error(`hygiene audit (R8): the listing is missing ${unseen} of this run's ${trusted.size} signals, so it can't vouch for ${SIGNALS_DATAPACK}`);
       return { kept: trusted.size, deleted };
     },
-    conversations: () => ({ run, ledger, cases: Object.fromEntries(resolved) }),
+    conversations: () => ({ run, ledger, ...(aiSignalsId && { aiSignals: aiSignalsId }), cases: Object.fromEntries(resolved) }),
   };
 }
 
