@@ -19,7 +19,7 @@ const signal = (accountId: string, deviceId: string, ts: string): RiskSignal => 
 function store(mcp: Mcp, clock = { now: T }) {
   const retrievals: Retrieval[] = [];
   const waits: number[] = [];
-  const signals = mekoSignals({ mcp, datapackId: "dp", run: "run1", caseFor: async (a) => `case-${a}`, log: (r) => void retrievals.push(r),
+  const signals = mekoSignals({ mcp, datapackId: "dp", run: "run1", aiSignals: async () => "ai1", caseFor: async (a) => `case-${a}`, log: (r) => void retrievals.push(r),
     wait: async (ms) => void (waits.push(ms), (clock.now += ms)), now: () => clock.now });
   return { signals, retrievals, waits, clock };
 }
@@ -77,6 +77,19 @@ test("A7: a fresh signal missing from the search is searched for again, and a ti
   stale.clock.now += 60_000; // written a minute ago: a miss now is the search's ranking, not indexing, so it isn't retried
   await stale.signals.recall("support", login("acc_1", "dev_a", at(1)));
   assert.deepEqual(stale.waits, []);
+});
+
+test("a model's signal goes under the models' conversation: no search returns it or waits for it, and the R8 audit trusts it", async () => {
+  const dry = dryMeko();
+  const { signals, retrievals, waits } = store(dry);
+  const rule = signal("acc_1", "dev_a", at(-0.1)); // both fresh, so a miss would be searched for again (A7)
+  const model: RiskSignal = { ...signal("acc_1", "dev_a", at(-0.1)), ruleId: "device.ai-review.new_device" };
+  for (const s of [rule, model]) await signals.write(s);
+  assert.deepEqual([dry.memories.get(rule.memoryId!)?.conversation_id, dry.memories.get(model.memoryId!)?.conversation_id], ["run1", "ai1"]);
+  assert.deepEqual(await signals.recall("support", login("acc_1", "dev_a")), [rule]);
+  assert.deepEqual(retrievals.map((r) => r.returnedIds), [[rule.memoryId]]);
+  assert.deepEqual(waits, []);
+  assert.ok(signals.trusted.has(model.memoryId!));
 });
 
 test("memory_add with an unknown outcome is found by its key, never sent twice; if it isn't there, the run stops", async () => {

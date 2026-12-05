@@ -2,6 +2,33 @@
 
 Definitions are in the [PRD](prd.md#8-evaluation). Seed 42 is the development seed: rules and thresholds are tuned on it. The held-out results (seeds 101–105) come in M6 and go in the README.
 
+## Seed 42, AI agents with model signals out of recall (2026-12-05, afternoon)
+
+The same stream after model signals moved to their own conversation, so decision searches return rule signals only, with the search limit raised from 20 to 50 ([the spike](spikes.md#other-things-learned)):
+
+| | Rules, ON live (Nov 26) | AI, ON live (Dec 5, morning) | AI, ON live (Dec 5, afternoon) |
+| --- | --- | --- | --- |
+| Rule signals found by decision searches | 52 of 107 (0.49) | 18 of 103 (0.17) | 79 of 104 (0.76) |
+| Found within the first 20 results | 0.49 | 0.17 | 0.48 |
+| Attack chains prevented (of 9) | 8 | 8 | 8 |
+| Caught at least one phase early | 6 | 6 | 6 |
+| Average phases early, over prevented chains | 0.88 | 1.13 | 1.13 |
+| s1 and s5 stopped at phase | 3 | 2 | 2 |
+| BLOCKs on legit customers | 0 | 0 | 0 |
+| STEP-UPs on legit sensitive events (of 259) | 17 (6.6%) | 14 (5.4%) | 26 (10.0%) |
+| STEP-UPs on all legit events | 20 | 17 | 30 |
+| Memory searches / KB searches | 311 / 50 | 343 / 46 | 288 / 70 |
+
+Run: `42-on-llm-2026-12-05T13-14-54-426Z`, 35 minutes. It made 186 batch reviews (Gemini 3.5 Flash-Lite) and 119 model decisions (Gemini 3.1 Flash-Lite), about 970K tokens in all, on free tiers.
+
+What it shows:
+- **Recall is back, above the rules run's.** 0.76 at the limit of 50, and 0.48 within each answer's first 20, the rules run's level. No search returned a model signal. Repeat searches for signals still being indexed fell from 68 to 12, because model signals no longer count as missing.
+- **The attack results didn't change:** 8 of 9 prevented, s1 and s5 stopped at the login. The decision model lowered two attack decisions. s2's BLOCK at the reset became a STEP-UP, which the attacker failed, so s2 still stopped there. An s5 probe's failed login went from STEP-UP to ALLOW, and the password check refused it anyway.
+- **Friction went up, because decisions now see the signals.** On legit decisions, the rules' own verdict asked for a code 27 times, against 17 in the morning run. The decision model lowered 5 of those to ALLOW and the one legit BLOCK to a STEP-UP. It also raised 6 from ALLOW at 0.4 to a STEP-UP, 5 of them on an earlier rule signal on the account that the search now finds. The morning run's decision model agreed with the rules every time.
+- **So the thresholds were tuned on a search that found half the signals.** With the signals found, they give 10% friction on legit sensitive events. M3's tuning on seed 42 takes this up.
+
+Caveat: one run. Model answers vary between runs, and so does Meko's indexing.
+
 ## Seed 42, AI agents with the caps and checks (2026-12-05)
 
 A live AI run on #20 (the caps), #22, #23 (the shared-device check) and #24, against the earlier live runs:
@@ -24,7 +51,7 @@ Run: `42-on-llm-2026-12-05T09-28-21-425Z`, 34 minutes. It made 168 batch reviews
 What it shows:
 - **The caps and the shared-device check bring friction back under the rules'.** Legit sensitive step-ups fell from 31 to 14, near the 12 that the offline replay of #20 predicted. No model `shared_device` was shared, and model signals on legit events fell from 119 to 75. The caps lowered 11 step-ups to ALLOW and one BLOCK to a STEP-UP. The attack results didn't change: 8 of 9 prevented, and s1 and s5 stopped at the login.
 - **The decision model agreed with the rules on all 100 of its decisions,** and never asked for more evidence.
-- **Fewer legit step-ups than the rules, but partly for the wrong reason.** 14 are in both runs. The AI run added 3: two transfers on accounts whose failed logins in the spray its login model flagged at 0.8, and one transfer its device model scored 0.9 as a new device. It also dropped 6 of the rules run's, and none of those drops is the model's judgment. Each of those decisions lost the rule signal naming its account, because the memory search came back full (20 results, Meko's limit) with 16–20 model signals about other accounts. The rules run's identical searches returned none. The AI run writes more than twice the signals (328 against 149), and 307 of its 343 searches came back full. The crowding doesn't depend on the label, so it reaches attack decisions too; in this run it changed no attack outcome.
+- **Fewer legit step-ups than the rules, but partly for the wrong reason.** 14 are in both runs. The AI run added 3: two transfers on accounts whose failed logins in the spray its login model flagged at 0.8, and one transfer its device model scored 0.9 as a new device. It also dropped 6 of the rules run's, and none of those drops is the model's judgment. Each of those decisions lost the rule signal naming its account, because the memory search came back full (20 results, our own `SEARCH_LIMIT`; Meko's default is 10) with 16–20 model signals about other accounts. The rules run's identical searches returned none. The AI run writes more than twice the signals (328 against 149), and 307 of its 343 searches came back full. The crowding doesn't depend on the label, so it reaches attack decisions too; in this run it changed no attack outcome.
 
 Caveat: one run. Model answers vary between runs, and so does Meko's indexing.
 
@@ -162,9 +189,6 @@ The dry run's estimate held, apart from the A7 repeat searches. Fewer flagged de
 
 ## For M3
 
-- **Retrieval recall:** raise it from 0.49. Signals all read alike, and `memory_search` has no metadata filter. The AI agents make it worse: in the Dec 5 live run, model signals about other accounts filled the 20 results and pushed out the rule signal naming the account, on 6 legit decisions.
-  - phrase each signal around its account and entities;
-  - search per entity;
-  - or recall signals by listing the run's memories with `memory_get_all`, which isn't a counted search.
+- **Retrieval recall:** done for the AI agents. Model signals now go under their own conversation, and the limit is 50: recall went from 0.17 to 0.76 (above). It costs friction: legit sensitive step-ups went from 14 to 26.
 - **Look-alikes:** tune thresholds on seed 42 so that ideal retrieval doesn't block them.
 - **Locks on known devices:** a stop on an event from a device in the profile locks the owner's own device.

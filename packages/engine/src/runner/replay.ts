@@ -16,7 +16,7 @@ import type { AccountProfile, AgentName, Label, RiskSignal, StepUpResultEvent, T
 import { type Denial, type Locks, locks, otpPasses } from "./outcomes.js";
 import type { Decider } from "./decider.js";
 import type { Review, Reviewer } from "./review.js";
-import { type KnowledgeDocuments, noTrace, openTrace, type Quote, type Trace } from "./trace.js";
+import { type Conversations, type KnowledgeDocuments, noTrace, openTrace, type Quote, type Trace } from "./trace.js";
 
 export type RunFinding = Finding & { agent: AgentName; eventId: string };
 
@@ -67,7 +67,7 @@ export type RunRecord = {
   stepUps: StepUpResultEvent[]; // the runner's answer to each one-time code (R3): every STEP-UP's, and each asked at the door after a stop (R2)
   metrics?: Metrics; // only on a run that finished
   audit?: Audit; // R8, on every ON or dry run, failed ones included
-  conversations?: { run: string; ledger: string; cases: Record<string, string> };
+  conversations?: Conversations;
   retrievals?: Retrieval[]; // every Meko search of the run, including those for events without a decision (C5)
   mekoCalls?: Record<string, number>; // attempts by tool, retries included, for the quota ledger (R7)
   reviews?: Review[]; // llm mode: every batch the agents' models reviewed, who answered, and what it added
@@ -176,7 +176,7 @@ async function auditInto(record: RunRecord, session: Session | undefined) {
 async function sessionFor(meko: MekoRun | undefined, runId: string): Promise<Session> {
   if (!meko) return { trace: noTrace, signals: localSignals(), finish: async () => undefined };
   const trace = await openTrace({ ...meko, runId });
-  const signals = mekoSignals({ mcp: meko.mcp, datapackId: meko.datapacks.signals, run: trace.run, caseFor: trace.caseFor, log: trace.log,
+  const signals = mekoSignals({ mcp: meko.mcp, datapackId: meko.datapacks.signals, run: trace.run, aiSignals: trace.aiSignals, caseFor: trace.caseFor, log: trace.log,
     wait: meko.wait, now: meko.now });
   return { trace, signals, finish: () => trace.finish(signals.trusted) };
 }

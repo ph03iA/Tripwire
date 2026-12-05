@@ -46,7 +46,7 @@ With `--agents rules`, nothing on this list calls a model, and every decision is
 - **Models and hand-over.** `DETECTION_MODELS` and `DECISION_MODELS` in `llm/models.ts`. A bad answer is asked once more. A lasting failure (a 429 the client couldn't wait out, a refused key or request) takes a model out for the run; a passing one (a 5xx, a timeout) hands over that call only.
 
 Datapacks:
-- `signals`: signals, case conversations and the allow ledger. Cleared at the start of every ON run. Each run writes its signals under its own run conversation and recalls them with `run_id`, so runs never mix (K2).
+- `signals`: signals, case conversations and the allow ledger. Cleared at the start of every ON run. Each run writes its rule signals under its own run conversation and recalls them with `run_id`, so runs never mix (K2). Model signals go under the run's AI-signals conversation, which recall doesn't search.
 - `patterns`: playbooks, rules, policy, and approved patterns, which are its only memories. A promoted pattern can't be deleted through the API (K7), so each evaluation run gets a fresh `patterns` datapack.
 
 The brief asks for these two to stay separate. With a fresh `patterns` datapack for each evaluation run, they use all 10 of the Free plan's datapacks (the Standard tier allows 50): see the [budget](spikes.md#datapacks-budget).

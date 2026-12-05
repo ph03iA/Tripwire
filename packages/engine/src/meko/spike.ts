@@ -1,4 +1,4 @@
-// Week-1 checks against the real Meko account (docs/plan.md, K1–K11): npm run spike -- <check…>
+// Week-1 checks against the real Meko account (docs/plan.md, K1–K11), and M3's recall check: npm run spike -- <check…>
 // Everything is written to its own datapack, tripwire-spike, which must already exist: the script never creates one.
 // Each check saves its calls to runs/spike/<check>.json, and every run appends its attempts to runs/spike/attempts.jsonl.
 // Never run in tests or CI: it spends real quota.
@@ -7,6 +7,10 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { type MekoConfig, mekoConfig } from "../config.js";
+import { generate } from "../generator/generate.js";
+import { isRelevant } from "../signals/local.js";
+import { hitIds, SIGNALS_DATAPACK } from "../signals/meko.js";
+import type { RiskSignal, TripwireEvent } from "../types.js";
 import { connectMcp, type Mcp } from "./mcp.js";
 import { classify, type Op } from "./retry.js";
 import { type Rest, restClient } from "./rest.js";
@@ -102,11 +106,11 @@ const isPage = (x: unknown): x is { memories: Row[]; total_pages: number } =>
   typeof x === "object" && x !== null && "memories" in x && Array.isArray(x.memories) && "total_pages" in x && typeof x.total_pages === "number";
 const slim = ({ id, data, agent_id, conversation_id, created_at }: Row) => ({ id, data, agent_id, conversation_id, created_at });
 
-/** Every private memory in the spike datapack, across pages. */
-async function everyMemory(ctx: Ctx, conversationId: string): Promise<Row[]> {
+/** Every private memory in a datapack (the spike's unless named), across pages. */
+async function everyMemory(ctx: Ctx, conversationId: string, datapackId = ctx.datapackId): Promise<Row[]> {
   const rows: Row[] = [];
   for (let page = 1; ; page++) {
-    const out = await call(ctx, "memory_get_all", { conversation_id: conversationId, page, page_size: 100 });
+    const out = await call(ctx, "memory_get_all", { datapack_id: datapackId, conversation_id: conversationId, page, page_size: 100 });
     if (!isPage(out)) throw new Error("memory_get_all: the answer has no memories list or no total_pages");
     rows.push(...out.memories);
     if (page >= out.total_pages) return rows;
@@ -360,9 +364,96 @@ async function spikeDatapack(rest: Rest): Promise<string> {
   return id;
 }
 
-const CHECKS: Record<string, (ctx: Ctx) => Promise<unknown>> = { k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, inventory };
-/** k8 reads the attempts log and k9 only lists, so neither needs the spike datapack or fails without it. */
-const WITHOUT_DATAPACK = new Set(["k8", "k9"]);
+// M3's recall check runs on the live AI run of 2026-12-05, whose signals stay in tripwire-signals until the next ON run empties it.
+const RECALL_RUN = "42-on-llm-2026-12-05T09-28-21-425Z";
+const RECALL_LIMITS = [20, 50, 100];
+const RECALL_PACE_MS = 1000; // a search a second, about a live run's pace
+const WEAK = 0.7; // AI_STEP_UP_AT: under it, a model signal can't step up or block on its own (#20)
+const INDEXED_MS = 30_000; // as A7 allows a new memory to become searchable
+
+type RecallRun = {
+  conversations: { run: string };
+  decisions: { eventId: string }[];
+  signals: RiskSignal[];
+  retrievals: { eventId: string; agent: string; tool: string; conversationId: string; query: string }[];
+};
+type RecallSearch = { args: Record<string, unknown>; toFind: Set<string> };
+type RecallScore = { found: number; toFind: number; recall: number; full: number; longest: number; modelResults: number };
+
+const isModel = (s: RiskSignal) => s.ruleId.includes(".ai-review");
+const total = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+const shouldFind = (s: RiskSignal, e: TripwireEvent) => s.eventId !== e.id && Date.parse(s.ts) < Date.parse(e.ts) && isRelevant(s, e);
+
+/**
+ * The 2026-12-05 AI run's decision searches again, on its signals: at limits 20, 50 and 100, then at 20 after deleting
+ * its model signals under 0.7. Only the searches that should have returned an earlier rule signal are repeated. Another
+ * datapack's answers aren't saved, so the result is counts, as docs/results.md measures recall.
+ */
+async function recall(ctx: Ctx) {
+  const run = JSON.parse(readFileSync(join(OUT, "..", `${RECALL_RUN}.json`), "utf8")) as RecallRun;
+  run.signals = run.signals.filter((s) => s.memoryId);
+  const datapackId = (await datapacks(ctx.rest)).find((d) => d.datapack_name === SIGNALS_DATAPACK)?.datapack_id;
+  if (!datapackId) throw new Error(`${SIGNALS_DATAPACK} doesn't exist`);
+  const stored = await storedIds(ctx, datapackId, run);
+  const gone = run.signals.filter((s) => !stored.has(s.memoryId!)).length;
+  if (gone) throw new Error(`${gone} of the run's ${run.signals.length} signals aren't in ${SIGNALS_DATAPACK} anymore: an ON run empties it, and this check deletes the weak model signals`);
+  const searches = recallSearches(run, datapackId);
+  const model = new Set(run.signals.filter(isModel).map((s) => s.memoryId!));
+  const byLimit: Record<number, RecallScore> = {};
+  for (const limit of RECALL_LIMITS) byLimit[limit] = await searchAll(ctx, searches, limit, model);
+  const weak = run.signals.filter((s) => isModel(s) && s.score < WEAK);
+  const failed = await deleteAll(ctx, datapackId, run.conversations.run, weak);
+  await sleep(INDEXED_MS);
+  const left = await storedIds(ctx, datapackId, run);
+  return { run: RECALL_RUN, signals: run.signals.length, searches: searches.length, byLimit, withoutWeakModelSignals: {
+    deleted: weak.length - failed, failed, stillStored: weak.filter((s) => left.has(s.memoryId!)).length, ...await searchAll(ctx, searches, 20, model) } };
+}
+
+async function storedIds(ctx: Ctx, datapackId: string, run: RecallRun): Promise<Set<string>> {
+  return new Set((await everyMemory(ctx, run.conversations.run, datapackId)).map((m) => m.id));
+}
+
+/** Each decided event's shared search (its last repeat), with the earlier rule signals on other events it should return. */
+function recallSearches(run: RecallRun, datapackId: string): RecallSearch[] {
+  const events = new Map(generate(42).events.map((e) => [e.id, e]));
+  const decided = new Set(run.decisions.map((d) => d.eventId));
+  const last = new Map(run.retrievals.filter((r) => r.tool === "memory_search" && r.query.startsWith("risk signals about") && decided.has(r.eventId))
+    .map((r) => [r.eventId, r]));
+  return [...last.values()].flatMap((r) => {
+    const toFind = new Set(run.signals.filter((s) => !isModel(s) && shouldFind(s, events.get(r.eventId)!)).map((s) => s.memoryId!));
+    const args = { datapack_id: datapackId, conversation_id: r.conversationId, agent_id: r.agent, run_id: run.conversations.run, query: r.query };
+    return toFind.size ? [{ args, toFind }] : [];
+  });
+}
+
+/** Every search at one limit: rule signals found, answers that came back full, the longest answer, and model signals among the results. */
+async function searchAll(ctx: Ctx, searches: RecallSearch[], limit: number, model: Set<string>): Promise<RecallScore> {
+  const score = { found: 0, full: 0, longest: 0, modelResults: 0 };
+  for (const { args, toFind } of searches) {
+    const ids = hitIds(await call(ctx, "memory_search", { ...args, limit }));
+    score.found += ids.filter((id) => toFind.has(id)).length;
+    score.modelResults += ids.filter((id) => model.has(id)).length;
+    score.full += ids.length >= limit ? 1 : 0;
+    score.longest = Math.max(score.longest, ids.length);
+    await sleep(RECALL_PACE_MS);
+  }
+  const toFind = total(searches.map((s) => s.toFind.size));
+  return { ...score, toFind, recall: Math.round((100 * score.found) / toFind) / 100 };
+}
+
+/** Deletes each signal's memory as the run's own agent; returns how many deletes failed. */
+async function deleteAll(ctx: Ctx, datapackId: string, run: string, signals: RiskSignal[]): Promise<number> {
+  let failed = 0;
+  for (const s of signals) {
+    await call(ctx, "memory_delete_by_id", { datapack_id: datapackId, conversation_id: run, agent_id: `tripwire:${s.agent}`, memory_id: s.memoryId },
+      "idempotent").catch(() => failed++);
+  }
+  return failed;
+}
+
+const CHECKS: Record<string, (ctx: Ctx) => Promise<unknown>> = { k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, inventory, recall };
+/** k8 reads the attempts log and k9 only lists, so neither needs the spike datapack or fails without it; recall uses tripwire-signals. */
+const WITHOUT_DATAPACK = new Set(["k8", "k9", "recall"]);
 
 async function runCheck(id: string, ctx: Ctx) {
   if (!WITHOUT_DATAPACK.has(id)) ctx.datapackId ||= await spikeDatapack(ctx.rest);

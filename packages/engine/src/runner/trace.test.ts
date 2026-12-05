@@ -61,6 +61,18 @@ test("the R8 audit deletes every memory the run didn't write, and fails if one c
   await assert.rejects(stuckTrace.finish(new Set()), /hygiene audit \(R8\): 1 memories/);
 });
 
+test("the models' signals get their own conversation, opened once at the first; the record names it, and the R8 audit keeps them", async () => {
+  const dry = dryMeko();
+  const trace = await openTrace(options(dry));
+  assert.equal(trace.conversations().aiSignals, undefined, "a run without models opens none");
+  const [first, again] = await Promise.all([trace.aiSignals(), trace.aiSignals()]);
+  assert.ok(dry.conversations.has(first) && first === again && first !== trace.run);
+  assert.equal(trace.conversations().aiSignals, first);
+  const added = await dry.call("memory_add", { datapack_id: "s", conversation_id: first, agent_id: "tripwire:device", text: "[signal][device] acc_1" },
+    "write-once") as { results: { id: string }[] };
+  assert.deepEqual(await trace.finish(new Set([added.results[0]!.id])), { kept: 1, deleted: 0 });
+});
+
 test("the ledger is sent one day at a time, split into parts that fit one turn", async () => {
   const dry = dryMeko();
   const trace = await openTrace(options(dry));

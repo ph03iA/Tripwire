@@ -23,6 +23,7 @@ Every check writes only to a disposable `tripwire-spike` datapack, which the scr
 ## Other things learned
 
 - `memory_search` drops rows under a raw similarity of 0.2, but anything above that comes back even when it's unrelated. K3's search for a card-testing pattern returned K1's device signal at 0.32. So the ON store's entity match is required, not optional.
+- **M3's recall check (2026-12-05, `npm run spike -- recall`)** repeated the 79 decision searches of that day's live AI run that should have returned an earlier rule signal, on the run's 328 signals in `tripwire-signals`. Rule signals found: 3 of 103 at limit 20, 7 at 50, 13 at 100. Model signals took 92–96% of the results at every limit. After deleting the run's 148 model signals under 0.7, the 35 left still took 92% at limit 20, and 6 of 103 were found. Meko returned the full 50 and 100 in the same time as 20 (median 0.8 s). So model signals now go under their own conversation, which recall doesn't search, and the limit is 50. The check deleted only that run's memories, which the next ON run deletes anyway.
 - Some answers carry the account owner's name and email: `memory_get_all` rows and `GET /datapacks`. Raw answers are never logged.
 - Datapack names are unique per account (409 on a repeat), and `GET /datapacks?name=…&limit=1` finds one by exact name.
 - REST allows 60 requests a minute per key (burst 10, `Retry-After: 60`) and 10 a second per IP.
