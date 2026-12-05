@@ -13,9 +13,11 @@ const payout = (id: string, accountId: string, min: number) => ({ ...client, id,
   amountMinor: 100, currency: "INR", payeeId: "bnk_1", payeeIsNew: true, status: "approved" }) as TripwireEvent;
 const DAY = 24 * 60;
 
-function tracker(takeovers: string[] = []) {
+function tracker(takeovers: string[] = [], share = 0.5) {
   const filed: string[] = [];
   const approved: { accountId: string; text: string }[] = [];
+  const searched: string[] = [];
+  const returned: string[] = []; // the memory IDs every pattern search returns
   const file: FileArtifact = async (_account, filename) => {
     filed.push(filename);
     return `hash-${filed.length}`;
@@ -28,10 +30,14 @@ function tracker(takeovers: string[] = []) {
     analyst: templateAnalyst,
     file,
     approve,
+    search: async (e, query) => {
+      searched.push(e.id);
+      return { eventId: e.id, agent: "tripwire:device", tool: "knowledgebase_search", datapack: "p", conversationId: "", query, returnedIds: [...returned], usedIds: [] };
+    },
     label: (id) => ({ eventId: id, scenario: "s1_cred_stuffing", attack: true, ...(takeovers.includes(id) && { takeoverStep: true }) }) as Label,
-    known: { share: () => 0.5, device: () => false },
+    known: { share: () => share, device: () => false },
   });
-  return { t, filed, approved, deps: { approve, file } };
+  return { t, filed, approved, searched, returned, deps: { approve, file } };
 }
 
 test("a stop on a failed login closes no case; a failed code at the door closes one, with the refused event last in it", async () => {
@@ -87,6 +93,19 @@ test("the simulated analyst rejects a draft that isn't a confirmed attack, or th
   assert.deepEqual(simulatedVerdict(k, attacks("m1", "m2")), { approve: false, reason: "not a confirmed attack" });
   assert.deepEqual(simulatedVerdict(k, attacks("e1", "m1")), { approve: false, reason: "it would have matched 1 legit login(s): m2" });
   assert.equal(simulatedVerdict(k, attacks("e1", "m1", "m2")).approve, true);
+});
+
+test("A6: only a successful login on a rare browser string searches for patterns, and one this run didn't approve never counts", async () => {
+  const common = tracker();
+  assert.equal(await common.t.recall(login), undefined);
+  assert.deepEqual(common.searched, [], "a common browser string");
+  const rare = tracker([], 0.001);
+  assert.equal(await rare.t.recall(failed), undefined);
+  assert.equal(await rare.t.recall(change), undefined);
+  assert.deepEqual(rare.searched, [], "a failed login, and an event that isn't a login");
+  rare.returned.push("mem-not-this-run");
+  assert.equal(await rare.t.recall(login), undefined);
+  assert.deepEqual(rare.searched, ["l1"]);
 });
 
 test("L4: rejecting only marks the draft, with a new version; a case is reviewed once", async () => {

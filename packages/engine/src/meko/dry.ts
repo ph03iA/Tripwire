@@ -80,9 +80,14 @@ export function dryMeko(): DryMeko {
       return { results: hits.slice(0, Number(a.limit ?? 10)).map(({ m, score }) => ({ id: m.id, memory: m.data, metadata: m.metadata, score })) };
     },
     knowledgebase_search(a) {
-      // One passage from every knowledge doc, in file order: the trace has to pick the right document itself.
-      const results = knowledgeFiles().slice(0, Number(a.limit ?? 10)).map((f) => ({ id: next("chunk"), document_id: dryId(f),
+      // First every approved pattern holding a phrase the query quotes, such as a browser string (A6), as Meko returns them (K3).
+      const quoted = String(a.query).match(/"[^"]+"/g) ?? [];
+      const learned = [...promoted.values()].filter((m) => quoted.some((q) => m.data.includes(q))).map((m) => ({ id: next("chunk"),
+        document_id: dashed(m.conversation_id), chunk_text: m.data, metadata_filters: { source: "memory", agent_id: m.agent_id, memory_id: m.id } }));
+      // Then one passage from every knowledge doc, in file order: the trace has to pick the right document itself.
+      const docs = knowledgeFiles().slice(0, Math.max(0, Number(a.limit ?? 10) - learned.length)).map((f) => ({ id: next("chunk"), document_id: dryId(f),
         chunk_text: `(dry run) a passage of ${basename(f)} for "${String(a.query)}"`, metadata_filters: { source: "upload" } }));
+      const results = [...learned, ...docs].slice(0, Number(a.limit ?? 10));
       return { results, count: results.length };
     },
     memory_delete_all(a) {

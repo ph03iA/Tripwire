@@ -23,6 +23,8 @@ const TURN_READABLE_AFTER_MS = 10_000; // K10: a turn shows in conversation_get 
 const LEDGER_PART_CHARS = 12_000; // K10 stored a 13,149-character turn whole
 const QUOTE_CHARS = 400;
 const KB_LIMIT = 5; // room for the required document among other hits
+const PATTERN_LIMIT = 10; // room for the patterns among the 7 uploaded documents
+const DEVICE = "tripwire:device";
 export const PROBE_QUERY = "approved attack pattern learned from a closed case"; // R5: a learned pattern ranks for this
 const DELETE_ROUNDS = 20;
 // R8: a turn's user input is mined for a memory, so it is fixed and says nothing; the details go in output and reasoning.
@@ -44,6 +46,7 @@ export type Trace = {
   quotes(e: TripwireEvent, v: Verdict): Promise<Quoted>;
   flagged(turn: TraceTurn, accountId: string): Promise<void>;
   artifact(accountId: string, filename: string, contentType: string, text: string): Promise<string>; // filed in the patterns datapack under the case; its SHA-256
+  patterns(e: TripwireEvent, query: string): Promise<Retrieval>; // A6: the device agent's search for approved patterns; the caller marks the one it used
   ledger(ts: string, line: string): Promise<void>;
   finish(trusted: Set<string>): Promise<{ kept: number; deleted: number }>;
   conversations(): Conversations;
@@ -61,6 +64,7 @@ export const noTrace: Trace = {
   quotes: async () => ({ quotes: [], missing: [] }),
   flagged: async () => {},
   artifact: async () => "",
+  patterns: async (e, query) => ({ eventId: e.id, agent: "", tool: "knowledgebase_search", datapack: "", conversationId: "", query, returnedIds: [], usedIds: [] }),
   ledger: async () => {},
   finish: async () => ({ kept: 0, deleted: 0 }),
   conversations: () => ({ run: "", ledger: "", cases: {} }),
@@ -247,6 +251,16 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
     },
     artifact: async (accountId, filename, contentType, text) =>
       putArtifact(mcp, { datapackId: datapacks.patterns, conversationId: await caseFor(accountId), filename, contentType, text }),
+    /** A6: filed under the case. It returns the memory IDs of the hits from memory, the learned patterns (K3); documents aren't patterns. */
+    async patterns(e, query) {
+      const conversationId = await caseFor(e.accountId);
+      const out = await mcp.call("knowledgebase_search", { datapack_id: datapacks.patterns, conversation_id: conversationId, agent_id: DEVICE, query,
+        limit: PATTERN_LIMIT }, "read");
+      const returnedIds = kbHits(out).flatMap((h) => (h.metadata_filters?.source === "memory" && h.metadata_filters.memory_id ? [h.metadata_filters.memory_id] : []));
+      const r: Retrieval = { eventId: e.id, agent: DEVICE, tool: "knowledgebase_search", datapack: patternsName, conversationId, query, returnedIds, usedIds: [] };
+      retrievals.push(r);
+      return r;
+    },
     async ledger(ts, line) {
       const day = ts.slice(0, 10);
       if (ledgerDay !== undefined && day !== ledgerDay) await flushLedger();
@@ -297,7 +311,7 @@ function packLines(lines: string[], max: number): string[] {
   return part ? [...parts, part] : parts;
 }
 
-type KbHit = { id: string; chunk_text: string; document_id: string; metadata_filters?: { source?: string } };
+type KbHit = { id: string; chunk_text: string; document_id: string; metadata_filters?: { source?: string; memory_id?: string } };
 export function kbHits(out: unknown): KbHit[] {
   const results = (out as { results?: unknown } | null)?.results;
   if (!Array.isArray(results)) throw new Error("knowledgebase_search: unexpected answer");

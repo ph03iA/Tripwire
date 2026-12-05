@@ -172,7 +172,8 @@ function casesFor(w: World, meko: MekoRun | undefined, ai: AiRun | undefined): C
   const known = { share: w.ctx.uaShare, device: (acc: string, dev: string) => w.ctx.profile(acc)?.knownDevices.some((d) => d.id === dev) === true };
   const approve = (accountId: string, text: string) =>
     approvePattern(meko.mcp, { datapackId: meko.datapacks.patterns, runId: w.record.runId, accountId, text, wait: meko.wait });
-  const tracker = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: w.trace.artifact, approve, label: w.label, known, progress: meko.progress });
+  const tracker = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: w.trace.artifact, approve, search: w.trace.patterns, label: w.label, known,
+    progress: meko.progress });
   w.record.cases = tracker.cases;
   return tracker;
 }
@@ -218,6 +219,7 @@ async function replayEvent(e: TripwireEvent, w: World) {
     return w.cases.settled(e, { stored: false, stopped: denial.rule === "lock.unverified-device" }); // it failed its code at the door
   }
   const staged = await detectAll(e, w.ctx, w.signals);
+  await addPatternMatch(e, staged, w.cases);
   await w.store.insert(e, w.seq++); // if this fails, nothing from the event reaches the record or the signal store
   await publish(staged, w.signals, w.record);
   const added = w.ai ? await reviewBatches(e, staged, w, w.ai) : [];
@@ -248,6 +250,14 @@ async function detectAll(e: TripwireEvent, ctx: AgentContext, signals: SignalSto
     staged.signals.push(...toSignals(agent.name, e, findings));
   }
   return staged;
+}
+
+/** A6: in a learning run, the device agent's match of a pattern the run approved, shared like any of its signals. */
+async function addPatternMatch(e: TripwireEvent, staged: Staged, cases: Cases) {
+  const found = await cases.recall(e);
+  if (!found) return;
+  staged.findings.push({ ...found, agent: "device", eventId: e.id });
+  staged.signals.push(...toSignals("device", e, [found]));
 }
 
 async function publish(staged: Staged, signals: SignalStore, record: RunRecord) {
