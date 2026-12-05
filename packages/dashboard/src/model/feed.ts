@@ -1,6 +1,6 @@
 import type { Action, AgentName, Decision, Denial, Label, RunFinding, TripwireEvent } from "../engine";
-import { ACTION_LABEL, fmtRisk, fmtTime, kindLabel } from "./format";
-import { eventsUpTo, type RunIndex } from "./run";
+import { ACTION_LABEL, AGENTS, fmtRisk, fmtTime, kindLabel } from "./format";
+import { eventsUpTo, signalKey, type RunIndex } from "./run";
 
 export type ActionFilter = "all" | "flagged" | Action;
 export type FeedFilter = { action: ActionFilter; agent?: AgentName };
@@ -44,6 +44,21 @@ export function ticks(run: RunIndex): Tick[] {
   const decided = run.record.decisions.map((d) => ({ t: Date.parse(d.ts), eventId: d.eventId, action: d.action, risk: d.risk }));
   const refused = run.record.denied.map((d) => ({ t: Date.parse(run.event.get(d.eventId)?.ts ?? ""), eventId: d.eventId, action: "REFUSED" as const, risk: 1 }));
   return [...decided, ...refused].sort((a, b) => a.t - b.t);
+}
+
+/** The newest STEP-UP, BLOCK or refusal after `from` and up to `to`: what playback announces. */
+export function newestAlert(all: Tick[], from: number, to: number): Tick | undefined {
+  return all.findLast((k) => k.action !== "ALLOW" && k.t > from && k.t <= to);
+}
+
+export type AgentScore = { agent: AgentName; score: number; type: RunFinding["type"]; shared: boolean };
+
+/** Each agent's strongest finding on the event, in the agents' order, and whether it was shared as a signal. */
+export function agentScores(run: RunIndex, row: FeedRow): AgentScore[] {
+  return AGENTS.flatMap((agent) => {
+    const top = row.findings.filter((f) => f.agent === agent).sort((a, b) => b.score - a.score)[0];
+    return top ? [{ agent, score: top.score, type: top.type, shared: run.signal.has(signalKey(top)) }] : [];
+  });
 }
 
 /** What a screen reader hears when a STEP-UP or BLOCK comes in during playback. */
