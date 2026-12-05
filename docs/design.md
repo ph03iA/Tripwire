@@ -34,7 +34,7 @@ With `--agents rules`, nothing on this list calls a model, and every decision is
 
 | Component | How it decides | Meko calls (ON mode) |
 | --- | --- | --- |
-| Login / Device / Txn / Support agents | Rules over their own events, plus Postgres counts and the account profiles. The device agent also sees every event that has client fields, alongside its owning agent. When their score is ≥ 0.2 they recall shared signals and approved patterns. A recalled signal counts only on an entity match inside the 72-hour window. | `memory_add` a **risk signal** when score ≥ 0.4. `memory_search` by account, device, IP or payee, scoped to the run with `run_id` (K2); `knowledgebase_search` on `patterns` for approved patterns (K3). Every search is recorded. |
+| Login / Device / Txn / Support agents | Rules over their own events, plus Postgres counts and the account profiles. The device agent also sees every event that has client fields, alongside its owning agent. When their score is ≥ 0.2 they recall shared signals. A recalled signal counts only on an entity match inside the 72-hour window. At a successful login on a rare browser string, the device agent also recalls approved patterns, and one counts only if it matches what's visible at the login (A6). | `memory_add` a **risk signal** when score ≥ 0.4. `memory_search` by account, device, IP or payee, scoped to the run with `run_id` (K2); `knowledgebase_search` on `patterns` for approved patterns (K3). Every search is recorded. |
 | Decision agent | Runs on every sensitive event and on any signal ≥ 0.7. Risk = noisy-OR of the strongest signal per type in the last 72h: ≥ 0.8 BLOCK, 0.5–0.8 STEP-UP, else ALLOW. Writes the "why" from the decision record, quoting the matching fraud playbook and the step-up policy. STEP-UPs and BLOCKs get their own trace turn; every ALLOW goes into the daily allow ledger. | `memory_search` (signals) and `knowledgebase_search` (playbook and policy passages, patterns), each with the case `conversation_id`; `conversation_create` / `conversation_add_message` with a fact-free user turn, the decision record as output, `reasoning` and `plan` |
 | Analyst agent | When a case closes, picks the indicators that define a pattern from those code measured on the case (the browser string and its rarity, failed logins that share it across accounts, a new device, payees, the order of events), and writes an incident report. | Candidate pattern and incident report → `artifact_put` (no memory until approved; the case keeps its list of version hashes). Approve → approval conversation in `patterns`, `memory_add` linked to it, `memory_promote`, then confirm in the promoted list (K4). Reject → the draft is marked rejected. |
 
@@ -57,7 +57,7 @@ The brief asks for these two to stay separate. With a fresh `patterns` datapack 
 - **ON:** agents share signals through `signals`, recall approved patterns from `patterns`, and the decision agent quotes the knowledge base.
 - **OFF:** no Meko calls at all. Each agent keeps its own signals in process. A decision sees only the signals of the agent that owns the event (support owns account changes, transactions own payments, and so on). No knowledge base, no learnings.
 - **Both:** same rules, thresholds, Postgres counts, profiles and policy.
-- **What OFF still has:** the device agent's own view of which accounts share a device, because device history is its own data. OFF loses the other agents' signals and the learned patterns. An optional "ON without learnings" run separates those two effects.
+- **What OFF still has:** the device agent's own view of which accounts share a device, because device history is its own data. OFF loses the other agents' signals and the learned patterns. An ON run without learning (`--learning off`) separates those two effects.
 
 ### Runner rules
 
@@ -110,7 +110,7 @@ type Label = {
 ```
 
 ```ts
-// Built in packages/engine/src/types.ts; pattern_match and patternId arrive with pattern recall (M3).
+// Built in packages/engine/src/types.ts.
 type RiskSignal = {
   agent: "login" | "device" | "txn" | "support";
   ruleId: string;         // "device.shared": which rule fired
@@ -118,25 +118,23 @@ type RiskSignal = {
   eventKind: "login" | "password_reset" | "account_change" | "support_contact" | "transaction"; // what the signal is about
   type:
     | "credential_stuffing" | "failures_then_success" | "impossible_travel" | "login_after_support_reset" // login
-    | "new_device" | "shared_device" | "rare_user_agent" | "new_device_after_reset"                     // device
+    | "new_device" | "shared_device" | "rare_user_agent" | "new_device_after_reset" | "pattern_match"   // device
     | "card_testing" | "high_value_new_payee" | "payout_new_bank" | "amount_anomaly"                    // txn
-    | "weak_verification" | "caller_mismatch" | "sensitive_change"                                     // support
-    | "pattern_match";                                                                                   // any agent
+    | "weak_verification" | "caller_mismatch" | "sensitive_change";                                    // support
   score: number;          // 0..1
   entities: { ip?: string; deviceId?: string; merchantId?: string; payeeId?: string };
-  evidence: string;       // one sentence
+  evidence: string;       // one sentence; a pattern_match names the pattern's case and memory
   memoryId?: string;      // its Meko memory, in ON mode
-  patternId?: string;     // set on pattern_match
 };
 // Sent to memory_add as one line naming every entity, so keyword search finds it by any of them:
 // "[signal][device] acc_0042 shared_device 0.8 device dev_9f3a ip 49.36.1.7: device used by 3 other accounts in 7 days (evt_000913/device.shared, 2026-11-03T10:22:00.000Z)"
 
-// Built in packages/engine/src/signals/meko.ts and runner/replay.ts; patternsMatched arrives with pattern recall (M3).
+// Built in packages/engine/src/signals/meko.ts and runner/replay.ts.
 type Retrieval = {
   eventId: string; agent: string;                   // the Meko agent ID that searched
   tool: "memory_search" | "knowledgebase_search"; datapack: string;
   conversationId: string;                           // the account's case, so the portal shows it in that trace (K11)
-  query: string; returnedIds: string[]; usedIds: string[];
+  query: string; returnedIds: string[]; usedIds: string[]; // a pattern search: the patterns returned, and the one that matched
   timedOut?: string[];                              // fresh signals the search still missed after repeats (A7)
 };
 
