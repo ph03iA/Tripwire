@@ -2,6 +2,32 @@
 
 Definitions are in the [PRD](prd.md#8-evaluation). Seed 42 is the development seed: rules and thresholds are tuned on it. The held-out results (seeds 101–105) come in M6 and go in the README.
 
+## Seed 42, M3: the learning loop (2026-12-05)
+
+On the M3 stack (#25–#29). A learning run closes cases, drafts each one's pattern, approves confirmed attacks a simulated day later, promotes their patterns, and recalls them at rare-browser logins. A run without learning (`--learning off`) does none of it. The learning runs are dry: live runs wait until the whole app is built (M6), to keep the Meko quota for them.
+
+| | OFF | Dry, without learning | Dry, with learning | Live, without learning |
+| --- | --- | --- | --- | --- |
+| s1 stopped at phase | 4 | 3 | 3 | 3 |
+| s5 stopped at phase | 4 | 3 | **2** | 3 |
+| Attack chains prevented (of 9) | 4 | 8 | 8 | 8 |
+| Caught at least one phase early | 1 | 6 | 6 | 6 |
+| BLOCKs on legit customers | 0 | 3 | 3 | 1 |
+| STEP-UPs on legit sensitive events (of 259) | 12 | 30 | 30 | 23 (8.9%) |
+| Rule signals found by decision searches | – | all (ideal search) | all | 81 of 107 (0.76) |
+| Memory searches / KB searches | – | 273 / 78 | 273 / 91 | 292 / 62 |
+
+Live run: `42-on-2026-12-05T16-38-05-061Z`, 9.8 minutes, rules alone.
+
+What it shows:
+- **The pattern pays off in the dry run.** s1's case closes at its email change. Its draft keeps the rare browser string and the spray (16 accounts, failures about 40 s apart), and the simulated analyst approves it on Nov 4 because it would have matched no legit login. At s5's login on Nov 10, the device agent's search returns it, code finds the same browser string and a spray of 13 accounts in the hour before, and the `pattern_match` signal (0.9) with the new device (0.4) blocks at 0.94. Without learning, s5 gets in and is stopped at the email change, as s1 was.
+- **No decoy matches.** The 4 customers who share s1's browser string make the other 10 rare-browser logins. 6 come after the approval and get the pattern back. None has the spray, so none matches, and none gets a decision.
+- **Every learning has an approval.** The dry run promotes 6 patterns (s1, s2, s3, s4-1, s4-2, s5), each with its own approval conversation. It rejects 2 drafts from legit cases and leaves 1 for a person (acc_0129).
+- **Live, the higher search limit reaches the rules too.** The live run without learning found 0.76 of the rule signals, against 0.49 on Nov 26 at a limit of 20. The attack results are the same. Friction rose: all 20 of Nov 26's legit flags again, plus 5 payments from a device new to the account with an unusual amount (0.64), and 1 transfer.
+- **One look-alike was blocked live:** acc_0129's login after a support-desk reset, on a device in its profile, at 0.82. The block locked the owner's device, and one later event of theirs was refused. It's a login, not a sensitive event, so the BLOCK rate on legit sensitive events stays 0%. Every legit BLOCK so far, live and dry, has been on a device in the account's profile, and every attack BLOCK on a new device.
+
+Not measured yet: the live learning runs (rules, and AI agents). They're the first live runs of M6.
+
 ## Seed 42, AI agents with model signals out of recall (2026-12-05, afternoon)
 
 The same stream after model signals moved to their own conversation, so decision searches return rule signals only, with the search limit raised from 20 to 50 ([the spike](spikes.md#other-things-learned)):
@@ -187,8 +213,8 @@ The dry run's estimate held, apart from the A7 repeat searches. Fewer flagged de
 - **Decision latency:** p50 1.1 s and p95 8.3 s, searches included. The p95 is the A7 repeats.
 - **Quota this month:** with the week-1 checks, 328 of 1,000 memory searches, 61 of 1,000 KB searches and 44 of 1,000 conversation messages are used.
 
-## For M3
+## Open items
 
 - **Retrieval recall:** done for the AI agents. Model signals now go under their own conversation, and the limit is 50: recall went from 0.17 to 0.76 (above). It costs friction: legit sensitive step-ups went from 14 to 26.
-- **Look-alikes:** tune thresholds on seed 42 so that ideal retrieval doesn't block them.
-- **Locks on known devices:** a stop on an event from a device in the profile locks the owner's own device.
+- **Look-alikes:** ideal retrieval still blocks 3, and the live run without learning blocked 1 (acc_0129). All 4 were on a device in the account's profile. Capping a BLOCK there at STEP-UP would remove them and change no attack on seed 42; it waits until the M6 live runs show whether the held-out seeds need it.
+- **Locks on known devices:** seen live. acc_0129's block locked the owner's own device, and one later event was refused. The cap above would also stop this.
