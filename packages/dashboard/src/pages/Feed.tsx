@@ -32,6 +32,12 @@ export function Feed({ run, runs }: { run: RunIndex; runs: RunSummary[] }) {
   const n = eventsUpTo(run, play.t);
   const { rows, total } = useMemo(() => feedRows(run, run.times[n - 1] ?? run.start - 1, filter), [run, n, filter]);
   const said = useAnnouncer(run, all, play.t, play.playing);
+  const [jumped, setJumped] = useState(""); // a chapter moves the playhead while focus stays on the chapter, so it's said
+  const jump = (c: Chapter) => {
+    play.pause();
+    play.seek(c.t);
+    setJumped(`Playhead at ${fmtTime(c.t)}: ${c.title}`);
+  };
   return (
     <div className="page wrap feed-page">
       <header className="feed-head">
@@ -53,7 +59,7 @@ export function Feed({ run, runs }: { run: RunIndex; runs: RunSummary[] }) {
           <p className="player__hint caps">Drag the strip, or use the arrow keys (Shift: a day)</p>
         </div>
         <Strip run={run} ticks={all} chapters={marks} t={play.t} onSeek={play.seek} onScrub={play.pause} />
-        <Chapters run={run} runs={runs} chapters={marks} t={play.t} onJump={(c) => { play.pause(); play.seek(c.t); }} />
+        <Chapters run={run} runs={runs} chapters={marks} t={play.t} onJump={jump} />
       </section>
       <div className="filters">
         <Segmented legend="Show" name="action" options={ACTIONS} value={filter.action} onChange={(action) => setFilter({ ...filter, action })} />
@@ -69,6 +75,7 @@ export function Feed({ run, runs }: { run: RunIndex; runs: RunSummary[] }) {
         <Toggle checked={truth} onChange={setTruth}>Ground truth</Toggle>
       </div>
       <p className="sr-only" aria-live="polite">{said}</p>
+      <p className="sr-only" aria-live="polite">{jumped}</p>
       {total === 0 ? (
         <p className="card card--dashed empty muted">No matching events yet. Press play, or drag the strip.</p>
       ) : (

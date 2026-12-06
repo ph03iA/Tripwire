@@ -3,7 +3,7 @@ import { fmtRisk } from "../model/format";
 import { BLOCK_AT, STEP_UP_AT } from "../model/overview";
 
 const pct = (v: number) => `${(v * 100).toFixed(2)}%`;
-const tone = (s: UsedSignal, i: number) => (s.type === "pattern_match" ? "meko" : String(Math.min(i, 3)));
+const tone = (s: UsedSignal, i: number) => (s.type === "pattern_match" ? "meko" : String(Math.min(i, 2)));
 
 /**
  * How the risk adds up (C2): the noisy-OR of the strongest signal of each type, strongest first. Each signal takes its

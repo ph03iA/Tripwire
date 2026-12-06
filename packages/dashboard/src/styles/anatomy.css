@@ -212,10 +212,10 @@
   border-radius: 5px 0 0 5px;
 }
 
-.riskbar__tone--0 { background: #ededef; }
-.riskbar__tone--1 { background: #a1a1a8; }
-.riskbar__tone--2 { background: #74747c; }
-.riskbar__tone--3 { background: #55555c; }
+/* the signals, strongest first, in the tokens' grays: each over 5:1 on the card, so every segment shows (WCAG 1.4.11) */
+.riskbar__tone--0 { background: var(--text); }
+.riskbar__tone--1 { background: var(--muted); }
+.riskbar__tone--2 { background: var(--allow); }
 
 .riskbar__tone--meko {
   background: var(--violet);
