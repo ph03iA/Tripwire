@@ -1,4 +1,4 @@
-import type { Action, AgentName, ChainResult, Decision, Metrics, RunRecord, RunSummary } from "../engine";
+import type { Action, AgentName, Decision, Metrics, RunRecord } from "../engine";
 import { AGENTS, count, fmtCount, fmtInr } from "./format";
 import type { RepeatStory } from "./repeat";
 import type { RunIndex } from "./run";
@@ -42,15 +42,6 @@ export function featuredDecision(run: RunIndex, story?: RepeatStory): Decision |
   const ranked = [...run.record.decisions].sort((a, b) => b.risk - a.risk || a.ts.localeCompare(b.ts));
   return ranked.find((d) => d.action === "BLOCK") ?? ranked[0];
 }
-
-/** The OFF run of the same seed and agents, to compare each chain with (G5). None when this run is OFF itself. */
-export function offBaseline(run: RunIndex, runs: RunSummary[]): Map<string, ChainResult> | undefined {
-  const r = run.record;
-  if (r.meko === "off") return undefined;
-  const off = runs.find((s) => s.meko === "off" && s.seed === r.seed && s.agents === r.agents && s.status === "ok" && s.metrics);
-  return off?.metrics && new Map(off.metrics.chains.map((c) => [c.chainId, c]));
-}
-
 
 const MEKO_FACT: Record<RunRecord["meko"], (s: MekoStats) => string> = {
   off: () => "Meko off: each agent alone",

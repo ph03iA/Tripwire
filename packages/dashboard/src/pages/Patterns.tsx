@@ -6,7 +6,7 @@ import { INDICATOR, patternBook, reviewable, type LearnedPattern, type PatternBo
 import type { Decoys } from "../model/repeat";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
-import { FigLabel, Mark, PillLink } from "../ui/marks";
+import { FigLabel, Mark, PillLink, SectionHead } from "../ui/marks";
 import { useTitle } from "../ui/motion";
 
 type To = (page: Page) => string;
@@ -47,10 +47,10 @@ export function Patterns({ run, runs, onReviewed }: { run: RunIndex; runs: RunSu
 
 function Head({ run, book }: { run: RunIndex; book?: PatternBook }) {
   return (
-    <header className="patterns-head">
+    <header className="page-head">
       <FigLabel n="4.1">{`Patterns · ${runLabel({ ...run.record, learning: Boolean(run.record.learning) })}`}</FigLabel>
       <h1 className="h1">Learned once.<br /><span className="muted">Used after.</span></h1>
-      <div className="patterns-head__row">
+      <div className="page-head__row">
         <p className="lede">
           Each closed case is written up as a draft pattern: after a stop, or when a customer reports the money lost. A person approves it or rejects it,
           and only an approved pattern is saved as a Meko memory. The device agent checks every successful login from a rare browser against them.
@@ -74,18 +74,9 @@ const Tally = ({ n, label }: { n: number; label: string }) => (
   </div>
 );
 
-function SectionHead({ id, n, title, note }: { id: string; n: string; title: string; note: string }) {
-  return (
-    <div className="patterns-section__head">
-      <FigLabel n={n}>{note}</FigLabel>
-      <h2 className="h2" id={id}>{title}</h2>
-    </div>
-  );
-}
-
 function Queue({ run, to, drafts, said, onDone }: Ctx & { drafts: Case[]; said: string; onDone: Done }) {
   return (
-    <section className="patterns-section" aria-labelledby="queue">
+    <section className="page-section" aria-labelledby="queue">
       <SectionHead id="queue" n="4.2" title="Waiting for a person" note={count(drafts.length, "draft")} />
       <p className="patterns-said" role="status">{said}</p>
       {drafts.length === 0 ? (
@@ -250,7 +241,7 @@ function ReviewOff({ id }: { id: string }) {
 function Library({ run, to, book }: Ctx & { book: PatternBook }) {
   const searches = count(book.searches, "pattern search", "pattern searches");
   return (
-    <section className="patterns-section" aria-labelledby="library">
+    <section className="page-section" aria-labelledby="library">
       <SectionHead id="library" n="4.3" title="The library" note={`${count(book.approved.length, "approved pattern")} · ${searches} by the device agent`} />
       {book.approved.length === 0 ? (
         <p className="card card--dashed empty muted">No pattern has been approved in this run.</p>
@@ -343,7 +334,7 @@ function DecoyNote({ d }: { d: Decoys }) {
 
 function Rejected({ to, rejected }: Ctx & { rejected: Case[] }) {
   return (
-    <section className="patterns-section" aria-labelledby="rejected">
+    <section className="page-section" aria-labelledby="rejected">
       <SectionHead id="rejected" n="4.4" title="Rejected" note={count(rejected.length, "draft")} />
       {rejected.length === 0 ? (
         <p className="card card--dashed empty muted">No draft was rejected.</p>

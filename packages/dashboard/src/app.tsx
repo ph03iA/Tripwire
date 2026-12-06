@@ -5,10 +5,12 @@ import { indexRun, type RunIndex } from "./model/run";
 import { Account } from "./pages/Account";
 import { DecisionPage } from "./pages/Decision";
 import { Feed } from "./pages/Feed";
+import { Metrics } from "./pages/Metrics";
 import { Overview } from "./pages/Overview";
 import { Patterns } from "./pages/Patterns";
 import { href, type Page, type Route } from "./route";
 import { Nav } from "./ui/Nav";
+import { Loading, Notice } from "./ui/status";
 
 // reload: the run's record changed on the server (a person's review), so it's fetched again.
 type PageProps<K extends Page["name"]> = { page: Extract<Page, { name: K }>; run: RunIndex; runs: RunSummary[]; reload: () => void };
@@ -16,6 +18,7 @@ const PAGES: { [K in Page["name"]]: (p: PageProps<K>) => ReactNode } = {
   overview: (p) => <Overview run={p.run} runs={p.runs} />,
   feed: (p) => <Feed key={p.run.record.runId} run={p.run} />, // a new run starts its playback over
   patterns: (p) => <Patterns key={p.run.record.runId} run={p.run} runs={p.runs} onReviewed={p.reload} />,
+  metrics: (p) => <Metrics run={p.run} runs={p.runs} />,
   account: (p) => <Account run={p.run} accountId={p.page.accountId} />,
   decision: (p) => <DecisionPage run={p.run} eventId={p.page.eventId} />,
 };
@@ -59,24 +62,4 @@ function Body({ route, runs, detail, run, reload }: BodyProps) {
   if (detail.error) return <Notice title="That run didn't load">{detail.error.message}</Notice>;
   if (!run || !runs.data) return <Loading />;
   return (PAGES[route.page.name] as (p: PageProps<Page["name"]>) => ReactNode)({ page: route.page, run, runs: runs.data, reload });
-}
-
-function Notice({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="page wrap">
-      <section className="notice card" role="alert">
-        <h1 className="h3">{title}</h1>
-        <p className="muted">{children}</p>
-      </section>
-    </div>
-  );
-}
-
-function Loading() {
-  return (
-    <div className="loading" role="status">
-      <span className="caps">Loading the run</span>
-      <span className="cursor" aria-hidden="true" />
-    </div>
-  );
 }

@@ -1,0 +1,466 @@
+/* The metrics page (U5): the same stream with Meko and without. Meko's side is violet, as Meko memory is everywhere; each side is also named in words. */
+
+.versus--on {
+  --side: var(--violet);
+  --side-glow: var(--violet-glow);
+}
+
+.versus--off {
+  --side: var(--allow);
+  --side-glow: rgba(139, 139, 147, 0.14);
+}
+
+.swatch {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--side);
+  box-shadow: 0 0 0 3px var(--side-glow);
+  vertical-align: 1px;
+}
+
+/* ---------- the head: the two runs, which double as the legend ---------- */
+.versus {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 360px);
+}
+
+.versus__item {
+  display: grid;
+  gap: 6px;
+  padding: 14px 18px;
+  border: 1px solid var(--hairline);
+  border-left: 2px solid var(--side);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--raised);
+}
+
+.versus__run {
+  font-size: 12.5px;
+}
+
+.metrics-missing {
+  max-width: none;
+  margin-bottom: clamp(32px, 5vw, 56px);
+}
+
+.metrics-missing__command {
+  padding: 10px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- FIG 5.2: side by side ---------- */
+.measures {
+  display: grid;
+  border-top: 1px solid var(--hairline);
+}
+
+.measure {
+  display: grid;
+  grid-template-columns: minmax(200px, 300px) minmax(0, 1fr) minmax(140px, 190px);
+  grid-template-areas: "head bars diff";
+  align-items: center;
+  gap: 16px 40px;
+  padding: 26px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.measure__head {
+  grid-area: head;
+  display: grid;
+  gap: 6px;
+}
+
+.measure__label {
+  font-size: 17px;
+  font-weight: 450;
+  letter-spacing: -0.01em;
+}
+
+.measure__note {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.measure__bars {
+  grid-area: bars;
+  display: grid;
+  gap: 10px;
+}
+
+/* the difference, in words: "4 more with Meko" */
+.measure__diff {
+  grid-area: diff;
+  display: grid;
+  justify-items: end;
+  font-size: 20px;
+  font-weight: 350;
+  letter-spacing: -0.02em;
+  text-align: right;
+}
+
+.measure__diff .muted {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.bar {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) minmax(130px, max-content);
+  align-items: center;
+  gap: 14px;
+}
+
+.bar__side {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.bar__track {
+  position: relative;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  overflow: hidden;
+}
+
+.bar__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--v) * 100%);
+  border-radius: inherit;
+  background: var(--side);
+  box-shadow: 0 0 18px var(--side-glow);
+}
+
+.versus--on .bar__fill {
+  background: linear-gradient(90deg, rgba(167, 139, 250, 0.5), var(--violet));
+}
+
+.bar__value {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.metrics-sub {
+  margin: 44px 0 14px;
+}
+
+.totals {
+  width: 100%;
+  max-width: 720px;
+  margin-top: 32px;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.totals caption {
+  padding-bottom: 10px;
+  text-align: left;
+}
+
+.totals th,
+.totals td {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-weight: 400;
+  text-align: left;
+}
+
+.totals thead th {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.totals td,
+.totals thead th + th {
+  width: 120px;
+  text-align: right;
+}
+
+/* ---------- FIG 5.3: chain by chain ---------- */
+.metrics-lede {
+  margin: -6px 0 28px;
+}
+
+.pairs {
+  display: grid;
+  border-top: 1px solid var(--hairline);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(170px, 220px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px 40px;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.pair__meta {
+  display: grid;
+  gap: 4px;
+}
+
+/* what Meko changed for the chain, in words */
+.pair__diff {
+  justify-self: start;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border: 1px solid rgba(167, 139, 250, 0.32);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.pair__grid {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) minmax(210px, 250px);
+  align-items: center;
+  gap: 12px 20px;
+}
+
+.phases {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 10px;
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.phases li {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+
+.phases .caps {
+  font-size: 10px;
+}
+
+.pair__side {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.pair__none {
+  grid-column: 2 / -1;
+  font-size: 13px;
+}
+
+.pair__verdict {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.pair__stop:hover .mark {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* a compact phase track, as FIG 2 draws one: solid where the attacker got through, dashed after the stop */
+.mini {
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+}
+
+.mini__step {
+  position: relative;
+  height: 21px;
+}
+
+.mini__step::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 21px;
+  right: 0;
+  height: 1px;
+  background: rgba(237, 237, 239, 0.28);
+}
+
+.mini__step:last-child::before {
+  display: none;
+}
+
+.mini__step--stopped::before,
+.mini__step--refused::before {
+  height: 0;
+  background: none;
+  border-top: 1px dashed rgba(255, 107, 94, 0.45);
+}
+
+.mini__node {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 21px;
+  height: 21px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 50%;
+  background: var(--bg);
+}
+
+.mini__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--allow);
+}
+
+.mini__step--refused .mini__node {
+  border-style: dashed;
+  border-color: rgba(255, 107, 94, 0.45);
+}
+
+.mini__step--refused .mini__dot {
+  border: 1px solid rgba(255, 107, 94, 0.75);
+  background: transparent;
+}
+
+.mini__step--taken .mini__node {
+  border-color: var(--block);
+  box-shadow: 0 0 0 4px rgba(255, 107, 94, 0.12), 0 0 18px rgba(255, 107, 94, 0.4);
+}
+
+.mini__step--taken .mini__dot {
+  background: var(--block);
+}
+
+.mini__step--stopped .mini__node {
+  border-color: currentColor;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.03), 0 0 22px -4px currentColor;
+}
+
+.mini__step--stopped .shape {
+  width: 11px;
+  height: 11px;
+}
+
+/* ---------- FIG 5.4: what Meko did ---------- */
+.did {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.did__item {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 22px;
+}
+
+.did__n {
+  font-size: clamp(36px, 3.6vw, 52px);
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.did__text {
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.did__calls,
+.did__latency {
+  display: grid;
+  gap: 6px;
+}
+
+.did__calls li,
+.did__latency li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.did__calls li {
+  font-size: 12.5px;
+}
+
+.did__latency {
+  margin: 6px 0 12px;
+  color: var(--text);
+}
+
+.did__latency .caps {
+  display: flex;
+  align-items: center;
+}
+
+.metrics-method {
+  max-width: 82ch;
+  margin-top: clamp(24px, 4vw, 40px);
+  padding-top: 24px;
+  border-top: 1px solid var(--hairline);
+  font-size: 13.5px;
+}
+
+.metrics-method .caps {
+  margin-right: 8px;
+  color: var(--text);
+}
+
+@media (max-width: 1000px) {
+  .measure {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "head" "bars" "diff";
+  }
+  .measure__diff {
+    justify-items: start;
+    text-align: left;
+  }
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .did {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* a phone: each value under its bar, and each verdict under its track */
+@media (max-width: 640px) {
+  .bar {
+    grid-template-columns: 64px minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .bar__value {
+    grid-column: 2;
+    white-space: normal;
+  }
+  .pair__grid {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .pair__verdict {
+    grid-column: 2;
+  }
+  .phases {
+    font-size: 11.5px;
+  }
+  .did {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

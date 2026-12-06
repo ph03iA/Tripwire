@@ -219,6 +219,32 @@ main:focus {
   margin-bottom: clamp(36px, 5vw, 64px);
 }
 
+/* a page of its own: its head (FIG label, headline, lede), then its sections */
+.page-head {
+  display: grid;
+  gap: 22px;
+  margin-bottom: clamp(40px, 6vw, 72px);
+}
+
+.page-head__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px 64px;
+}
+
+.page-section {
+  padding: clamp(40px, 6vw, 72px) 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.page-section__head {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
 .stack {
   display: grid;
   gap: 16px;

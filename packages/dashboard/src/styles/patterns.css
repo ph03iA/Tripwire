@@ -1,19 +1,5 @@
 /* The patterns page (U4, L3): the drafts waiting for a person, the library of approved patterns, and the rejected drafts. */
 
-.patterns-head {
-  display: grid;
-  gap: 22px;
-  margin-bottom: clamp(40px, 6vw, 72px);
-}
-
-.patterns-head__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 28px 64px;
-}
-
 /* approved · waiting · rejected, as a spec sheet's big numbers */
 .tally {
   display: flex;
@@ -32,17 +18,6 @@
   font-weight: 300;
   line-height: 0.9;
   letter-spacing: -0.06em;
-}
-
-.patterns-section {
-  padding: clamp(40px, 6vw, 72px) 0;
-  border-top: 1px solid var(--hairline);
-}
-
-.patterns-section__head {
-  display: grid;
-  gap: 16px;
-  margin-bottom: 28px;
 }
 
 /* the server's answer to the last review; empty, it takes no room but stays a live region */
