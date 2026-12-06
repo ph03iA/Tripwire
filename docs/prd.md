@@ -181,7 +181,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | --- | --- | --- |
 | L1 | When a case closes (stopped, or money lost), the analyst agent extracts the indicators the case shares and drafts a candidate pattern | M |
 | L2 | The candidate pattern and the incident report are saved as Meko artifacts, not memories, so nothing unconfirmed enters memory. Each review adds a new version. Artifacts are fetched by content hash, so each case keeps its own list of version hashes. | M |
-| L3 | Approve or reject in the dashboard. Batch runs approve confirmed attacks automatically 24 simulated hours after the case closes, standing in for an analyst who checked the case, unless the pattern would have matched a legit login; they reject every other draft. Until the dashboard, a person reviews a draft a run left with `npm run approve`. | M |
+| L3 | Approve or reject in the dashboard. Batch runs approve confirmed attacks automatically 24 simulated hours after the case closes, standing in for an analyst who checked the case, unless the pattern would have matched a legit login; they reject every other draft. A person reviews a draft a run left on the dashboard's patterns page, or with `npm run approve`. Only a live learning run's drafts can be reviewed, because a review changes Meko. | M |
 | L4 | Approving creates an approval conversation in `patterns`, saves the pattern with `memory_add` linked to it, then promotes it with `memory_promote` (MCP's form of `POST /promote-memories`). Success is confirmed by finding the ID in the promoted list. Retries are bounded, and approving an already-promoted pattern does nothing. Rejecting only marks the draft rejected. Agents therefore only ever retrieve approved patterns. | M |
 | L5 | Analyst case notes saved as conversation turns on the case. Depends on K6: what Meko extracts from them. | S |
 
@@ -194,7 +194,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | U3 | Alert view: decision, why, signals by agent, patterns, rules, link to the Meko trace | M |
 | U4 | Approval queue and patterns library, showing where each pattern was reused | M |
 | U5 | Metrics page: Meko ON vs OFF | M |
-| U6 | Replay: re-run a recorded stream to show the repeat attacker stopped earlier | S |
+| U6 | Replay: play a recorded run back, with its chapters and a link to the same stream without Meko, to show the repeat attacker stopped earlier | S |
 | U7 | Public static demo built from recorded runs, with no keys in the page | S |
 | U8 | Case notes panel | S |
 | U9 | Retrieval quality panel from Meko self-learning (`selflearning_status`) | C |

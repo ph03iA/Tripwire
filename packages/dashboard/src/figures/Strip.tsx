@@ -1,21 +1,23 @@
 import { memo, useRef, type KeyboardEvent, type PointerEvent } from "react";
-import type { Tick } from "../model/feed";
+import type { Chapter, Tick } from "../model/feed";
 import { fmtDate, fmtTime } from "../model/format";
 import type { RunIndex } from "../model/run";
 import { DAY, fraction, keyStep, timeTicks } from "../model/timeline";
-import { markClass } from "../ui/marks";
+import { markClass, ShapeAt } from "../ui/marks";
 
 // How tall each tick stands: the riskier the answer, the taller (and each has its color and, in the feed, its word).
 const TOP: Record<Tick["action"], string> = { BLOCK: "6%", REFUSED: "6%", STEP_UP: "28%", ALLOW: "54%" };
 const pct = (run: RunIndex, t: number) => `${(fraction(run, t) * 100).toFixed(3)}%`;
+const CHAPTER_Y = "7"; // the chapters ride along the top, above the tallest ticks
 
-type Props = { run: RunIndex; ticks: Tick[]; t: number; onSeek: (t: number) => void; onScrub: () => void };
+type Props = { run: RunIndex; ticks: Tick[]; chapters: Chapter[]; t: number; onSeek: (t: number) => void; onScrub: () => void };
 
 /**
- * The playback strip (R1): the run's 14 days with one tick per decision or refusal, and the lime playhead. It's a
- * slider: drag it, or use the arrow keys (an hour, a day with Shift), Page Up and Down (six hours), Home and End.
+ * The playback strip (R1): the run's 14 days with one tick per decision or refusal, its chapters (U6), and the lime
+ * playhead. It's a slider: drag it, or use the arrow keys (an hour, a day with Shift), Page Up and Down (six hours),
+ * Home and End.
  */
-export function Strip({ run, ticks, t, onSeek, onScrub }: Props) {
+export function Strip({ run, ticks, chapters, t, onSeek, onScrub }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const at = (clientX: number) => {
     const r = ref.current!.getBoundingClientRect();
@@ -53,7 +55,7 @@ export function Strip({ run, ticks, t, onSeek, onScrub }: Props) {
       onKeyDown={key}
     >
       <svg className="strip__svg" aria-hidden="true">
-        <StripTicks run={run} ticks={ticks} />
+        <StripTicks run={run} ticks={ticks} chapters={chapters} />
         <rect className="strip__future" x={x} y="0" width={`${(100 - fraction(run, t) * 100).toFixed(3)}%`} height="80%" />
         <line className="strip__head" x1={x} x2={x} y1="0" y2="80%" />
         <circle className="strip__knob" cx={x} cy="0" r="5" />
@@ -62,8 +64,8 @@ export function Strip({ run, ticks, t, onSeek, onScrub }: Props) {
   );
 }
 
-/** What doesn't move: the day lines and the ticks, drawn once per run. */
-const StripTicks = memo(function StripTicks({ run, ticks }: { run: RunIndex; ticks: Tick[] }) {
+/** What doesn't move: the day lines, the ticks and the chapters, drawn once per run. */
+const StripTicks = memo(function StripTicks({ run, ticks, chapters }: { run: RunIndex; ticks: Tick[]; chapters: Chapter[] }) {
   return (
     <>
       {timeTicks(run.start, run.end, 20).map((d) => (
@@ -75,6 +77,24 @@ const StripTicks = memo(function StripTicks({ run, ticks }: { run: RunIndex; tic
       {ticks.map((k) => (
         <line key={k.eventId} className={`strip__tick strip__tick--${markClass(k.action)}`} x1={pct(run, k.t)} x2={pct(run, k.t)} y1={TOP[k.action]} y2="80%" />
       ))}
+      {chapters.map((c) => (
+        <ChapterAt key={`${c.t} ${c.title}`} run={run} chapter={c} />
+      ))}
     </>
   );
 });
+
+/** A chapter: the stop's mark, or a dot for a takeover (red) or a pattern's approval (Meko's violet), with its title on hover. */
+function ChapterAt({ run, chapter: c }: { run: RunIndex; chapter: Chapter }) {
+  const x = pct(run, c.t);
+  return (
+    <g className="strip__chapter">
+      <title>{`${fmtTime(c.t)} · ${c.title}`}</title>
+      {c.kind === "TAKEN" || c.kind === "APPROVED" ? (
+        <circle className={`strip__dot strip__dot--${c.kind.toLowerCase()}`} cx={x} cy={CHAPTER_Y} r="4" />
+      ) : (
+        <ShapeAt kind={c.kind} x={x} y={CHAPTER_Y} size={11} />
+      )}
+    </g>
+  );
+}
