@@ -546,7 +546,18 @@ main:focus {
   color: var(--muted);
 }
 
+.nav__narrow {
+  display: none;
+}
+
+/* A phone: the links on one row, shorter, and the run picker on its own row below them. */
 @media (max-width: 640px) {
+  .nav {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 4px;
+    border-radius: 22px;
+  }
   .nav a {
     padding: 8px 10px;
   }
@@ -556,11 +567,25 @@ main:focus {
   .nav .nav__brand {
     padding-right: 8px;
   }
-  .picker select {
-    max-width: 112px;
-  }
-  .picker .badge {
+  .nav__wide {
     display: none;
+  }
+  .nav__narrow {
+    display: inline;
+  }
+  .picker {
+    flex-basis: 100%;
+    justify-content: center;
+    margin: 0;
+    padding: 4px 0 0;
+    border-top: 1px solid var(--hairline);
+    border-left: 0;
+  }
+  .picker select {
+    max-width: calc(100% - 64px);
+  }
+  .page {
+    padding-top: 140px; /* under the two-row nav */
   }
 }
 

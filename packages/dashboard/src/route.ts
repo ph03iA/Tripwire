@@ -2,13 +2,15 @@
 export type Page =
   | { name: "overview" }
   | { name: "feed" }
+  | { name: "patterns" }
   | { name: "account"; accountId: string }
   | { name: "decision"; eventId: string };
 export type Route = { runId?: string; page: Page };
 
 /**
  * Hash routes, so every page also works as static files (U7): `#/`, `#/feed`, or with a run `#/r/<run>`,
- * `#/r/<run>/feed`, `#/r/<run>/account/<account>`, `#/r/<run>/decision/<event>`. Anything else is the overview.
+ * `#/r/<run>/feed`, `#/r/<run>/patterns`, `#/r/<run>/account/<account>`, `#/r/<run>/decision/<event>`. Anything else is
+ * the overview.
  */
 export function parseRoute(hash: string): Route {
   const parts = segments(hash);
@@ -32,6 +34,7 @@ function segments(hash: string): string[] {
 
 function pageOf(name: string | undefined, id: string | undefined): Page {
   if (name === "feed") return { name: "feed" };
+  if (name === "patterns") return { name: "patterns" };
   if (name === "account" && id) return { name: "account", accountId: id };
   if (name === "decision" && id) return { name: "decision", eventId: id };
   return { name: "overview" };
@@ -40,6 +43,7 @@ function pageOf(name: string | undefined, id: string | undefined): Page {
 const PATHS: { [K in Page["name"]]: (page: Extract<Page, { name: K }>) => string } = {
   overview: () => "",
   feed: () => "feed",
+  patterns: () => "patterns",
   account: (p) => `account/${encodeURIComponent(p.accountId)}`,
   decision: (p) => `decision/${encodeURIComponent(p.eventId)}`,
 };

@@ -1,23 +1,14 @@
 import type { ReactNode } from "react";
-import type { Case, RunSummary } from "../engine";
+import type { RunSummary } from "../engine";
 import { chains } from "../model/chains";
 import { fmtTime, sentence } from "../model/format";
+import { INDICATOR } from "../model/patterns";
 import type { RepeatStory } from "../model/repeat";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
 import { Mark, PillLink } from "../ui/marks";
 
 const DAY = 86_400_000;
-const pct = (share: number) => `${(share * 100).toFixed(1)}%`;
-
-// The case's indicators as the approver reads them (learning/analyst.ts factLines), shortened to chips.
-const INDICATOR: Record<Case["keys"][number], (k: Case) => string> = {
-  browser: (k) => `rare browser · ${pct(k.indicators.browser?.share ?? 0)} of devices`,
-  spray: (k) => `spray · ${k.indicators.spray?.failedLogins} failed logins on ${k.indicators.spray?.accounts} accounts`,
-  newDevice: () => "new device",
-  payees: (k) => `${k.indicators.payees.length} payee${k.indicators.payees.length === 1 ? "" : "s"}`,
-  sequence: (k) => k.indicators.sequence.join(" → "),
-};
 
 type BeatProps = { run: RunIndex; story: RepeatStory; to: (page: Page) => string };
 

@@ -1,0 +1,291 @@
+/* The patterns page (U4, L3): the drafts waiting for a person, the library of approved patterns, and the rejected drafts. */
+
+.patterns-head {
+  display: grid;
+  gap: 22px;
+  margin-bottom: clamp(40px, 6vw, 72px);
+}
+
+.patterns-head__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 28px 64px;
+}
+
+/* approved · waiting · rejected, as a spec sheet's big numbers */
+.tally {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 56px;
+}
+
+.tally__item {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 8px;
+}
+
+.tally__n {
+  font-size: clamp(44px, 5.4vw, 72px);
+  font-weight: 300;
+  line-height: 0.9;
+  letter-spacing: -0.06em;
+}
+
+.patterns-section {
+  padding: clamp(40px, 6vw, 72px) 0;
+  border-top: 1px solid var(--hairline);
+}
+
+.patterns-section__head {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+/* the server's answer to the last review; empty, it takes no room but stays a live region */
+.patterns-said {
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border-left: 2px solid var(--lime);
+  border-radius: 0 10px 10px 0;
+  background: rgba(200, 245, 96, 0.06);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.patterns-said:empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.drafts,
+.library {
+  display: grid;
+  gap: 16px;
+}
+
+.library {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.library > li {
+  display: grid;
+}
+
+/* ---------- a card: a draft, or an approved pattern ---------- */
+.draft,
+.learned {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 22px 24px;
+}
+
+.draft {
+  max-width: 920px;
+  border-color: rgba(200, 245, 96, 0.26);
+}
+
+.learned {
+  border-color: rgba(167, 139, 250, 0.26);
+}
+
+.draft__top,
+.learned__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.draft__badge {
+  padding: 3px 9px;
+  border: 1px solid rgba(200, 245, 96, 0.5);
+  border-radius: 999px;
+  color: var(--lime);
+}
+
+.facts {
+  border-top: 1px solid var(--hairline);
+}
+
+.facts__row {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13.5px;
+}
+
+.facts__row dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.closing {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.closing:hover .link {
+  text-decoration-color: var(--lime);
+}
+
+.would {
+  display: grid;
+  gap: 4px;
+}
+
+.learned__id {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- the review ---------- */
+.review {
+  display: grid;
+  gap: 12px;
+  padding-top: 4px;
+}
+
+.review__reason {
+  display: grid;
+  gap: 8px;
+}
+
+.review__reason textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.review__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* unavailable, and it looks it: no fill, a dashed edge */
+.review button:disabled {
+  border: 1px dashed var(--hairline-strong);
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+  cursor: not-allowed;
+  transform: none;
+}
+
+.review__confirm {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border-left: 2px solid var(--stepup);
+  border-radius: 0 10px 10px 0;
+  background: rgba(245, 181, 68, 0.06);
+  font-size: 14px;
+}
+
+.review__error {
+  padding: 10px 14px;
+  border-left: 2px solid var(--block);
+  border-radius: 0 10px 10px 0;
+  background: rgba(255, 107, 94, 0.07);
+  font-size: 13.5px;
+}
+
+.review__why {
+  max-width: 64ch;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+/* ---------- where a pattern was used ---------- */
+.reuse {
+  display: grid;
+  gap: 10px;
+}
+
+.reuse__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 14px;
+}
+
+.reuse__n {
+  color: var(--violet);
+  font-size: 36px;
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13px;
+}
+
+.use:first-child {
+  border-top: 1px solid var(--hairline);
+}
+
+.reuse__why {
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.reuse__truth {
+  margin-top: 4px;
+}
+
+/* ---------- rejected ---------- */
+.rejected {
+  border-top: 1px solid var(--hairline);
+}
+
+.rejected__row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px 20px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hairline);
+  font-size: 13.5px;
+}
+
+@media (max-width: 1000px) {
+  .library {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .facts__row,
+  .rejected__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .draft,
+  .learned {
+    padding: 18px;
+  }
+}

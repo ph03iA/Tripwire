@@ -117,7 +117,11 @@ test("L3: a review that fails in Meko leaves the record as it was, and a missing
   assert.deepEqual([res.status, await res.json()], [502, { error: "memory_get_all: 500" }]);
   assert.equal(readFileSync(join(dir, "42-on-live.json"), "utf8"), before);
 
-  const keyless = makeApp({ runsDir: dir, logUsage: () => {}, connect: async () => { throw new Error("MEKO_API_KEY is missing: add it to .env"); } });
-  const answer = await keyless.request("/api/runs/42-on-live/cases/acc_1/review", post({ approve: true }));
-  assert.deepEqual([answer.status, await answer.json()], [503, { error: "MEKO_API_KEY is missing: add it to .env" }]);
+  // serve.ts's connect reads the key before it returns a promise, so a missing key is thrown, not rejected: both are a 503.
+  const missing = () => new Error("MEKO_API_KEY is missing: add it to .env");
+  for (const connect of [async () => { throw missing(); }, () => { throw missing(); }]) {
+    const keyless = makeApp({ runsDir: dir, logUsage: () => {}, connect });
+    const answer = await keyless.request("/api/runs/42-on-live/cases/acc_1/review", post({ approve: true }));
+    assert.deepEqual([answer.status, await answer.json()], [503, { error: "MEKO_API_KEY is missing: add it to .env" }]);
+  }
 });

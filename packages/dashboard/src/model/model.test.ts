@@ -6,7 +6,7 @@ import { BLOCK_AT as ENGINE_BLOCK_AT, CAP_REASON, STEP_UP_AT as ENGINE_STEP_UP_A
 import { generate } from "../../../engine/src/generator/generate";
 import { dryDocuments, dryMeko } from "../../../engine/src/meko/dry";
 import { replayStream } from "../../../engine/src/runner/replay";
-import { defaultRun } from "../data";
+import { defaultRun, reviewCase } from "../data";
 import type { RunSummary, TripwireEvent } from "../engine";
 import { accountView } from "./account";
 import { decisionAnatomy, POLICY_TEXT, riskSegments, splitQuote, traceUrl } from "./anatomy";
@@ -15,6 +15,7 @@ import { agentScores, feedRows, newestAlert, rowOf, ticks } from "./feed";
 import { field } from "./field";
 import { detailLabel, fmtDate, fmtInr, fmtTime, kindLabel } from "./format";
 import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, offBaseline, runFacts, STEP_UP_AT } from "./overview";
+import { patternBook, reviewable } from "./patterns";
 import { repeatStories } from "./repeat";
 import { eventsUpTo, indexRun } from "./run";
 import { keyStep, tickLabel, timeTicks } from "./timeline";
@@ -131,6 +132,36 @@ test("A6: the repeat attacker, from s1's case to s5's login; no customer's login
   const [story] = stories;
   assert.deepEqual([story!.source.accountId, story!.stop?.eventId, story!.match.event.id], [s1Victim, story!.source.closedBy, s5Login]);
   assert.ok(story!.decoys && story!.decoys.logins > 0 && story!.decoys.matched === 0, JSON.stringify(story!.decoys));
+});
+
+test("U4: the drafts wait for a person, and s1's pattern lists s5's login, with its BLOCK, as where it was used", () => {
+  const book = patternBook(run)!;
+  assert.equal(book.drafts.length + book.approved.length + book.rejected.length, record.cases!.length);
+  assert.ok(book.drafts.every((k) => k.status === "draft") && book.rejected.every((k) => k.status === "rejected"));
+  assert.ok(book.drafts.length > 0, "the stream ends before the last case's review is due, so it waits for a person");
+  const s1 = book.approved.find((p) => p.case.accountId === s1Victim)!;
+  assert.deepEqual([s1.memoryId, s1.matches.map((m) => [m.event.id, m.decision?.action])], [s1.case.review!.memoryId, [[s5Login, "BLOCK"]]]);
+  assert.ok(s1.matches.length <= s1.returned && s1.returned <= book.searches, JSON.stringify([s1.returned, book.searches]));
+  assert.equal(s1.decoys?.matched, 0);
+  assert.equal(patternBook({ ...run, record: { ...record, learning: undefined, cases: undefined } }), undefined);
+});
+
+test("L3: only a live learning run's drafts can be reviewed; a review goes as JSON, and a refusal comes back in the server's words", async () => {
+  assert.deepEqual([reviewable(record), reviewable({ meko: "on", learning: record.learning }), reviewable({ meko: "on" })], [false, true, false]);
+  const sent: { url: string; init?: RequestInit }[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    sent.push({ url, init });
+    return new Response(JSON.stringify({ error: "only a live learning run's drafts can be reviewed in Meko" }), { status: 409 });
+  }) as typeof fetch;
+  try {
+    await assert.rejects(reviewCase("42 dry", "acc_0129", { approve: true, reason: "seen it" }), { message: "only a live learning run's drafts can be reviewed in Meko (409)" });
+  } finally {
+    globalThis.fetch = real;
+  }
+  const [{ url, init }] = sent as [(typeof sent)[number]];
+  assert.equal(url, "api/runs/42%20dry/cases/acc_0129/review");
+  assert.deepEqual([init?.method, new Headers(init?.headers).get("content-type"), JSON.parse(String(init?.body))], ["POST", "application/json", { approve: true, reason: "seen it" }]);
 });
 
 test("labels: an event in a few words, its details, and times in UTC", () => {
