@@ -1,0 +1,42 @@
+import type { RunSummary } from "../engine";
+import { runLabel } from "../model/format";
+import { href, type Page, type Route } from "../route";
+import { Logo, ModeBadge } from "./marks";
+
+type Props = { route: Route; runs?: RunSummary[]; runId?: string };
+
+export function Nav({ route, runs, runId }: Props) {
+  const to = (page: Page) => href({ ...(runId ? { runId } : {}), page });
+  const current = (name: Page["name"]) => (route.page.name === name ? "page" : undefined);
+  return (
+    <header className="nav-wrap">
+      <nav className="nav" aria-label="Main">
+        <a className="nav__brand" href={to({ name: "overview" })} aria-label="Tripwire, overview">
+          <Logo />
+          <span>TRIPWIRE</span>
+        </a>
+        <a href={to({ name: "overview" })} aria-current={current("overview")}>Overview</a>
+        <a href={to({ name: "feed" })} aria-current={current("feed")}>Live feed</a>
+        {runs && runs.length > 0 && <RunPicker runs={runs} runId={runId} page={route.page} />}
+      </nav>
+    </header>
+  );
+}
+
+/** Switching runs keeps the page: the same account or event, in the other run. */
+function RunPicker({ runs, runId, page }: { runs: RunSummary[]; runId?: string; page: Page }) {
+  const run = runs.find((r) => r.runId === runId);
+  return (
+    <label className="picker">
+      {run && <ModeBadge mode={run.meko} />}
+      <span className="sr-only">Run</span>
+      <select value={runId} onChange={(e) => (location.hash = href({ runId: e.target.value, page }))}>
+        {runs.map((r) => (
+          <option key={r.runId} value={r.runId}>
+            {runLabel(r)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

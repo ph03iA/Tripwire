@@ -1,0 +1,57 @@
+import type { Action, AgentName, RunSummary, TripwireEvent } from "../engine";
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const two = (n: number) => String(n).padStart(2, "0");
+
+/** Times are UTC, as in the run record and the trace. */
+export const fmtDate = (t: string | number) => {
+  const d = new Date(t);
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+};
+export const fmtClock = (t: string | number, seconds = false) => {
+  const d = new Date(t);
+  return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}${seconds ? `:${two(d.getUTCSeconds())}` : ""}`;
+};
+export const fmtTime = (t: string | number) => `${fmtDate(t)} · ${fmtClock(t)}`;
+export const fmtInr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
+export const fmtRisk = (risk: number) => risk.toFixed(2);
+export const fmtCount = (n: number) => n.toLocaleString("en-US");
+
+export const ACTION_LABEL: Record<Action, string> = { ALLOW: "ALLOW", STEP_UP: "STEP-UP", BLOCK: "BLOCK" };
+export const MODE_LABEL: Record<RunSummary["meko"], string> = { off: "OFF", dry: "DRY", on: "LIVE" };
+
+/** How the run picker names a run: "DRY · learning · rules · Dec 5 21:07". */
+export const runLabel = (r: Pick<RunSummary, "meko" | "learning" | "agents" | "startedAt" | "status">) =>
+  [MODE_LABEL[r.meko], r.learning ? "learning" : "no learning", r.agents === "llm" ? "AI agents" : "rules", `${fmtDate(r.startedAt)} ${fmtClock(r.startedAt)}`,
+    ...(r.status === "failed" ? ["failed"] : [])].join(" · ");
+export const AGENT_LABEL: Record<AgentName, string> = { login: "Login", device: "Device", txn: "Transaction", support: "Support" };
+export const AGENTS: AgentName[] = ["login", "device", "txn", "support"];
+
+const FIELD: Record<string, string> = { email: "email", phone: "phone", password: "password", payout_method: "payout method", "2fa_off": "two-factor" };
+const words = (s: string) => s.replaceAll("_", " ");
+
+type ByKind<T> = { [K in TripwireEvent["kind"]]: (e: Extract<TripwireEvent, { kind: K }>) => T };
+const on = <T>(table: ByKind<T>, e: TripwireEvent): T => (table[e.kind] as (e: TripwireEvent) => T)(e);
+
+const KIND: ByKind<string> = {
+  login: (e) => (e.success ? "login" : "failed login"),
+  password_reset: () => "password reset",
+  account_change: (e) => (e.field === "2fa_off" ? "two-factor off" : `${FIELD[e.field]} change`),
+  support_contact: (e) => `support ${e.channel}`,
+  transaction: (e) => words(e.type),
+  step_up_result: () => "one-time code",
+};
+
+const DETAIL: ByKind<string> = {
+  login: (e) => `${e.method}${e.failureReason ? `, ${words(e.failureReason)}` : ""} · ${e.geo.city} · ${e.deviceId}`,
+  password_reset: (e) => `by ${e.channel} · ${e.geo.city}`,
+  account_change: (e) => `in the ${e.channel} · ${e.geo.city}`,
+  support_contact: (e) => `${words(e.intent)} · ${e.verification.method} ${e.verification.passed ? "passed" : "failed"} · ${e.callerGeo.city}`,
+  transaction: (e) => `${fmtInr(e.amountMinor)}${e.payeeIsNew ? " to a new payee" : ""}${e.status === "declined" ? " · declined" : ""}`,
+  step_up_result: (e) => (e.passed ? "passed" : "failed"),
+};
+
+/** What happened, in two words: "failed login", "email change", "payout". */
+export const kindLabel = (e: TripwireEvent) => on(KIND, e);
+/** The rest of what the event says: method, place, device, amount. */
+export const detailLabel = (e: TripwireEvent) => on(DETAIL, e);

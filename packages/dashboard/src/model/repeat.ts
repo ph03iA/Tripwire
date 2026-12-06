@@ -1,0 +1,32 @@
+import type { Case, Decision, RiskSignal, TripwireEvent } from "../engine";
+import { patternBehind } from "./anatomy";
+import type { RunIndex } from "./run";
+
+/** A learned pattern at work (A6): the case it came from, its approval, and the login it stopped. */
+export type RepeatStory = {
+  source: Case;
+  stop?: Decision; // the decision that closed the case
+  memoryId: string;
+  match: { signal: RiskSignal; event: TripwireEvent; decision?: Decision };
+  decoys?: { accounts: number; logins: number; matched: number }; // customers' logins with the same rare browser
+};
+
+export function repeatStories(run: RunIndex): RepeatStory[] {
+  return run.record.signals.filter((s) => s.type === "pattern_match").flatMap((signal) => {
+    const link = patternBehind(run, signal.eventId);
+    const event = run.event.get(signal.eventId);
+    if (!link || !event) return [];
+    const decoys = decoysOf(run, link.case);
+    return [{ source: link.case, stop: run.decision.get(link.case.closedBy), memoryId: link.memoryId,
+      match: { signal, event, decision: run.decision.get(event.id) }, ...(decoys ? { decoys } : {}) }];
+  });
+}
+
+/** Customers' successful logins with the case's rare browser (ground truth): the pattern came back to them too, and must not match. */
+function decoysOf(run: RunIndex, k: Case): RepeatStory["decoys"] {
+  const ua = k.indicators.browser?.userAgent;
+  if (!ua) return undefined;
+  const logins = run.events.filter((e) => e.kind === "login" && e.success && e.userAgent === ua && !run.label.get(e.id)?.attack);
+  const matched = logins.filter((e) => (run.findings.get(e.id) ?? []).some((f) => f.type === "pattern_match")).length;
+  return { accounts: new Set(logins.map((e) => e.accountId)).size, logins: logins.length, matched };
+}
