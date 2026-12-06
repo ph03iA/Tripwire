@@ -25,7 +25,7 @@ Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **Y
 | [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON with the rules alone, s5 is stopped at its login by a BLOCK citing the s1 pattern, confirmed in the promoted list; without learning, at the email change. With the AI agents it's stopped at its login either way, and with learning that decision uses the pattern. No rare-browser decoy is blocked. Met in dry runs; the live check is in M6. |
 | [M4 Dashboard I](#m4-dashboard-i-dec-2127) | Dec 21–27 | A recorded run can be played back in the browser, and every decision taken apart |
 | [M5 Dashboard II](#m5-dashboard-ii-dec-28jan-3) | Dec 28–Jan 3 | The metrics page shows the seed-42 ON and OFF runs |
-| [M6 Evaluation and docs](#m6-evaluation-and-docs-jan-410) | Jan 4–10 | Results table filled from held-out seeds. A clean clone runs the OFF demo in under 5 minutes. A fast run finishes in under 10 minutes. |
+| [M6 Evaluation and docs](#m6-evaluation-and-docs-jan-410) | Jan 4–10 | Results table filled from held-out seeds. A clean clone runs the OFF demo in under 5 minutes. A fast run finishes in under 10 minutes. The clean clone is met (about 20 s); the results and the live learning run's time come from the live batch. |
 | [M7 Ship](#m7-ship-jan-1117) | Jan 11–17 | Submitted on HackerEarth |
 
 ### M0 Foundations (Nov 22–29)
@@ -119,14 +119,14 @@ Holiday week again, and the end of December's quota, so no live evaluation runs.
 
 | Task | Req |
 | --- | --- |
-| M3's live learning runs of seed 42, the first live runs since M3: the rules and the AI agents, each with learning. They check M3's exit criterion, and a look-alike BLOCK on a known device decides the known-device cap ([results](results.md)) | §8 |
-| Evaluation after the quota reset: seeds 101–105, one OFF and one ON run each, plus one stability re-run of an ON seed from the same starting state | D5, R5 |
-| Could: one "ON without learnings" run, to separate shared signals from learned patterns | §8 |
-| Results table (prevented, caught early, per chain) and method in the README | DOC1, DOC3 |
-| `docs/walkthroughs.md`: s2 stopped at the reset, s5 pattern reuse, s6 STEP-UP then ALLOW, a routine ALLOW from the ledger | DOC2 |
-| UI polish and an accessibility pass | §9 |
-| Setup tested from a clean clone; time a fast run; add an open-source licence (MIT unless you prefer another) | §9, Submission |
-| Static demo (dashboard plus recorded runs, no keys) on GitHub Pages | U7 |
+| M3's live learning run of seed 42 with the rules: the first run of the live batch, when the owner says. It checks M3's exit criterion. If it blocks a look-alike on a device in the account's profile, a known-device cap follows, checked on seed 42 OFF and dry before the held-out runs ([results](results.md)) | §8 |
+| Then, on frozen code: seeds 101–105, one OFF and one live learning run each with the rules, plus a stability re-run of one seed from the same starting state if the quota allows. Dry runs put the batch at 1,653 memory searches (2026-12-06) | D5, R5 |
+| Dropped for quota (2026-12-06): the "ON without learnings" run (a Could) and the AI agents' live learning run of seed 42 | §8 |
+| ✅ Results table and method in the README: `npm run results` renders the tables from `recorded/`, and a test keeps the README in sync (#40). The method, the architecture and how Meko is used are in the README. The tables fill after the live batch | DOC1, DOC3 |
+| `docs/walkthroughs.md`, after the batch, from seed 42's live learning run: s2 stopped at the reset, s5 pattern reuse, s6 STEP-UP then ALLOW, a routine ALLOW from the ledger | DOC2 |
+| ✅ UI polish and an accessibility pass: every page at 1440, 720, 390 and 320 px, keyboard only and with motion paused (#41) | §9 |
+| ✅ Setup tested from a clean clone, with an empty npm cache: about 20 s to the dashboard, with the OFF replay at 4.5 s. MIT licence | §9, Submission |
+| ✅ Static demo on GitHub Pages: the dashboard over the run records in `recorded/`, with no server and no keys (#39) | U7 |
 | If time allows: case notes, self-learning panel, Ollama explanations | L5, U8, U9 |
 
 ### M7 Ship (Jan 11–17)
@@ -210,7 +210,7 @@ Never cut any of these. They are what the judges score:
 ## Submission checklist
 
 - [ ] Demo video under 5 minutes (link)
-- [ ] Public GitHub repo with an open-source licence
+- [x] Public GitHub repo with an open-source licence (MIT)
 - [ ] README: setup instructions, architecture, how Meko is used, results table (prevented and caught early, per chain)
 - [ ] Docs: PRD, design, methodology, at least 4 trace walkthroughs
 - [ ] Public demo link (Should)

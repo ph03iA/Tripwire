@@ -136,7 +136,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | D3.2 | No attack-only values. Benign look-alikes (decoys) share each suspicious trait: the rare browser string, new bank accounts, tiny and very large payments, support calls verified by security questions (KBA), resets via support. A test checks, for each seed, that every field value seen in an attack also appears in benign traffic. | M | Done |
 | D3.3 | Evaluator-only labels: chain ID and role (victim or probe) on every attack event. Steps are phases that several events can share. | M | Done |
 | D3.4 | Traveler fixture: the device is in the account profile, the user was last seen at home on it 2 hours before the trip, and no other home event falls inside the trip | M | Done |
-| D4 | Postgres store with device↔account and payee↔account tables for agent queries. The runner inserts each event as it replays, so a query can only see events already processed. Meko AMP if the Free plan allows it, otherwise PGlite with the same SQL. | M | To do |
+| D4 | Postgres store with device↔account and payee↔account tables for agent queries. The runner inserts each event as it replays, so a query can only see events already processed. PGlite on the machine: AMP is on the Free plan (K5), but OFF mode must make no Meko calls and every history query would cross the network. | M | Done |
 | D5 | Held-out seeds (101–105) kept out of tuning | M | To do |
 | D6 | Account profiles (`accounts.json`): registered phone, home city, and the devices and payees each account had before the stream starts. Agents may read them, as a real payments app knows its customers. | M | Done |
 
@@ -221,9 +221,9 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 | Conversations | One case file per alert: decisions and analyst notes | `conversation_create`, `conversation_add_message` |
 | Decision traces | `reasoning` and `plan` on every STEP-UP and BLOCK, searches attributed to the case, and a daily allow ledger that explains every ALLOW | `conversation_add_message`, `conversation_id` on searches |
 | Artifacts | Incident reports and candidate pattern drafts, versioned | `artifact_put`, `artifact_get` |
-| Postgres (AMP) | Raw events and the device/payee graph that agents query. If AMP isn't on the Free plan, we use PGlite locally and say so in the submission. | SQL |
+| Postgres (AMP) | Not used. The raw events and the device/payee graph that agents query are in PGlite on the machine: AMP is on the Free plan (K5), but OFF mode must make no Meko calls, every history query would cross the network, and reaching AMP from a laptop needs a public endpoint. The README says so. | – |
 | Datapacks | `signals` (cleared every run) and `patterns` (kept, reset between evaluation runs) | REST |
-| Self-learning | Retrieval quality on the metrics page (Could) | `selflearning_status` |
+| Self-learning | Not used: retrieval quality on the metrics page was a Could, cut for time | – |
 
 **How sharing works:** every agent uses the same Meko account, each under its own agent ID, and `memory_search` returns all of their memories in a datapack. That is how signals are shared between agents. Meko's Collective Memory holds only the approved patterns. The submission describes both this way.
 
@@ -240,10 +240,11 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 **Method**
 - Tune rules and thresholds on seed 42 only.
 - Report on held-out seeds 101–105: one OFF run and one ON run each.
-- Re-run one ON seed to confirm results are stable.
+- Re-run one ON seed to confirm results are stable, if the quota allows.
+- Each run record names the commit it ran on, so the held-out runs show they ran on frozen code. Before the live batch, the held-out seeds ran dry once, only to measure the quota it needs; no rule changed after (2026-12-06).
 - Analyst approval is simulated in batch runs (L3).
-- Evaluation runs happen in January, after the monthly Meko quota resets.
-- Could: one "ON without learnings" run on a held-out seed, to separate the effect of shared signals from learned patterns.
+- The live evaluation runs happen when the owner says, from the 2,688 memory searches left on 2026-12-06: no new quota comes before the hackathon ends.
+- Dropped for quota (2026-12-06): one "ON without learnings" run on a held-out seed, which would have separated the effect of shared signals from learned patterns (a Could), and the AI agents' live learning run of seed 42.
 - Limitation: the scenario structure is fixed. Seeds vary timing, amounts, entities and background traffic.
 
 **Targets** (Meko ON, held-out seeds). Actual numbers are reported whether or not they meet these:
