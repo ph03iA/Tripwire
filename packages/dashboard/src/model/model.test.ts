@@ -19,7 +19,7 @@ import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, runFac
 import { patternBook, reviewable } from "./patterns";
 import { repeatStories } from "./repeat";
 import { eventsUpTo, indexRun } from "./run";
-import { keyStep, tickLabel, timeTicks } from "./timeline";
+import { keyStep, stackRows, tickLabel, timeTicks } from "./timeline";
 
 const stream = { seed: 42, ...generate(42) };
 const record = await replayStream(stream, { mode: "dry", mcp: dryMeko(), datapacks: { signals: "dry-signals", patterns: "dry-patterns" },
@@ -143,6 +143,7 @@ test("the axis and the playhead: round UTC ticks at the smallest step that fits,
   assert.equal(keyStep(run, run.start, "ArrowRight", true), run.start + 86_400_000);
   assert.equal(keyStep(run, run.start, "End", false), run.end);
   assert.equal(keyStep(run, run.start, "a", false), undefined);
+  assert.deepEqual(stackRows([0, 20, 30, 32, 60], 13), [0, 0, 1, 2, 0], "a mark closer than 13 px to each row's newest takes the next row");
 });
 
 test("A6: the repeat attacker, from s1's case to s5's login; no customer's login with the same browser matched", () => {

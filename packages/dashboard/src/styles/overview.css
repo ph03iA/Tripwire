@@ -224,6 +224,7 @@
 
 .still .marquee__track li {
   padding: 8px 28px 8px 0;
+  white-space: normal; /* at 320 px the longest fact is wider than the page */
 }
 
 /* ---------- FIG 1: the flow ---------- */

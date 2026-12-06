@@ -45,5 +45,16 @@ export function timeTicks(lo: number, hi: number, max = 8): number[] {
   return out;
 }
 
+/** The row of each mark at `xs` px, in order: the first row whose newest mark is at least `gap` px back, so close marks stack. */
+export function stackRows(xs: number[], gap: number): number[] {
+  const newest: number[] = []; // each row's newest mark
+  return xs.map((x) => {
+    const free = newest.findIndex((at) => x - at >= gap);
+    const row = free < 0 ? newest.length : free;
+    newest[row] = x;
+    return row;
+  });
+}
+
 /** An axis label: the date at midnight, the clock otherwise. */
 export const tickLabel = (t: number) => (t % DAY === 0 ? fmtDate(t) : fmtClock(t));
