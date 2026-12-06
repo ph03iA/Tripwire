@@ -15,7 +15,7 @@ context-con/
       types.ts              events, labels, account profiles (signals, decisions and patterns come next)
       generator/            seeded stream: rng, world, scenarios, decoys, background, generate, index (CLI)
       meko/                 mcp.ts (memory, knowledge base, conversations, artifacts), rest.ts (datapacks, uploads, promotion)
-      db/                   Postgres store, filled as the runner replays (AMP if the Free plan allows it, else PGlite)
+      db/                   Postgres store on PGlite, filled as the runner replays (AMP was on the Free plan, but OFF mode must make no Meko calls: K5)
       agents/               login.ts, device.ts, txn.ts, support.ts, decision.ts
       learning/             indicators.ts, analyst.ts (M3)
       run.ts                world simulator: replays events, applies outcomes, --meko on|off, writes runs/<id>.json

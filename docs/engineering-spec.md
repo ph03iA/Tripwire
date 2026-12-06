@@ -57,7 +57,7 @@ packages/engine/src/
   runner/trace.ts          run, case and ledger conversations, quotes, trace turns, artifacts, the R8 audit
   runner/cases.ts          M3: a learning run's cases: when one closes, the analyst's draft, its artifacts, the simulated analyst's review, pattern recall
   runner/promote.ts approve-cli.ts   M3: approving a pattern (K4's flow), and npm run approve for a person
-  runner/quota.ts          monthly quota guard
+  runner/quota.ts          quota guard: every call ever logged
   runner/review.ts decider.ts analyst.ts   ask the models in order with hand-over, retry once, fall back to the rules (the analyst: to its template)
   runner/cli.ts            npm run replay
   metrics.ts               scoring against labels
