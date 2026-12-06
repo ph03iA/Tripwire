@@ -14,7 +14,8 @@ import { chains } from "./chains";
 import { agentScores, feedRows, newestAlert, rowOf, ticks } from "./feed";
 import { field } from "./field";
 import { detailLabel, fmtDate, fmtInr, fmtTime, kindLabel } from "./format";
-import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, offBaseline, runFacts, STEP_UP_AT } from "./overview";
+import { chainDiff, chainPairs, COSTS, difference, latency, MEASURES, mekoUse, offBaseline, pairOf, percentile, sidesOf } from "./metrics";
+import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, runFacts, STEP_UP_AT } from "./overview";
 import { patternBook, reviewable } from "./patterns";
 import { repeatStories } from "./repeat";
 import { eventsUpTo, indexRun } from "./run";
@@ -24,6 +25,8 @@ const stream = { seed: 42, ...generate(42) };
 const record = await replayStream(stream, { mode: "dry", mcp: dryMeko(), datapacks: { signals: "dry-signals", patterns: "dry-patterns" },
   documents: dryDocuments(), wait: async () => {}, learning: { datapackName: "dry-patterns" } });
 const run = indexRun({ record, stream });
+const offRecord = await replayStream(stream); // Meko off: the pair the metrics page compares with
+const offRun = indexRun({ record: offRecord, stream });
 
 const victimEvent = (chainId: string, step: number) =>
   stream.labels.filter((l) => l.chainId === chainId && l.role === "victim" && l.step === step).map((l) => run.event.get(l.eventId)!)[0]!;
@@ -208,4 +211,57 @@ test("G5: each chain is compared with the OFF run of the same seed and agents; a
   assert.equal(offBaseline(run, [off(7, "rules"), off(42, "llm")]), undefined);
   assert.equal(offBaseline(run, [off(42, "rules")])?.size, record.metrics!.chains.length);
   assert.equal(offBaseline({ ...run, record: { ...record, meko: "off" } }, [off(42, "rules")]), undefined);
+});
+
+test("U5: a run pairs with the other side of Meko on the same seed and agents, the newest first, from either side", () => {
+  const summary = (runId: string, meko: RunSummary["meko"], extra: Partial<RunSummary> = {}) =>
+    ({ runId, seed: 42, agents: "rules", meko, learning: false, status: "ok", metrics: record.metrics, ...extra }) as RunSummary;
+  const runs = [summary("off-llm", "off", { agents: "llm" }), summary("off-seed-7", "off", { seed: 7 }), summary("off-failed", "off", { status: "failed", metrics: undefined }),
+    summary("dry", "dry"), summary("off", "off"), summary("dry-learning", "dry", { learning: true }), summary("off-older", "off")];
+  assert.equal(pairOf(record, runs)?.runId, "off");
+  assert.equal(pairOf(offRecord, runs)?.runId, "dry-learning", "an OFF run pairs with a learning run first");
+  assert.equal(pairOf(offRecord, runs.filter((s) => !s.learning))?.runId, "dry");
+  assert.equal(pairOf({ ...record, agents: "llm" }, runs.slice(1)), undefined, "no OFF run with the AI agents");
+});
+
+test("U5: every chain on both sides, s5 stopped earlier with Meko, and each side's numbers its own record's", () => {
+  const sides = sidesOf(run, offRun);
+  assert.deepEqual([sides.on, sides.off], [run, offRun]);
+  assert.deepEqual(sidesOf(offRun, run), sides);
+  const pairs = chainPairs(sides);
+  assert.deepEqual(pairs.map((p) => [p.chainId, p.on?.chainId, p.off?.chainId]), record.metrics!.chains.map((c) => [c.chainId, c.chainId, c.chainId]));
+  const s5 = pairs.find((p) => p.chainId === "s5")!;
+  const [on5, off5] = [s5.on!.result.stoppedAt!, s5.off!.result.stoppedAt!];
+  assert.ok(on5 < off5);
+  assert.equal(chainDiff(s5.off!.result, s5.on!.result), `${off5 - on5} phases earlier`);
+  assert.deepEqual(chainPairs({ on: run }).map((p) => p.off), record.metrics!.chains.map(() => undefined));
+
+  const result = (prevented: boolean, stoppedAt: number | null) => ({ chainId: "x", takeoverPhase: 4, prevented, stoppedAt, stepsEarly: null, takeoverMinor: 0 });
+  assert.deepEqual([chainDiff(result(true, 4), result(true, 2)), chainDiff(result(true, 2), result(true, 3)), chainDiff(result(true, 3), result(true, 3)),
+    chainDiff(result(false, null), result(true, 1)), chainDiff(result(true, 1), result(false, null)), chainDiff(result(false, null), result(false, null))],
+  ["2 phases earlier", "1 phase later", "the same phase", "stopped, not taken", "taken, not stopped", "taken both times"]);
+
+  const [on, off] = [record.metrics!, offRecord.metrics!];
+  assert.deepEqual(MEASURES.map((x) => x.value(on)), [on.prevented, on.caughtEarly, on.avgStepsEarly, on.lossPreventedMinor]);
+  assert.deepEqual(COSTS.map((x) => x.value(off)), [off.legitSensitiveBlocks, off.legitSensitiveStepUps]);
+  assert.equal(difference(MEASURES[0]!, on, off), `${on.prevented - off.prevented} more`);
+  assert.equal(difference(MEASURES[3]!, off, on), `${fmtInr(on.lossPreventedMinor - off.lossPreventedMinor)} less`);
+  assert.equal(difference(MEASURES[0]!, off, off), "the same");
+});
+
+test("U5: latency percentiles, and what went through Meko: by tool, per decision, and nothing in an OFF run", () => {
+  const hundred = Array.from({ length: 100 }, (_, i) => i + 1);
+  assert.deepEqual([percentile([5, 1, 3], 0.5), percentile([5, 1, 3], 0.95), percentile(hundred, 0.5), percentile(hundred, 0.95), percentile([], 0.5)],
+    [3, 5, 50, 95, undefined]);
+  const { p50, p95 } = latency(run);
+  assert.ok(p50! <= p95!);
+
+  const u = mekoUse(run);
+  assert.equal(u.searches - u.knowledge, record.retrievals!.filter((x) => x.tool === "memory_search").length);
+  assert.equal(u.calls.reduce((n, [, c]) => n + c, 0), Object.values(record.mekoCalls!).reduce((n, c) => n + c, 0));
+  assert.ok(u.calls.every(([, c], i) => i === 0 || u.calls[i - 1]![1] >= c), "the most first");
+  assert.ok(u.perDecision.searches >= 1 && u.perDecision.used <= u.perDecision.returned);
+  assert.ok(u.matched >= 1, "s1's pattern matched s5's login");
+  const none = mekoUse(offRun);
+  assert.deepEqual([none.memories, none.searches, none.calls, none.audit, none.perDecision.searches], [0, 0, [], undefined, 0]);
 });

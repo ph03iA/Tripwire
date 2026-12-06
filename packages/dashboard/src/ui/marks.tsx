@@ -81,6 +81,16 @@ export function FigLabel({ n, children }: { n: string; children: ReactNode }) {
   );
 }
 
+/** A section's head on a page of its own: its FIG label and note, then its title. */
+export function SectionHead({ id, n, title, note }: { id: string; n: string; title: string; note: string }) {
+  return (
+    <div className="page-section__head">
+      <FigLabel n={n}>{note}</FigLabel>
+      <h2 className="h2" id={id}>{title}</h2>
+    </div>
+  );
+}
+
 /** The tripwire: a wire, broken by a diamond. */
 export function Logo() {
   return (

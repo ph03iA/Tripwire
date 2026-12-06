@@ -21,6 +21,7 @@ export function Nav({ route, runs, runId }: Props) {
           <span className="nav__narrow">Feed</span>
         </a>
         <a href={to({ name: "patterns" })} aria-current={current("patterns")}>Patterns</a>
+        <a href={to({ name: "metrics" })} aria-current={current("metrics")}>Metrics</a>
         {runs && runs.length > 0 && <RunPicker runs={runs} runId={runId} page={route.page} />}
       </nav>
     </header>

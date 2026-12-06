@@ -2,7 +2,7 @@ import type { CSSProperties } from "react";
 import type { ChainResult, RunSummary } from "../engine";
 import { chains, SCENARIO_NAME, type Chain, type ChainStep, type StepState } from "../model/chains";
 import { fmtInr } from "../model/format";
-import { offBaseline } from "../model/overview";
+import { offBaseline } from "../model/metrics";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
 import { Mark, markClass, Shape, type MarkKind } from "../ui/marks";
@@ -69,7 +69,7 @@ function Step({ run, chain, step }: { run: RunIndex; chain: Chain; step: ChainSt
 }
 
 /** The decision that stopped the chain, linked to its anatomy; a refusal at the door has no decision, so it links to the account. */
-function stopOf(run: RunIndex, chain: Chain) {
+export function stopOf(run: RunIndex, chain: Chain) {
   const eventId = chain.stopEventId ?? "";
   const d = run.decision.get(eventId);
   const kind: MarkKind = d ? d.action : "REFUSED";
