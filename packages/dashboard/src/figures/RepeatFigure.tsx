@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { Case, RunSummary } from "../engine";
 import { chains } from "../model/chains";
-import { fmtTime } from "../model/format";
+import { fmtTime, sentence } from "../model/format";
 import type { RepeatStory } from "../model/repeat";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
@@ -9,7 +9,6 @@ import { Mark, PillLink } from "../ui/marks";
 
 const DAY = 86_400_000;
 const pct = (share: number) => `${(share * 100).toFixed(1)}%`;
-const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // The case's indicators as the approver reads them (learning/analyst.ts factLines), shortened to chips.
 const INDICATOR: Record<Case["keys"][number], (k: Case) => string> = {

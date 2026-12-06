@@ -38,13 +38,16 @@ npm run knowledge    # regenerate knowledge/risk-rules.md after changing a rule
 npm run upload-knowledge   # knowledge/ → tripwire-patterns on the real Meko account (no search quota); after a doc changes
 npm run spike -- k9  # one week-1 check against the real Meko account: spends quota, so only when asked
 npm run llm-check    # the same test calls to each Groq and Gemini candidate model (needs GROQ_API_KEY, GEMINI_API_KEY): free-tier quota, so only when asked
+npm run serve        # the dashboard's API on 127.0.0.1:8787: reads runs/; only a person's review of a live learning run's draft calls Meko
+npm run dashboard    # the dashboard on http://127.0.0.1:5173 (Vite, proxies /api to npm run serve)
+npm run build        # the dashboard's static build → packages/dashboard/dist
 npm test
 npm run typecheck
 npm run lint         # ESLint; fails on any function with cyclomatic complexity over 10
 ```
 
 ## Code
-TypeScript (strict, ES modules) in `packages/engine`. React + Vite for the dashboard (not started). Keep changes small and use what's already in the repo before adding a dependency.
+TypeScript (strict, ES modules) in `packages/engine`. React + Vite for the dashboard in `packages/dashboard`, which imports engine types only. Keep changes small and use what's already in the repo before adding a dependency.
 
 
 

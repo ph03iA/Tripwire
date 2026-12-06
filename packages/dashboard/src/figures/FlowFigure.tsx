@@ -1,11 +1,11 @@
-import { useRef, type CSSProperties, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import type { AgentName, Decision } from "../engine";
 import { decisionAnatomy } from "../model/anatomy";
 import { AGENT_LABEL, fmtCount, fmtRisk, fmtTime } from "../model/format";
 import { actionCounts, agentStats, BLOCK_AT, mekoStats, STEP_UP_AT, type AgentStat } from "../model/overview";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
-import { Mark } from "../ui/marks";
+import { Mark, Meter } from "../ui/marks";
 import { useStill } from "../ui/motion";
 import { useWires, type WirePath } from "../ui/wires";
 
@@ -179,15 +179,3 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** The risk on a 0–1 rule, with the policy lines marked. */
-function Meter({ risk }: { risk: number }) {
-  const style = { "--v": risk, "--at-step": STEP_UP_AT, "--at-block": BLOCK_AT } as CSSProperties;
-  return (
-    <span className="meter-wrap">
-      <span className="meter" style={style} aria-hidden="true">
-        <span className="meter__fill" />
-      </span>
-      <span className="num">{fmtRisk(risk)}</span>
-    </span>
-  );
-}

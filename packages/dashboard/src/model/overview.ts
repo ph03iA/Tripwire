@@ -1,5 +1,5 @@
 import type { Action, AgentName, ChainResult, Decision, Metrics, RunRecord, RunSummary } from "../engine";
-import { AGENTS, fmtCount, fmtInr } from "./format";
+import { AGENTS, count, fmtCount, fmtInr } from "./format";
 import type { RepeatStory } from "./repeat";
 import type { RunIndex } from "./run";
 
@@ -51,7 +51,6 @@ export function offBaseline(run: RunIndex, runs: RunSummary[]): Map<string, Chai
   return off?.metrics && new Map(off.metrics.chains.map((c) => [c.chainId, c]));
 }
 
-const count = (n: number, word: string) => `${fmtCount(n)} ${word}${n === 1 ? "" : "s"}`;
 
 const MEKO_FACT: Record<RunRecord["meko"], (s: MekoStats) => string> = {
   off: () => "Meko off: each agent alone",
