@@ -55,7 +55,7 @@ packages/engine/src/
   runner/replay.ts         the world simulator: replay loop, run record
   runner/outcomes.ts       stops, step-ups, locks
   runner/trace.ts          run, case and ledger conversations, quotes, trace turns, artifacts, the R8 audit
-  runner/cases.ts          M3: a learning run's cases: when one closes, the analyst's draft, its artifacts, the simulated analyst's review
+  runner/cases.ts          M3: a learning run's cases: when one closes, the analyst's draft, its artifacts, the simulated analyst's review, pattern recall
   runner/promote.ts approve-cli.ts   M3: approving a pattern (K4's flow), and npm run approve for a person
   runner/quota.ts          monthly quota guard
   runner/review.ts decider.ts analyst.ts   ask the models in order with hand-over, retry once, fall back to the rules (the analyst: to its template)
@@ -259,6 +259,10 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
     - Promotion is tried up to three times, after 0, 5 and 20 s, since a memory without its embedding yet comes back in `not_found_ids`.
     - Approving again finds the same conversation: a pattern promoted there is left as it is, and one added but not promoted is promoted rather than added twice. A `memory_add` whose answer was lost is looked for there, never resent.
     - The memory reads `[pattern] Approved attack pattern from case <account> …`: the draft's title, the facts behind the picked indicators, and their values as JSON at the end. It holds no label or chain ID.
+  - **Recall (A6, `runner/cases.ts`):** at a successful login whose browser string is on fewer than 2% of known devices (where `device.rare-ua` fires), the device agent searches the run's patterns datapack with `knowledgebase_search` for that browser string (limit 10, filed under the case). Seed 42 has 12 such logins.
+    - Only hits from memory are patterns (K3). One counts only if this run approved it, found by its memory ID, as a signal counts only if this run wrote it (R8). The search's record lists the patterns it returned and the one used.
+    - Code checks the pattern against what's visible at the login with the same matcher as the approver's count (`matchesLogin`): the same browser string, a spray like the pattern's in the hour before, and a device new to the account if the pattern has one.
+    - A match is the device agent's `pattern_match` signal (`device.pattern-match`, 0.9), naming the pattern's case and memory. Code measured it, so it counts with the rules' signals and can BLOCK. `knowledge/step-up-policy.md` states the rule (C2). It runs in the runner, not as a device rule, since agents can't import `learning/`.
 
   Each pattern gets its own approval conversation, a `memory_add` linked to it, `memory_promote`, and confirmation in the promoted list (K4). Patterns are found with `knowledgebase_search`; a hit with `metadata_filters.source: "memory"` is a learned pattern, and anything else is a playbook passage (K3). A promoted pattern can't be deleted (K7), so each evaluation run starts from a fresh patterns datapack (R5). A learning run (`--learning on`, the default with `--meko on` or `dry`) creates `tripwire-patterns-<UTC second>` with `POST /datapacks`, uploads `knowledge/`, waits until every file is indexed, and quotes from it. Its record names the datapack. Before the run, a `knowledgebase_search` probe must find no learned pattern there. `--learning off` uses `tripwire-patterns` and learns nothing.
 

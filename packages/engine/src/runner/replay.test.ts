@@ -153,21 +153,23 @@ test("a failed step-up stops the attacker: their device is refused everywhere, a
 });
 
 // ON mode, against the in-process stand-in for Meko: the same pipeline a live run takes, with ideal search. Like the CLI, it learns.
-const onDryOptions = (mcp: Mcp) => ({ mode: "dry" as const, mcp, datapacks: { signals: "dry-signals", patterns: "dry-patterns" },
-  documents: dryDocuments(), wait: async () => {}, learning: { datapackName: "dry-patterns" } });
+const onDryOptions = (mcp: Mcp, learning = true) => ({ mode: "dry" as const, mcp, datapacks: { signals: "dry-signals", patterns: "dry-patterns" },
+  documents: dryDocuments(), wait: async () => {}, ...(learning && { learning: { datapackName: "dry-patterns" } }) });
 const dry = dryMeko();
 let dryRun: RunRecord | undefined;
 const onDry = async () => (dryRun ??= await replayStream({ seed: 42, events, labels, accounts },
   onDryOptions(dry)));
 const phase = (chainId: string) => async (r: RunRecord) => r.metrics!.chains.find((c) => c.chainId === chainId)!.stoppedAt;
 
-test("ON (dry): shared signals stop s2 at the reset and s1 and s5 at the email change, a phase earlier than OFF", async () => {
+test("ON (dry): shared signals stop s2 at the reset and s1 at the email change, a phase earlier than OFF; s5 too, without learning", async () => {
   const [on, off] = [await onDry(), await run()];
-  assert.equal(on.error, undefined);
-  assert.equal(on.meko, "dry");
-  assert.deepEqual(await Promise.all(["s1", "s2", "s5"].map((c) => phase(c)(on))), [3, 2, 3]);
+  const unlearned = await replayStream({ seed: 42, events, labels, accounts }, onDryOptions(dryMeko(), false));
+  assert.deepEqual([on.error, unlearned.error, on.meko], [undefined, undefined, "dry"]);
+  assert.deepEqual(await Promise.all(["s1", "s2", "s5"].map((c) => phase(c)(unlearned))), [3, 2, 3]);
+  assert.deepEqual(await Promise.all(["s1", "s2", "s5"].map((c) => phase(c)(on))), [3, 2, 2], "with s1's pattern learned, s5 is stopped at its login");
   assert.deepEqual(await Promise.all(["s1", "s2", "s5"].map((c) => phase(c)(off))), [4, 3, 4]);
-  assert.ok(on.metrics!.prevented > off.metrics!.prevented && on.metrics!.caughtEarly > off.metrics!.caughtEarly);
+  assert.ok(unlearned.metrics!.prevented > off.metrics!.prevented && unlearned.metrics!.caughtEarly > off.metrics!.caughtEarly);
+  assert.equal(unlearned.cases, undefined, "without learning, no case closes");
 });
 
 test("ON (dry): every STEP-UP and BLOCK has its own trace turn, and every other event is in the allow ledger (C4, C5)", async () => {
@@ -212,8 +214,8 @@ test("ON (dry), learning: a case closes at a stop on a successful login or a pay
   const caseOf = (chainId: string) => record.cases!.find((c) => label.get(c.closedBy)?.chainId === chainId)!;
   const [s1, s5, lost] = [caseOf("s1"), caseOf("s5"), caseOf("s4-1")];
   assert.deepEqual([s1.closedBy, s1.reason, s1.keys, s1.wouldHaveMatched, s1.draftedBy], [victimEvents("s1", 3)[0], "stopped", ["browser", "spray"], [], "template"]);
-  assert.deepEqual([s5.closedBy, s5.keys, s5.wouldHaveMatched], [victimEvents("s5", 3)[0], ["browser", "spray"], victimEvents("s1", 2)],
-    "s5's pattern would have matched one login before it: s1's");
+  assert.deepEqual([s5.closedBy, s5.keys, s5.wouldHaveMatched], [victimEvents("s5", 2)[0], ["browser", "spray", "newDevice"], victimEvents("s1", 2)],
+    "s5's case closes at its login, and its pattern would have matched one login before it: s1's");
   const payment = events.find((e) => e.id === victimEvents("s4-1", 2)[0])!;
   assert.deepEqual([lost.closedBy, lost.reason, lost.closedAt], [payment.id, "money lost", new Date(Date.parse(payment.ts) + 24 * 60 * 60_000).toISOString()]);
   const byId = new Map(events.map((e) => [e.id, e]));
@@ -254,6 +256,29 @@ test("ON (dry), learning: a day after a case closes, a confirmed attack's patter
   }
   const s5Login = events.find((e) => e.id === victimEvents("s5", 2)[0])!;
   assert.ok(approved[0]!.review!.at < s5Login.ts, "s1's pattern is promoted before s5's login");
+});
+
+test("ON (dry), learning: s5 is stopped at its login by a BLOCK on a pattern_match signal naming s1's pattern; no other login matches (A6)", async () => {
+  const record = await onDry();
+  const label = new Map(labels.map((l) => [l.eventId, l]));
+  const s1 = record.cases!.find((c) => label.get(c.closedBy)?.chainId === "s1")!;
+  const s5Login = victimEvents("s5", 2)[0]!;
+  const d = record.decisions.find((x) => x.eventId === s5Login)!;
+  assert.deepEqual([d.action, d.outcome, d.signalsUsed.includes(`${s5Login}/device.pattern-match`)], ["BLOCK", "blocked", true]);
+  const signal = record.signals.find((s) => s.eventId === s5Login && s.type === "pattern_match")!;
+  assert.deepEqual([signal.agent, signal.score], ["device", 0.9]);
+  assert.ok(signal.evidence.includes(`case ${s1.accountId} (memory ${s1.review!.memoryId})`), signal.evidence);
+  const searches = record.retrievals!.filter((r) => r.agent === "tripwire:device" && r.tool === "knowledgebase_search");
+  assert.deepEqual(searches.filter((r) => r.usedIds.length).map((r) => [r.eventId, r.usedIds]), [[s5Login, [s1.review!.memoryId]]],
+    "the decoys that share the browser string get the pattern back, and don't match");
+  assert.ok(searches.filter((r) => r.returnedIds.length).length > 1);
+  const byId = new Map(events.map((e) => [e.id, e]));
+  for (const r of searches) {
+    const e = byId.get(r.eventId) as { kind: string; success?: boolean };
+    assert.ok(e.kind === "login" && e.success && record.findings.some((f) => f.eventId === r.eventId && f.ruleId === "device.rare-ua"), r.eventId);
+    assert.equal(r.datapack, "dry-patterns");
+  }
+  assert.equal(record.decisions.filter((x) => x.signalsUsed.some((s) => s.endsWith("/device.pattern-match"))).length, 1);
 });
 
 test("a payout stopped at its step-up doesn't become the owner's last location (review finding 2)", async () => {

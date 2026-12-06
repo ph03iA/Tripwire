@@ -88,7 +88,7 @@ Exit check: `npm run replay -- --seed 42 --meko off` writes signals and a `runs/
 | ✅ Pattern reset: a fresh patterns datapack per learning run, with a probe search before it; `--learning off` for the comparison ([live check](spikes.md#other-things-learned), 2026-12-05) | R5 |
 | ✅ Analyst agent: case closes → indicators → candidate pattern and incident report, both saved as artifacts, with a version-hash list per case. A dry learning run of seed 42 closes 9 cases, s1 and s5 at the email change on the rare browser and the spray ([artifacts check](spikes.md#other-things-learned), 2026-12-05) | L1, L2 |
 | ✅ Approval: a simulated analyst reviews each draft a simulated day after its case closes, and `npm run approve` lets a person review a draft a run left. On approval: approval conversation, `memory_add` linked to it, promote, confirm in the promoted list. A dry learning run of seed 42 approves and promotes s1, s2, s3, s4-1, s4-2 and s5, rejects 2 look-alikes, and leaves 1 for a person. The HTTP endpoint moves to M4. | L3, L4 |
-| Agents recall approved patterns at successful logins with a rare browser string, and add `pattern_match` signals on the indicators visible there | A6 |
+| ✅ Agents recall approved patterns at successful logins with a rare browser string, and add `pattern_match` signals on the indicators visible there. In a dry learning run of seed 42, the rules stop s5 at its login (phase 2) with s1's pattern, against the email change without learning. The 6 customers' rare-browser logins that get the pattern back don't match it. | A6 |
 | Tune thresholds, on seed 42 only. Four live ON runs: the rules with and without learning, the AI agents with and without. | §8 |
 
 ### M4 Dashboard I (Dec 21–27)
