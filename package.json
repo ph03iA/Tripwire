@@ -17,6 +17,7 @@
     "dashboard": "npm run dev -w @tripwire/dashboard",
     "build": "npm run build -w @tripwire/dashboard",
     "build:demo": "npm run build -w @tripwire/dashboard -- --mode demo && npm run export-demo -w @tripwire/engine",
+    "results": "npm run results -w @tripwire/engine",
     "spike": "npm run spike -w @tripwire/engine --",
     "llm-check": "npm run llm-check -w @tripwire/engine --",
     "test": "npm test --workspaces",
