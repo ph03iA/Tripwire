@@ -1,2 +1,5 @@
 # LF everywhere, so generated data/ is byte-identical on Windows and in CI.
 * text=auto eol=lf
+
+# Run records, copied unchanged from runs/: collapsed in diffs.
+recorded/*.json linguist-generated=true

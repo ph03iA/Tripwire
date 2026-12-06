@@ -24,7 +24,8 @@ context-con/
     dashboard/              React + Vite: homepage, live feed, account timeline, decision anatomy; patterns, metrics, replay (M5)
   knowledge/                fraud playbooks, risk rules, step-up policy (.md) → `patterns` knowledge base
   data/                     events.jsonl, labels.json, accounts.json (seed 42 committed)
-  runs/                     recorded runs, so replay and metrics cost no Meko quota
+  runs/                     recorded runs, so replay and metrics cost no Meko quota (git-ignored)
+  recorded/                 the committed run records the static demo (U7) and the README's results come from
   docs/                     prd.md, plan.md, design.md, meko-api.md, walkthroughs
 ```
 

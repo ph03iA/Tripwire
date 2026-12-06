@@ -2,16 +2,21 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReviewAnswer, RunDetail, RunSummary } from "./engine";
 import { parseRoute, type Route } from "./route";
 
-// shortcut: the pages read the local API (npm run serve); the static demo (U7, M6) will read the same JSON from files.
+/**
+ * The static demo (U7): a build with `--mode demo` reads the API's answers from files beside the page, which
+ * `npm run build:demo` saves there. There's no server behind it. tsx, which runs the tests, has no `import.meta.env`.
+ */
+export const DEMO = import.meta.env?.MODE === "demo";
+const api = (path: string) => (DEMO ? `api/${path}.json` : `api/${path}`);
 const details = new Map<string, Promise<RunDetail>>();
 
-export const loadRuns = () => fetchJson<RunSummary[]>("api/runs");
+export const loadRuns = () => fetchJson<RunSummary[]>(api("runs"));
 
 /** A run with its stream, fetched once per visit. */
 export function loadRun(id: string): Promise<RunDetail> {
   const cached = details.get(id);
   if (cached) return cached;
-  const loading = fetchJson<RunDetail>(`api/runs/${encodeURIComponent(id)}`);
+  const loading = fetchJson<RunDetail>(api(`runs/${encodeURIComponent(id)}`));
   details.set(id, loading);
   loading.catch(() => details.delete(id)); // a failed load is tried again next time
   return loading;
