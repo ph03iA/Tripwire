@@ -34,6 +34,19 @@ export class UnknownOutcomeError extends MekoError {
 export type Failure = "rate-limited" | "transient" | "permanent";
 export type Wait = (ms: number) => Promise<void>;
 
+const FIND_AFTER_MS = [0, 2000, 3000]; // about 5 s (spec §6)
+
+/** A write-once call whose answer was lost is never resent: `find` looks for what it wrote, for about 5 s, or this stops (spec §6). */
+export async function findAfterUnknown(err: unknown, find: () => Promise<string | undefined>, what: string, wait: Wait): Promise<string> {
+  if (!(err instanceof UnknownOutcomeError)) throw err;
+  for (const ms of FIND_AFTER_MS) {
+    await wait(ms);
+    const id = await find();
+    if (id) return id;
+  }
+  throw new Error(`${what}: the outcome is unknown and it isn't in Meko, so this stops rather than risk writing it twice`);
+}
+
 const ATTEMPTS = 3;
 const MAX_WAIT_MS = 60_000;
 // InternalError is the server failing while it handled the call, the JSON-RPC version of a 5xx.

@@ -13,8 +13,8 @@ export type Draft = { keys: IndicatorKey[]; title: string; report: string };
 
 const pct = (share: number) => `${(share * 100).toFixed(1)}%`;
 
-/** One line per measured indicator, led by its key: what the model reads, and what the report shows the approver. */
-export function factLines(i: Indicators): string[] {
+/** One line per measured indicator (or per key given), led by its key: what the model reads, and what the report shows the approver. */
+export function factLines(i: Indicators, keys = measuredKeys(i)): string[] {
   const line: Record<IndicatorKey, () => string> = {
     browser: () => `browser: "${i.browser!.userAgent}", on ${pct(i.browser!.share)} of known devices`,
     spray: () => `spray: ${i.spray!.failedLogins} failed logins with that browser string on ${i.spray!.accounts} accounts over ${i.spray!.minutes} min, `
@@ -23,7 +23,17 @@ export function factLines(i: Indicators): string[] {
     payees: () => `payees: ${i.payees.map((p) => `${p.id} (${p.isNew ? "new" : "paid before"})`).join(", ")}`,
     sequence: () => `sequence: ${i.sequence.join(", ")}`,
   };
-  return measuredKeys(i).map((k) => line[k]());
+  return keys.map((k) => line[k]());
+}
+
+/**
+ * An approved pattern as its memory (L4): the case, the title, the facts behind the picked indicators, and at the end
+ * their values as JSON, which recall reads back (A6). It holds only what the agents could see: no label, no chain.
+ */
+export function patternText(c: CaseFacts & { keys: IndicatorKey[]; title: string }): string {
+  const indicators = Object.fromEntries(c.keys.map((k) => [k, c.indicators[k]]));
+  return `[pattern] Approved attack pattern from case ${c.accountId}, closed at ${c.closedAt} (${c.reason}): ${c.title}. `
+    + `${factLines(c.indicators, c.keys).join("; ")}. Pattern: ${JSON.stringify({ keys: c.keys, indicators })}`;
 }
 
 /**

@@ -193,12 +193,14 @@ function reportDecisions(r: RunRecord) {
     + `or fallback; ${judged.filter((d) => d.needMore).length} asked for more evidence`);
 }
 
-/** A learning run's cases: how each closed, who drafted it, and where its artifacts are (L1, L2). */
+/** A learning run's cases: how each closed, who drafted it, how it was reviewed, and where its artifacts are (L1–L4). */
 function reportLearning(r: RunRecord) {
   if (!r.cases) return;
   const lost = r.cases.filter((c) => c.reason === "money lost").length;
+  const count = (status: string) => r.cases!.filter((c) => c.status === status).length;
   console.log(`learning: ${r.cases.length} cases closed (${r.cases.length - lost} at a stop, ${lost} after money left), `
     + `${r.cases.filter((c) => c.draftedBy !== "template").length} drafted by a model; drafts and reports filed as artifacts in ${r.learning?.datapack}`);
+  console.log(`  reviews: ${count("approved")} approved and promoted, ${count("rejected")} rejected, ${count("draft")} left for a person (npm run approve)`);
 }
 
 /** The ON-only lines: the R8 audit, quotes that couldn't be found, and the Meko calls. */

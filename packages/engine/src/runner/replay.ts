@@ -17,6 +17,7 @@ import { type Analyst, templateAnalyst } from "./analyst.js";
 import { type Case, type Cases, caseTracker, noCases } from "./cases.js";
 import { type Denial, type Locks, locks, otpPasses } from "./outcomes.js";
 import type { Decider } from "./decider.js";
+import { approvePattern } from "./promote.js";
 import type { Review, Reviewer } from "./review.js";
 import { type Conversations, type KnowledgeDocuments, noTrace, openTrace, type Quote, type Trace } from "./trace.js";
 
@@ -71,7 +72,7 @@ export type RunRecord = {
   audit?: Audit; // R8, on every ON or dry run, failed ones included
   conversations?: Conversations;
   learning?: { datapack: string; datapackId: string }; // a learning run's own patterns datapack (R5)
-  cases?: Case[]; // a learning run's closed cases: each one's draft, and its artifacts' hashes (L1, L2)
+  cases?: Case[]; // a learning run's closed cases: each one's draft, its review, and its artifacts' hashes (L1–L4)
   retrievals?: Retrieval[]; // every Meko search of the run, including those for events without a decision (C5)
   mekoCalls?: Record<string, number>; // attempts by tool, retries included, for the quota ledger (R7)
   reviews?: Review[]; // llm mode: every batch the agents' models reviewed, who answered, and what it added
@@ -162,11 +163,16 @@ function newWorld({ store, session, profile, label, record, uaShare }: Parts, ai
     record, seq: 0, ...(ai && { ai: { ...ai, batches: new Map(AGENTS.map((a) => [a.name, agentBatch()])), uaShare } }) };
 }
 
-/** A learning run (R5) closes cases, and the analyst drafts each one's pattern into the run's patterns datapack (L1, L2). */
+/**
+ * A learning run (R5) closes cases, and the analyst drafts each one's pattern into the run's patterns datapack (L1, L2).
+ * An approved pattern is promoted there (L3, L4).
+ */
 function casesFor(w: World, meko: MekoRun | undefined, ai: AiRun | undefined): Cases {
   if (!meko?.learning) return noCases;
   const known = { share: w.ctx.uaShare, device: (acc: string, dev: string) => w.ctx.profile(acc)?.knownDevices.some((d) => d.id === dev) === true };
-  const tracker = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: w.trace.artifact, label: w.label, known, progress: meko.progress });
+  const approve = (accountId: string, text: string) =>
+    approvePattern(meko.mcp, { datapackId: meko.datapacks.patterns, runId: w.record.runId, accountId, text, wait: meko.wait });
+  const tracker = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: w.trace.artifact, approve, label: w.label, known, progress: meko.progress });
   w.record.cases = tracker.cases;
   return tracker;
 }

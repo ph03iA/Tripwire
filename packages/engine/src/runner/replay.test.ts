@@ -200,7 +200,10 @@ test("ON (dry): the hygiene audit leaves only this run's signals, and the same s
   const comparable = (r: RunRecord) => r.decisions.map((d) => ({ ...d, latencyMs: 0, conversationId: "",
     retrievals: d.retrievals.map((x) => ({ ...x, conversationId: "" })) }));
   assert.deepEqual(comparable(again), comparable(record));
-  assert.deepEqual(again.cases, record.cases, "the same cases, drafts and artifact hashes");
+  // A reviewed draft names its approval conversation, so only its first version's hash compares.
+  const comparableCases = (r: RunRecord) => r.cases!.map((c) => ({ ...c, review: c.review && { ...c.review, approvalConversation: "" },
+    versions: { ...c.versions, draft: c.versions.draft.slice(0, 1) } }));
+  assert.deepEqual(comparableCases(again), comparableCases(record), "the same cases, drafts, reviews and artifact hashes");
 });
 
 test("ON (dry), learning: a case closes at a stop on a successful login or a payment or credential change, or a day after money leaves (L1, L2)", async () => {
@@ -218,12 +221,39 @@ test("ON (dry), learning: a case closes at a stop on a successful login or a pay
     "no case closes on a failed login");
   assert.equal(new Set(record.cases!.map((c) => c.accountId)).size, record.cases!.length, "one case per account");
   for (const c of record.cases!) {
-    assert.deepEqual([c.versions.draft.length, c.versions.report.length], [1, 1], c.accountId);
+    assert.deepEqual([c.versions.draft.length, c.versions.report.length], [c.status === "draft" ? 1 : 2, 1], c.accountId);
     const draft = JSON.parse(dry.artifacts.get(c.versions.draft[0]!)!.text);
     assert.deepEqual([draft.status, draft.pattern.keys, draft.wouldHaveMatched], ["draft", c.keys, c.wouldHaveMatched]);
     assert.ok(dry.artifacts.get(c.versions.report[0]!)!.text.startsWith(`# ${c.title}\n`));
   }
   assert.equal((await run()).cases, undefined, "OFF never learns");
+});
+
+test("ON (dry), learning: a day after a case closes, a confirmed attack's pattern is approved and promoted, and other drafts are rejected (L3, L4)", async () => {
+  const record = await onDry();
+  const label = new Map(labels.map((l) => [l.eventId, l]));
+  const DAY_MS = 24 * 60 * 60_000;
+  const withStatus = (status: string) => record.cases!.filter((c) => c.status === status).map((c) => label.get(c.closedBy)?.chainId ?? "legit");
+  assert.deepEqual(withStatus("approved"), ["s1", "s2", "s3", "s4-2", "s4-1", "s5"]);
+  assert.deepEqual(withStatus("rejected"), ["legit", "legit"], "not confirmed attacks");
+  assert.deepEqual(withStatus("draft"), ["legit"], "its review would fall after the stream ends, so it waits for a person");
+  for (const c of record.cases!.filter((x) => x.status !== "draft")) {
+    assert.equal(c.review!.at, new Date(Date.parse(c.closedAt) + DAY_MS).toISOString());
+    const latest = JSON.parse(dry.artifacts.get(c.versions.draft[1]!)!.text);
+    assert.deepEqual([latest.status, latest.review], [c.status, c.review], "each review adds a version of the draft (L2)");
+  }
+  // G3: every promoted pattern has its approval, an approved case, and is linked to that case's approval conversation.
+  const approved = record.cases!.filter((c) => c.status === "approved");
+  assert.deepEqual(new Set(dry.promoted.keys()), new Set(approved.map((c) => c.review!.memoryId)));
+  for (const c of approved) {
+    const m = dry.promoted.get(c.review!.memoryId!)!;
+    assert.equal(m.conversation_id, c.review!.approvalConversation);
+    assert.deepEqual(dry.conversations.get(m.conversation_id)!.messages, [], "no turns, so Meko mines nothing from it (K6)");
+    assert.ok(m.data.startsWith(`[pattern] Approved attack pattern from case ${c.accountId}, `), m.data);
+    assert.deepEqual(JSON.parse(m.data.slice(m.data.lastIndexOf("Pattern: ") + "Pattern: ".length)).keys, c.keys);
+  }
+  const s5Login = events.find((e) => e.id === victimEvents("s5", 2)[0])!;
+  assert.ok(approved[0]!.review!.at < s5Login.ts, "s1's pattern is promoted before s5's login");
 });
 
 test("a payout stopped at its step-up doesn't become the owner's last location (review finding 2)", async () => {

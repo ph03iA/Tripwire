@@ -32,6 +32,7 @@ npm run replay -- --seed 42 --meko off   # detection agents over the stream → 
 npm run replay -- --seed 42 --meko dry   # the ON pipeline against an in-process Meko: counts the calls, spends nothing
 npm run replay -- --seed 42 --meko on    # the real Meko account: spends quota, so only when asked
 npm run replay -- --seed 42 --meko on --learning off   # without learning: quotes from tripwire-patterns; a learning run (the default) creates its own patterns datapack
+npm run approve -- runs/<run>.json acc_0129   # a person approves (or --reject) a draft a live learning run left: promotes its pattern in Meko
 npm run replay -- --seed 42 --agents llm # the AI agents: detection models review every event on top of the rules, and the decision model decides within the guardrails; free-tier Groq and Gemini quota, so only when asked
 npm run knowledge    # regenerate knowledge/risk-rules.md after changing a rule
 npm run upload-knowledge   # knowledge/ → tripwire-patterns on the real Meko account (no search quota); after a doc changes
