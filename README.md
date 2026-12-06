@@ -26,6 +26,8 @@ flowchart TD
   person -- "memory_add · memory_promote" --> pat[("Meko learnings<br/>patterns datapack")]
   pat -- "recalled at rare-browser logins" --> det
   run -- "run record" --> dash["Dashboard"]
+  %% a hidden link: it lays the learning loop out beside the decision path, not above the agents
+  det ~~~ ana
 ```
 
 - **Detection agents.** The login, device, transaction and support agents each score the events they own, with rules over the event store. When a score is high enough, the agent writes a risk signal to Meko memory, where the other agents read it. With `--agents llm`, a free-tier model also reviews every event in batches and adds what the rules miss. The rules stay the floor.
