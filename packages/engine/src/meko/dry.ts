@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { basename } from "node:path";
 import { knowledgeFiles, playbookFiles, POLICY_FILE } from "../knowledge/upload.js";
 import type { Mcp } from "./mcp.js";
@@ -6,12 +7,13 @@ import { MekoError } from "./retry.js";
 type Memory = { id: string; data: string; agent_id: string; conversation_id: string; run_id?: string; metadata?: unknown };
 type Message = { id: string; seed?: string; input: string; output: string };
 type Conversation = { id: string; agent_id: string; title: string; messages: Message[] };
+type Artifact = { text: string; answer: { artifact_id: string; content_hash: string; filename: string; content_type: string; size_bytes: number; stored_in: "db" } };
 type Args = Record<string, unknown>;
 
 /** The words a memory search matches on: IDs like acc_0042 or dev_9f3a, and IP addresses. */
 const ID_WORD = /\b(?:[a-z]{3}_[0-9a-z]+|\d{1,3}(?:\.\d{1,3}){3})\b/g;
 
-export type DryMeko = Mcp & { memories: Map<string, Memory>; conversations: Map<string, Conversation> };
+export type DryMeko = Mcp & { memories: Map<string, Memory>; conversations: Map<string, Conversation>; artifacts: Map<string, Artifact> };
 
 /** The stand-in's knowledge base holds every knowledge doc, under these IDs. */
 const dryId = (file: string) => `dry:${basename(file)}`;
@@ -26,6 +28,7 @@ export const dryDocuments = () => ({ policy: dryId(POLICY_FILE), playbooks: play
 export function dryMeko(): DryMeko {
   const memories = new Map<string, Memory>();
   const conversations = new Map<string, Conversation>();
+  const artifacts = new Map<string, Artifact>(); // by content hash
   const calls = new Map<string, number>();
   let n = 0;
   const next = (prefix: string) => `${prefix}-${String(++n).padStart(6, "0")}`;
@@ -85,12 +88,21 @@ export function dryMeko(): DryMeko {
       return { memories: all.slice((page - 1) * size, page * size), page, total_pages: Math.max(1, Math.ceil(all.length / size)) };
     },
     memory_delete_by_id: (a) => ({ deleted: memories.delete(String(a.memory_id)) }),
+    artifact_put(a) {
+      // The same bytes return the same artifact (the M3 artifacts check), so its answer echoes the first upload.
+      const bytes = Buffer.from(String(a.content_base64), "base64");
+      const hash = createHash("sha256").update(bytes).digest("hex");
+      if (!artifacts.has(hash)) artifacts.set(hash, { text: bytes.toString(), answer: { artifact_id: next("art"), content_hash: hash, filename: String(a.filename),
+        content_type: String(a.content_type), size_bytes: bytes.length, stored_in: "db" } });
+      return artifacts.get(hash)!.answer;
+    },
   };
 
   return {
     calls,
     memories,
     conversations,
+    artifacts,
     async call(tool, args) {
       calls.set(tool, (calls.get(tool) ?? 0) + 1);
       const run = tools[tool];

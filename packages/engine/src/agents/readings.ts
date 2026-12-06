@@ -16,8 +16,9 @@ const KEYS: Key[] = [
 export const PATTERN_WINDOW_MS = 60 * 60_000;
 const MAX_READINGS = 8;
 const ATTACK_KEYS = KEYS.slice(0, 3); // browser, IP address, device
-const ATTACK_ACCOUNTS = 5;
-const ATTACK_FAILURES = 5;
+/** The pattern alarm's thresholds: failed logins on this many accounts, and this many in all. */
+export const ATTACK_ACCOUNTS = 5;
+export const ATTACK_FAILURES = 5;
 
 type Group = { kind: string; value: string; events: TripwireEvent[]; accounts: number };
 
@@ -40,14 +41,20 @@ function groupsBy(key: Key, events: TripwireEvent[]): Group[] {
 }
 
 function reading({ kind, value, events, accounts }: Group, uaShare: (ua: string) => number): string {
-  const times = events.map((e) => Date.parse(e.ts)).sort((a, b) => a - b);
-  const minutes = Math.round((times.at(-1)! - times[0]!) / 60_000);
-  const logins = events.filter((e) => e.kind === "login");
-  const failed = logins.filter((e) => !e.success).length;
+  const n = groupNumbers(events);
   const share = kind === "browser" ? ` (on ${(uaShare(value) * 100).toFixed(1)}% of known devices)` : "";
-  return `${kind} "${value}"${share}: ${accounts} accounts, ${events.length} events in ${minutes} min `
-    + `(${failed} failed logins, ${logins.length - failed} successful, ${events.length - logins.length} other), `
-    + `median gap ${medianGapSeconds(times)} s, latest ${events.at(-1)!.id}`;
+  return `${kind} "${value}"${share}: ${accounts} accounts, ${n.events} events in ${n.minutes} min `
+    + `(${n.failedLogins} failed logins, ${n.successfulLogins} successful, ${n.events - n.failedLogins - n.successfulLogins} other), `
+    + `median gap ${n.medianGapS} s, latest ${events.at(-1)!.id}`;
+}
+
+/** What a reading reports about a group of events, in numbers: the analyst and learned patterns measure the same (M3). */
+export function groupNumbers(events: TripwireEvent[]) {
+  const times = events.map((e) => Date.parse(e.ts)).sort((a, b) => a - b);
+  const logins = events.filter((e) => e.kind === "login");
+  const failedLogins = logins.filter((e) => !e.success).length;
+  return { accounts: new Set(events.map((e) => e.accountId)).size, events: events.length, minutes: Math.round((times.at(-1)! - times[0]!) / 60_000),
+    failedLogins, successfulLogins: logins.length - failedLogins, medianGapS: medianGapSeconds(times) };
 }
 
 function medianGapSeconds(times: number[]): number {

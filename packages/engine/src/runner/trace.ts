@@ -15,6 +15,7 @@ export type Quoted = { quotes: Quote[]; missing: ("playbook" | "policy")[] };
 
 const RUNNER = "tripwire:runner";
 const DECISION = "tripwire:decision";
+const ANALYST = "tripwire:analyst";
 /** Every agent that can leave memories in the signals datapack: the four that write signals, and the one whose turns Meko mines (K6). */
 const RESET_AGENTS = ["tripwire:login", "tripwire:device", "tripwire:txn", "tripwire:support", DECISION];
 const EXTRACTION_SETTLE_MS = 60_000; // K6: Meko saves a memory from a turn within about 30 s
@@ -42,6 +43,7 @@ export type Trace = {
   retrievals(): Retrieval[]; // every search of the run, in order
   quotes(e: TripwireEvent, v: Verdict): Promise<Quoted>;
   flagged(turn: TraceTurn, accountId: string): Promise<void>;
+  artifact(accountId: string, filename: string, contentType: string, text: string): Promise<string>; // filed in the patterns datapack under the case; its SHA-256
   ledger(ts: string, line: string): Promise<void>;
   finish(trusted: Set<string>): Promise<{ kept: number; deleted: number }>;
   conversations(): Conversations;
@@ -58,6 +60,7 @@ export const noTrace: Trace = {
   retrievals: () => [],
   quotes: async () => ({ quotes: [], missing: [] }),
   flagged: async () => {},
+  artifact: async () => "",
   ledger: async () => {},
   finish: async () => ({ kept: 0, deleted: 0 }),
   conversations: () => ({ run: "", ledger: "", cases: {} }),
@@ -230,6 +233,15 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
           turn.weighedBy ? `Ask ${turn.weighedBy} to weigh them against the step-up policy and playbooks, within the guardrails`
             : "Combine the strongest signal of each type as a noisy-OR", PLAN[turn.action], `Outcome: ${turn.outcome}`],
         seed: `${runId}:${turn.eventId}` }, header);
+    },
+    /** L2: an artifact, never a memory, so nothing unconfirmed is recalled. Meko keys it by the bytes' SHA-256, which fetches it back. */
+    async artifact(accountId, filename, contentType, text) {
+      const bytes = Buffer.from(text);
+      const hash = createHash("sha256").update(bytes).digest("hex");
+      const out = await mcp.call("artifact_put", { datapack_id: datapacks.patterns, conversation_id: await caseFor(accountId), agent_id: ANALYST, filename,
+        content_base64: bytes.toString("base64"), content_type: contentType }, "idempotent");
+      if ((out as { content_hash?: unknown } | null)?.content_hash !== hash) throw new Error(`artifact_put: ${filename} came back without its SHA-256 as content_hash (L2)`);
+      return hash;
     },
     async ledger(ts, line) {
       const day = ts.slice(0, 10);
