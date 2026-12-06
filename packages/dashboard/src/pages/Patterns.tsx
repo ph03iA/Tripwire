@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { reviewCase } from "../data";
+import { DEMO, reviewCase } from "../data";
 import type { Case, RunSummary } from "../engine";
 import { count, fmtCount, fmtTime, kindLabel, runLabel, sentence } from "../model/format";
 import { INDICATOR, patternBook, reviewable, type LearnedPattern, type PatternBook, type PatternUse } from "../model/patterns";
@@ -18,6 +18,7 @@ const CLOSED: Record<Case["reason"], string> = { stopped: "after the stop", "mon
 const MAX_REASON = 500; // the server's limit
 // Only a dry learning run has drafts it can't review: a run that isn't live has no Meko to review them in.
 const NO_REVIEW = "A review changes Meko, so only a live learning run's drafts can be reviewed here. This dry run's Meko was in-process, and it ended with the run.";
+const NO_SERVER = "This is the static demo, with no server behind it. A review changes Meko, so a person makes it in a local copy of Tripwire (npm run serve).";
 
 /** U4 and L3: the drafts waiting for a person, the approved patterns and where each was used, and the drafts rejected. */
 export function Patterns({ run, runs, onReviewed }: { run: RunIndex; runs: RunSummary[]; onReviewed: () => void }) {
@@ -166,7 +167,7 @@ function WouldHave({ run, to, ids }: Ctx & { ids: string[] }) {
 function Review({ run, k, onDone }: { run: RunIndex; k: Case; onDone: Done }) {
   const [reason, setReason] = useState("");
   const [step, setStep] = useState<Step>({ at: "idle" });
-  if (!reviewable(run.record)) return <ReviewOff id={`why-${k.accountId}`} />;
+  if (DEMO || !reviewable(run.record)) return <ReviewOff id={`why-${k.accountId}`} why={DEMO ? NO_SERVER : NO_REVIEW} />;
   const send = (approve: boolean) => {
     setStep({ at: "sending", approve });
     const why = reason.trim();
@@ -226,14 +227,14 @@ function Confirm({ approve, sending, datapack, onYes, onNo }: ConfirmProps) {
   );
 }
 
-function ReviewOff({ id }: { id: string }) {
+function ReviewOff({ id, why }: { id: string; why: string }) {
   return (
     <div className="review">
       <div className="review__buttons">
         <button className="pill pill--small pill--solid" disabled aria-describedby={id}>Approve</button>
         <button className="pill pill--small pill--ghost" disabled aria-describedby={id}>Reject</button>
       </div>
-      <p className="review__why muted" id={id}>{NO_REVIEW}</p>
+      <p className="review__why muted" id={id}>{why}</p>
     </div>
   );
 }
