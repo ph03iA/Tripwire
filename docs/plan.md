@@ -111,9 +111,9 @@ Holiday week again, and the end of December's quota, so no live evaluation runs.
 
 | Task | Req |
 | --- | --- |
-| Approval queue and patterns library, with reuse counts | U4 |
-| Metrics page: ON vs OFF, per chain | U5 |
-| Replay from recorded runs | U6 |
+| ✅ Approval queue and patterns library, with reuse counts: the drafts waiting for a person, who reviews them in the dashboard (a live learning run's only, the server's rule), each approved pattern with the searches that returned it and the logins it matched, and the rejected drafts | U4, L3 |
+| ✅ Metrics page: ON vs OFF on the same seed and agents, with PRD §8's measures, every chain's phases on both runs, and what Meko did. On seed 42: 8 of 9 chains stopped with Meko, 4 of 9 without | U5 |
+| ✅ Replay from recorded runs: the live feed's chapters, each chain's stop or takeover and the approval of a pattern a later login matched, move the playhead there. The feed links the same stream on the other side of Meko. The run picker switches between recorded runs | U6 |
 
 ### M6 Evaluation and docs (Jan 4–10)
 

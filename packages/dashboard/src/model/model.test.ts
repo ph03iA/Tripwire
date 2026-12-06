@@ -11,7 +11,7 @@ import type { RunSummary, TripwireEvent } from "../engine";
 import { accountView } from "./account";
 import { decisionAnatomy, POLICY_TEXT, riskSegments, splitQuote, traceUrl } from "./anatomy";
 import { chains } from "./chains";
-import { agentScores, feedRows, newestAlert, rowOf, ticks } from "./feed";
+import { agentScores, chapters, feedRows, newestAlert, rowOf, ticks } from "./feed";
 import { field } from "./field";
 import { detailLabel, fmtDate, fmtInr, fmtTime, kindLabel } from "./format";
 import { chainDiff, chainPairs, COSTS, difference, latency, MEASURES, mekoUse, offBaseline, pairOf, percentile, sidesOf } from "./metrics";
@@ -56,6 +56,22 @@ test("the feed (U1): newest first; flagged is STEP-UP, BLOCK or refused at the d
   const scores = agentScores(run, rowOf(run, run.event.get(s5Login)!)); // one chip per agent, its strongest finding
   assert.deepEqual(scores.map((s) => s.agent), [...new Set(scores.map((s) => s.agent))]);
   assert.ok(scores.some((s) => s.agent === "device" && s.type === "pattern_match" && s.shared));
+});
+
+test("U6: the chapters are each chain's stop or takeover and the approval of s1's pattern, in time order, and s5's stop names s1's", () => {
+  const all = chapters(run);
+  assert.ok(all.every((c, i) => i === 0 || all[i - 1]!.t <= c.t));
+  assert.equal(all.filter((c) => c.kind !== "APPROVED").length, record.metrics!.chains.length);
+  const at = (title: string) => all.findIndex((c) => c.title === title);
+  const [s1, approved, s5] = [at("s1 stopped · phase 3 of 4"), at("s1's pattern approved"), at("s5 stopped · phase 2 of 4, by s1's pattern")];
+  assert.ok(s1 >= 0 && s1 < approved && approved < s5, all.map((c) => c.title).join("\n"));
+  assert.deepEqual(all.filter((c) => c.kind === "APPROVED").map((c) => c.title), ["s1's pattern approved"]); // the one pattern a later login matched
+  assert.deepEqual([all[s5]!.eventId, all[s5]!.kind, all[s5]!.t], [s5Login, "BLOCK", Date.parse(run.event.get(s5Login)!.ts)]);
+  assert.ok(all.filter((c) => c.kind === "TAKEN").every((c) => c.eventId && c.title.includes(" taken · phase ")));
+  const off = chapters(offRun); // Meko off: no pattern, and s1 and s5 both stopped at their payout
+  assert.ok(off.every((c) => c.kind !== "APPROVED") && off.length === offRecord.metrics!.chains.length);
+  assert.ok(off.some((c) => c.title === "s1 stopped · phase 4 of 4") && off.some((c) => c.title === "s5 stopped · phase 4 of 4"));
+  assert.equal(off.filter((c) => c.kind === "TAKEN").length, offRecord.metrics!.chains.filter((c) => !c.prevented).length);
 });
 
 test("U3: s5's login is a BLOCK on a pattern_match whose pattern came from s1's case, and its risk adds up from its two signals", () => {

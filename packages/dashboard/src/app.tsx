@@ -16,7 +16,7 @@ import { Loading, Notice } from "./ui/status";
 type PageProps<K extends Page["name"]> = { page: Extract<Page, { name: K }>; run: RunIndex; runs: RunSummary[]; reload: () => void };
 const PAGES: { [K in Page["name"]]: (p: PageProps<K>) => ReactNode } = {
   overview: (p) => <Overview run={p.run} runs={p.runs} />,
-  feed: (p) => <Feed key={p.run.record.runId} run={p.run} />, // a new run starts its playback over
+  feed: (p) => <Feed key={p.run.record.runId} run={p.run} runs={p.runs} />, // a new run starts its playback over
   patterns: (p) => <Patterns key={p.run.record.runId} run={p.run} runs={p.runs} onReviewed={p.reload} />,
   metrics: (p) => <Metrics run={p.run} runs={p.runs} />,
   account: (p) => <Account run={p.run} accountId={p.page.accountId} />,

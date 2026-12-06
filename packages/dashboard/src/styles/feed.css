@@ -244,9 +244,22 @@
   stroke-dasharray: 2 2;
 }
 
-/* what hasn't happened yet sits behind a veil */
+/* what hasn't happened yet sits behind a veil; a chapter under it still shows its title on hover */
 .strip__future {
   fill: rgba(17, 17, 19, 0.78);
+  pointer-events: none;
+}
+
+.strip__dot--taken {
+  fill: var(--block);
+  stroke: rgba(255, 107, 94, 0.3);
+  stroke-width: 6;
+  paint-order: stroke;
+}
+
+.strip__dot--approved {
+  fill: var(--violet);
+  filter: drop-shadow(0 0 5px var(--violet));
 }
 
 .strip__head {
@@ -261,6 +274,113 @@
 
 .strip:focus-visible {
   outline-offset: 6px;
+}
+
+/* ---------- chapters (U6): the moments that tell the run ---------- */
+.chapters {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+}
+
+.chapters__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 24px;
+}
+
+.chapters__head .caps {
+  color: var(--muted);
+}
+
+.chapters__pair {
+  font-size: 13px;
+}
+
+.chapters__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chapter {
+  display: grid;
+  gap: 5px;
+  min-height: 44px;
+  padding: 7px 12px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: left;
+  transition: border-color 0.2s var(--ease), background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+
+.chapter:hover {
+  border-color: var(--hairline-strong);
+  background-color: rgba(255, 255, 255, 0.03);
+}
+
+/* a chapter the playhead has passed reads at full strength, as its mark on the strip does */
+.chapter--past {
+  color: var(--text);
+}
+
+.chapter__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.chapter__head .mark {
+  font-size: 10px;
+}
+
+.chapter__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.chapter__mark--taken {
+  color: var(--block);
+}
+
+.chapter__mark--taken .chapter__dot {
+  box-shadow: 0 0 0 3px rgba(255, 107, 94, 0.25);
+}
+
+.chapter__mark--approved {
+  color: var(--violet);
+}
+
+.chapter__mark--approved .chapter__dot {
+  box-shadow: 0 0 6px var(--violet);
+}
+
+/* narrow: the chapters run in one row that scrolls sideways, so the events stay close to the strip */
+@media (max-width: 640px) {
+  .chapters__list {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    margin: -4px -4px 0;
+    padding: 4px 4px 8px; /* room for the focus ring */
+  }
+  .chapters__list li {
+    flex: none;
+    scroll-snap-align: start;
+  }
 }
 
 /* ---------- filters ---------- */
