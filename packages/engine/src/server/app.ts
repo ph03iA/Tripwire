@@ -91,8 +91,12 @@ async function review(deps: ServerDeps, id: string, accountId: string, verdict: 
   if (!record) return { status: 404, body: { error: "no such run" } };
   if (!record.cases?.some((k) => k.accountId === accountId)) return { status: 404, body: { error: `the run has no case for ${accountId}` } };
   if (record.meko !== "on" || !record.learning) return { status: 409, body: { error: "only a live learning run's drafts can be reviewed in Meko" } };
-  const mcp = await deps.connect().catch((err: Error) => err);
-  if (mcp instanceof Error) return { status: 503, body: { error: mcp.message } }; // a config error names the variable, never its value
+  let mcp: Mcp;
+  try {
+    mcp = await deps.connect(); // a missing key throws before any promise exists: caught here too
+  } catch (err) {
+    return { status: 503, body: { error: (err as Error).message } }; // a config error names the variable, never its value
+  }
   try {
     const message = await reviewDraft(record, accountId, verdict, mcp);
     await writeRecord(join(deps.runsDir, `${id}.json`), record);

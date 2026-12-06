@@ -16,7 +16,11 @@ export function Nav({ route, runs, runId }: Props) {
           <span>TRIPWIRE</span>
         </a>
         <a href={to({ name: "overview" })} aria-current={current("overview")}>Overview</a>
-        <a href={to({ name: "feed" })} aria-current={current("feed")}>Live feed</a>
+        <a href={to({ name: "feed" })} aria-current={current("feed")}>
+          <span className="nav__wide">Live feed</span>
+          <span className="nav__narrow">Feed</span>
+        </a>
+        <a href={to({ name: "patterns" })} aria-current={current("patterns")}>Patterns</a>
         {runs && runs.length > 0 && <RunPicker runs={runs} runId={runId} page={route.page} />}
       </nav>
     </header>

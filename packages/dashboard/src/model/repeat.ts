@@ -2,13 +2,15 @@ import type { Case, Decision, RiskSignal, TripwireEvent } from "../engine";
 import { patternBehind } from "./anatomy";
 import type { RunIndex } from "./run";
 
+/** Customers' logins with the same rare browser as a case: how many, on how many accounts, and how many a pattern matched. */
+export type Decoys = { accounts: number; logins: number; matched: number };
 /** A learned pattern at work (A6): the case it came from, its approval, and the login it stopped. */
 export type RepeatStory = {
   source: Case;
   stop?: Decision; // the decision that closed the case
   memoryId: string;
   match: { signal: RiskSignal; event: TripwireEvent; decision?: Decision };
-  decoys?: { accounts: number; logins: number; matched: number }; // customers' logins with the same rare browser
+  decoys?: Decoys;
 };
 
 export function repeatStories(run: RunIndex): RepeatStory[] {
@@ -23,7 +25,7 @@ export function repeatStories(run: RunIndex): RepeatStory[] {
 }
 
 /** Customers' successful logins with the case's rare browser (ground truth): the pattern came back to them too, and must not match. */
-function decoysOf(run: RunIndex, k: Case): RepeatStory["decoys"] {
+export function decoysOf(run: RunIndex, k: Case): Decoys | undefined {
   const ua = k.indicators.browser?.userAgent;
   if (!ua) return undefined;
   const logins = run.events.filter((e) => e.kind === "login" && e.success && e.userAgent === ua && !run.label.get(e.id)?.attack);
