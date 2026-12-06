@@ -11,7 +11,7 @@ A takeover happens in small steps: a burst of failed logins, a new device, an em
 
 ## How it works
 ```mermaid
-flowchart LR
+flowchart TD
   gen["Generator<br/>seeded events, labels kept apart"] --> run["Runner<br/>replays the stream in time order"]
   run --> det["Detection agents<br/>login · device · transaction · support"]
   db[("PGlite event store<br/>device and payee graph")] --- det
