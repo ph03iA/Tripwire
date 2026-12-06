@@ -51,7 +51,7 @@ Who has this problem: fraud and risk teams at payment apps, wallets and neobanks
 | --- | --- | --- |
 | G1 | Stop takeovers before money leaves | Chains stopped, steps early, ₹ loss prevented |
 | G2 | Connect signals across agents as they happen | ON vs OFF gap on the cross-agent scenarios (s2, s4) |
-| G3 | Remember attackers, with a human in control | s5 stopped earlier than s1; every learning has an approval |
+| G3 | Remember attackers, with a human in control | With the rules alone, s5 stopped earlier than s1; every learning has an approval. The AI agents stop both at the login without any learning (M2.5), so there a pattern adds the cited reason. |
 | G4 | Explain every decision | Anyone can explain a decision from the alert view in under 2 minutes |
 | G5 | Prove the value of shared memory | Meko ON vs OFF on the same held-out streams |
 | G6 | Cost nothing to run | Meko Free plan, free tiers of Gemini and Groq, no paid APIs |
@@ -148,8 +148,8 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | A2 | **Device agent**: sees every event with client fields (logins, resets, account changes, transactions) alongside the agent that owns it. Support calls and OTP results have no client fields. Signals: device not in the account's profile or history, one device shared across accounts, rare browser string, new device right after a reset. | M |
 | A3 | **Transaction agent** (`transaction`): card testing (burst of tiny charges across merchants), high-value transfer to a new payee, payout to a new bank account, amount far above the account's history | M |
 | A4 | **Support agent** (`support_contact`, `account_change`): weak identity check on a reset or email change, caller phone or location that doesn't match the account profile, sensitive change soon after a new-device login | M |
-| A5 | Scores come from documented rules. The same thresholds live in code and in the knowledge base (`risk-rules.md`). A signal is written to Meko only when its score is ≥ 0.4, as one line of text naming the entities, plus metadata. | M |
-| A6 | When its own score is ≥ 0.2, an agent that has a rule reading recalled signals (today, the support agent) recalls shared signals for the same account, device, IP or payee, plus approved patterns, using Meko's hybrid (semantic + keyword) search. A retrieved signal counts only if it names the same account, device, IP or payee and falls inside the 72-hour window. A pattern match counts only on indicators visible at that event, and adds a `pattern_match` signal that names the pattern. | M |
+| A5 | Scores come from documented rules. The same thresholds live in code and in the knowledge base (`risk-rules.md`). A signal is written to Meko only when its score is ≥ 0.4, as one line of text naming the entities, plus metadata. A model's signal goes under its own conversation, which recall doesn't search: beside the rule signals, model signals took over 90% of the results (M3). | M |
+| A6 | When its own score is ≥ 0.2, an agent that has a rule reading recalled signals (today, the support agent) recalls shared rule signals for the same account, device, IP or payee, plus approved patterns, using Meko's hybrid (semantic + keyword) search. A retrieved signal counts only if it names the same account, device, IP or payee and falls inside the 72-hour window. A pattern match counts only on indicators visible at that event, and adds a `pattern_match` signal that names the pattern. | M |
 | A7 | Signals are immediately available: a signal one agent writes must be retrievable by the others before the next event that depends on it, including events on other accounts that share its device or payee. K1 tests this end to end with an expected memory ID and a time limit. In ON mode the runner waits up to that limit and records a timeout as an outcome. | M |
 
 ### Decision agent

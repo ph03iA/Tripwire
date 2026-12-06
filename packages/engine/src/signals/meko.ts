@@ -3,10 +3,11 @@ import type { Mcp } from "../meko/mcp.js";
 import { UnknownOutcomeError, type Wait } from "../meko/retry.js";
 import type { AgentName, RiskSignal, TripwireEvent } from "../types.js";
 import { namesEntity } from "../agents/judgment.js";
+import { isAiSignal } from "../agents/review.js";
 import { inWindow, isRelevant, type SignalStore } from "./local.js";
 
 export const SIGNALS_DATAPACK = "tripwire-signals";
-const SEARCH_LIMIT = 20;
+const SEARCH_LIMIT = 50; // as fast as 20 (spike, 2026-12-05), and a result counts only once code checks it, so prompts don't grow
 const FRESH_MS = 30_000; // A7: a signal written this recently may not be searchable yet
 const SEARCH_AGAIN_AFTER_MS = [2000, 4000];
 const KEY_LOOKUP_AFTER_MS = [0, 2000, 3000]; // about 5 s (spec §6)
@@ -27,7 +28,8 @@ export type Retrieval = {
 export type MekoSignalOptions = {
   mcp: Mcp;
   datapackId: string;
-  run: string; // the run conversation: signals are written under it, and searched with run_id set to it (K2)
+  run: string; // the run conversation: the rules' signals are written under it, and searched with run_id set to it (K2)
+  aiSignals(): Promise<string>; // the conversation the models' signals are written under, which no search reads
   caseFor(accountId: string): Promise<string>;
   log(r: Retrieval): void;
   wait?: Wait;
@@ -54,7 +56,10 @@ function queryFor(e: TripwireEvent): string {
 }
 
 /**
- * ON mode (PRD A5–A7): every agent's signals go to one Meko datapack, so each agent sees everyone's. An event gets
+ * ON mode (PRD A5–A7): every agent's signals go to one Meko datapack. The rules' signals go under the run conversation,
+ * which recall searches, so each agent sees everyone's. The models' go under their own conversation, which nothing
+ * searches: beside the rules' ones they took over 90% of the results, whatever the event (spike, 2026-12-05), and a
+ * decision already gets the models' signals on its own event. An event gets
  * at most one memory search, made when an agent or the decision agent first needs it, and shared by all of them,
  * since they would all ask the same thing. A result counts only if this run wrote it (R8), it names the same entity,
  * and it falls inside 72 hours.
@@ -141,10 +146,11 @@ export function mekoSignals(o: MekoSignalOptions): MekoSignalStore {
     trusted,
     async write(s) {
       const key = keyOf(s);
-      const id = await mcp.call("memory_add", { datapack_id: datapackId, conversation_id: run, agent_id: agentId(s.agent), text: lineOf(s),
+      const ai = isAiSignal(s);
+      const id = await mcp.call("memory_add", { datapack_id: datapackId, conversation_id: ai ? await o.aiSignals() : run, agent_id: agentId(s.agent), text: lineOf(s),
         metadata: JSON.stringify({ key, accountId: s.accountId, ...s.entities }) }, "write-once").then(receiptId, (err) => afterUnknownOutcome(err, key));
       s.memoryId = id; // the record's copy of the signal carries its Meko ID
-      written.set(id, { signal: s, at: now() });
+      if (!ai) written.set(id, { signal: s, at: now() }); // the ones a search can return
       trusted.add(id);
     },
     recall: shared,
@@ -167,7 +173,7 @@ function receiptId(out: unknown): string {
   return id;
 }
 
-function hitIds(out: unknown): string[] {
+export function hitIds(out: unknown): string[] {
   const results = (out as { results?: unknown } | null)?.results;
   if (!Array.isArray(results)) throw new Error("memory_search: unexpected answer");
   return results.flatMap((r: { id?: unknown }) => (typeof r?.id === "string" ? [r.id] : []));

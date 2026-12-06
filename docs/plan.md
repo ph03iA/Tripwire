@@ -22,7 +22,7 @@ Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **Y
 | [M1 Data and agents, OFF mode](#m1-data-and-agents-off-mode-nov-30dec-6) | Nov 30–Dec 6 | An OFF run on seed 42 writes signals and a run file; a test proves no query sees an event before it's replayed |
 | [M2 Thin live slice](#m2-thin-live-slice-dec-713) | Dec 7–13 | In a live ON run, s2 is stopped at the reset and its trace, with every search, is in the Meko portal. A stopped chain's payment is denied. The hygiene audit passes. ON vs OFF table for seed 42. |
 | [M2.5 AI agents](#m25-ai-agents-nov-28dec-13) | Nov 28–Dec 13 | Detection and decision agents run on free-tier models on top of the rules, within guardrails. AI vs rules on seed 42, with Meko off and on. |
-| [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON, s5 is stopped at its login, citing the s1 pattern, confirmed in the promoted list. Without the pattern it isn't. The decoys that share its browser string aren't stopped. |
+| [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON with the rules alone, s5 is stopped at its login by a BLOCK citing the s1 pattern, confirmed in the promoted list; without learning, at the email change. With the AI agents it's stopped at its login either way, and with learning that decision uses the pattern. No rare-browser decoy is blocked. |
 | [M4 Dashboard I](#m4-dashboard-i-dec-2127) | Dec 21–27 | A paced run can be watched live in the browser |
 | [M5 Dashboard II](#m5-dashboard-ii-dec-28jan-3) | Dec 28–Jan 3 | The metrics page shows the seed-42 ON and OFF runs |
 | [M6 Evaluation and docs](#m6-evaluation-and-docs-jan-410) | Jan 4–10 | Results table filled from held-out seeds. A clean clone runs the OFF demo in under 5 minutes. A fast run finishes in under 10 minutes. |
@@ -78,17 +78,18 @@ Exit check: `npm run replay -- --seed 42 --meko off` writes signals and a `runs/
 | ✅ After a stop, an unverified device gets a code instead of a refusal (#19) | R2 |
 | ✅ Weak model signals can't ask for a code; a passing model failure keeps the model (#20) | C2 |
 | ✅ AI runs of seed 42: two with Meko off, one live with Meko on ([results](results.md)) | §8 |
-| Re-measure #20 on a live run once the quota allows | §8 |
+| ✅ Re-measure #20 on a live run: 2026-12-05, with #22–#24 ([results](results.md)) | §8 |
 
 ### M3 Memory pays off (Dec 14–20)
 
 | Task | Req |
 | --- | --- |
+| ✅ Memory search with the AI agents: model signals go under their own conversation, which recall doesn't search, and the search limit goes from 20 to 50 ([spike](spikes.md#other-things-learned)). Recall 0.17 → 0.76 on a live AI run, attack results unchanged ([results](results.md)) | A5 |
+| Pattern reset: a fresh patterns datapack per learning run, with a probe search before it; `--learning off` for the comparison | R5 |
 | Analyst agent: case closes → indicators → candidate pattern and incident report, both saved as artifacts, with a version-hash list per case | L1, L2 |
-| Approval: HTTP endpoint, plus simulated approval for batch runs. On approval: approval conversation, `memory_add` linked to it, promote, confirm in the promoted list. | L3, L4 |
-| Agents recall approved patterns on the indicators visible at each event, and add `pattern_match` signals | A6 |
-| Pattern reset between evaluation runs, with a probe search before each run | R5 |
-| Tune thresholds, on seed 42 only. Four live ON runs. | §8 |
+| Approval: simulated approval for batch runs, and `npm run approve`. On approval: approval conversation, `memory_add` linked to it, promote, confirm in the promoted list. The HTTP endpoint moves to M4. | L3, L4 |
+| Agents recall approved patterns at successful logins with a rare browser string, and add `pattern_match` signals on the indicators visible there | A6 |
+| Tune thresholds, on seed 42 only. Four live ON runs: the rules with and without learning, the AI agents with and without. | §8 |
 
 ### M4 Dashboard I (Dec 21–27)
 
@@ -97,6 +98,7 @@ Holiday week, so the scope stays small.
 | Task | Req |
 | --- | --- |
 | `packages/dashboard` (React + Vite); Hono server with SSE in the engine package | U1–U3 |
+| Approval endpoint on the server, moved from M3 | L3 |
 | Paced replay mode | R1 |
 | Live feed with risk colors and text labels | U1 |
 | Account timeline | U2 |
