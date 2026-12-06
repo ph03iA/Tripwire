@@ -10,6 +10,7 @@
 //        with a fixed template, or with --agents llm a model. A live one first creates its own patterns datapack and
 //        uploads the knowledge to it, since a learned pattern can't be deleted (PRD R5, K7).
 //        off  the knowledge-only tripwire-patterns, and nothing learned: the comparison runs. OFF never learns.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +27,7 @@ import { findDatapack, type Rest, restClient } from "../meko/rest.js";
 import { formatMetrics } from "../metrics.js";
 import { SIGNALS_DATAPACK } from "../signals/meko.js";
 import { lockDatapack } from "./lock.js";
-import { logUsage, overCeiling, overQuota, preflight, usageOf, usedLately, WINDOW_DAYS, withHeadroom } from "./quota.js";
+import { logUsage, overCeiling, overQuota, preflight, usageOf, usedSoFar, withHeadroom } from "./quota.js";
 import { type AiRun, type MekoRun, replayStream, type RunRecord, type Stream } from "./replay.js";
 import { llmAnalyst } from "./analyst.js";
 import { llmDecider, localKnowledge } from "./decider.js";
@@ -46,7 +47,9 @@ const learning = values.learning !== "off";
 
 const seed = Number(values.seed);
 const stream: Stream = { seed, ...generate(seed) }; // a bad seed throws a RangeError before anything runs
+const commit = commitOf(); // read before the run, so an edit made during it can't change what the record says
 const record = await runMode(stream, values.agents === "llm" ? await aiRun(stream) : undefined);
+if (commit) record.commit = commit;
 report(record, save(record));
 if (record.status === "failed") {
   console.error(`run failed: ${record.error}`);
@@ -92,11 +95,11 @@ function withEvidence(r: RunRecord): number {
 async function dryRun(stream: Stream, ai?: AiRun): Promise<RunRecord> {
   const dry = await replayStream(stream, dryMode(), ai);
   const needs = usageOf(dry.mekoCalls ?? {});
-  const used = usedLately();
+  const used = usedSoFar();
   const over = [...overCeiling(needs), ...overQuota(used, withHeadroom(needs))];
   console.log(`dry run: a live run would make ${JSON.stringify(needs)}`);
   console.log(`  calls by tool ${JSON.stringify(dry.mekoCalls)}`);
-  console.log(over.length ? `  a live run would be refused: ${over.join("; ")}` : `  it fits the per-run ceiling and the monthly quota, with headroom (used in the last ${WINDOW_DAYS} days ${JSON.stringify(used)})`);
+  console.log(over.length ? `  a live run would be refused: ${over.join("; ")}` : `  it fits the per-run ceiling and what is left of the quota, with headroom (used so far ${JSON.stringify(used)})`);
   return dry;
 }
 
@@ -106,7 +109,7 @@ async function liveRun(stream: Stream, ai?: AiRun): Promise<RunRecord> {
   const usage = usageOf(estimate.mekoCalls ?? {});
   if (ai?.decider) usage.memorySearches += withEvidence(estimate); // at most one need_more search per model decision
   const needed = withHeadroom(usage);
-  const refused = preflight(needed, usedLately());
+  const refused = preflight(needed, usedSoFar());
   if (refused.length) {
     console.error(`refused before connecting (R7, PRD §9): ${refused.join("; ")}.`);
     process.exit(2);
@@ -144,6 +147,15 @@ async function onMeko(stream: Stream, run: MekoRun, needed: ReturnType<typeof us
   } finally {
     logUsage({ ranAt, runId, mcp: Object.fromEntries(run.mcp.calls) }); // even for a failed run: Meko counted what was sent
     await run.mcp.close();
+  }
+}
+
+/** The code a run ran on, so the held-out results can show it was frozen (D5). `-dirty` marks uncommitted edits; absent outside git. */
+function commitOf(): string | undefined {
+  try {
+    return execFileSync("git", ["describe", "--always", "--dirty"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return undefined;
   }
 }
 

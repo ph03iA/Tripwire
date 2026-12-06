@@ -167,16 +167,16 @@ Every check runs from one spike script against the real Meko account (`npm run s
 
 All development runs use OFF mode, which makes no Meko calls. ON runs are kept for integration checks and evaluation:
 
-| Month | ON runs | Conversation calls (ceiling) |
+| When | ON runs | Conversation calls (ceiling) |
 | --- | --- | --- |
 | December | M2: 2, M3: 4 | 720 |
-| January | M6 evaluation: 6, ablation: 1 (Could), demo footage: 1 | 960 (about 800 expected) |
+| M6, when the owner says | Seed 42 with learning: 1; seeds 101–105: 5; a re-run: 1 if the quota allows | 840 (about 300 expected) |
 
-Searches set the real limit. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents. The Free plan's 1,000 a month ran out on 2026-12-02, and on 2026-12-05 the owner took Meko's free Standard tier for ContextCon teams, until Jan 31, 2027. Its 5,000 a month hold the runs above: about ten AI ON runs a month.
+Searches set the real limit. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents. The Free plan's 1,000 a month ran out on 2026-12-02, and on 2026-12-05 the owner took Meko's free Standard tier for ContextCon teams, until Jan 31, 2027. On 2026-12-06 the owner learned that no new quota comes before the hackathon ends: 2,312 memory searches were used and 2,688 left, for everything until submission. M6's live runs use the rules (about 300 each), and the AI agents' live learning run and the ablation are dropped. Dry runs on 2026-12-06 put the batch at 1,653 memory searches: 273 for seed 42 with learning, and 267, 285, 284, 268 and 276 for seeds 101–105. Seed 42's live run used 7% more than its dry count (292 against 273), so expect about 1,770, leaving about 920.
 
-**The search caps, not conversations, decide how many ON runs fit.** Meko's month doesn't reset on the 1st, and the upgrade kept November's count, so the quota guard counts the last 31 days, which over-counts after a reset.
+**The search caps, not conversations, decide how many ON runs fit.** The quota guard counts every call it has logged, since no new quota comes. If Meko does reset, the guard refuses runs that would fit, which is the safe side.
 
-The quota guard refuses a run that would go over. If the quota still runs short, drop the ablation first, then record the video from recorded runs.
+The quota guard refuses a run that would go over. If the quota still runs short, drop the re-run first, then record the video from recorded runs.
 
 ## Cut list
 

@@ -10,9 +10,8 @@ export const SPIKE_LOG = fileURLToPath(new URL("../../../../runs/spike/attempts.
 export type Usage = { conversationMessages: number; memorySearches: number; kbSearches: number };
 /** The Standard tier's caps on the portal's Usage page, 2026-12-05 (Meko's free upgrade for ContextCon). Memory adds (30,000) and datapacks (50) are far from theirs. */
 export const LIMITS: Usage = { conversationMessages: 10_000, memorySearches: 5_000, kbSearches: 5_000 };
-// shortcut: Meko doesn't say when its month resets, and it wasn't the 1st or the upgrade (K8), so the guard counts the
-// last 31 days: they hold any month's usage so far, and over-count after a reset. Use the reset day once Meko gives it.
-export const WINDOW_DAYS = 31;
+// No new quota comes before the hackathon ends (the owner, 2026-12-06), so the guard counts every call ever logged, not
+// a month's. If Meko does reset, it refuses runs that would fit: the safe side.
 /** PRD §9: what one ON run may spend. */
 export const CEILING = { conversationMessages: 120, searches: 800 };
 /** The dry run's search is ideal, while a live one repeats a search that misses a fresh signal (A7), so the estimate gets headroom. */
@@ -30,25 +29,22 @@ export function usageOf(calls: Record<string, number>): Usage {
   return usage;
 }
 
-/** What the logs' lines from the last WINDOW_DAYS add up to. Lines are `{ ranAt, mcp: { tool: attempts } }`, written by the runner and the spike. */
-export function usedLately(now = Date.now(), files = [QUOTA_LOG, SPIKE_LOG]): Usage {
-  const since = now - WINDOW_DAYS * 24 * 60 * 60_000;
+/** What every line of the logs adds up to. Lines are `{ ranAt, mcp: { tool: attempts } }`, written by the runner and the spike. */
+export function usedSoFar(files = [QUOTA_LOG, SPIKE_LOG]): Usage {
   const total = usageOf({});
   for (const file of files.filter(existsSync)) {
     for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) {
-      const entry = JSON.parse(line) as { ranAt?: string; mcp?: Record<string, number> };
-      if (!entry.ranAt || Date.parse(entry.ranAt) < since) continue;
-      const used = usageOf(entry.mcp ?? {});
+      const used = usageOf((JSON.parse(line) as { mcp?: Record<string, number> }).mcp ?? {});
       for (const k of Object.keys(total) as (keyof Usage)[]) total[k] += used[k];
     }
   }
   return total;
 }
 
-/** Why a run needing `needed` doesn't fit what's left of the monthly quota, one sentence per counter; empty when it fits (PRD R7). */
+/** Why a run needing `needed` doesn't fit what's left of the quota, one sentence per counter; empty when it fits (PRD R7). */
 export function overQuota(used: Usage, needed: Usage, limits = LIMITS): string[] {
   return (Object.keys(limits) as (keyof Usage)[]).flatMap((k) =>
-    used[k] + needed[k] > limits[k] ? [`${k}: ${used[k]} used in the last ${WINDOW_DAYS} days + ${needed[k]} needed > ${limits[k]}`] : []);
+    used[k] + needed[k] > limits[k] ? [`${k}: ${used[k]} used so far + ${needed[k]} needed > ${limits[k]}`] : []);
 }
 
 /** Why one run that needs `u` breaks PRD §9's per-run ceiling, one sentence per limit; empty when it fits. */

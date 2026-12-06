@@ -42,7 +42,7 @@ npm run replay -- --seed 42 --meko on    # shared signals, traces and the allow 
 npm run replay -- --seed 42 --agents llm # the AI agents, with any --meko mode; spends free Gemini and Groq quota
 npm run llm-check                        # the same test calls to every candidate model, scored against the labels
 ```
-OFF mode needs no account and makes no network calls. ON mode needs `MEKO_API_KEY` in `.env`, the `tripwire-signals` and `tripwire-patterns` datapacks, and the knowledge docs uploaded. It runs the dry pass first and refuses to start if the run could break the per-run ceiling or go over the monthly Meko quota, which it counts over the last 31 days, since Meko's month doesn't start on the 1st. Only one ON run at a time can use the signals datapack. A run on seed 42 makes about 700 Meko calls, at about a second each. The upload sends only files whose bytes changed, and spends no search quota.
+OFF mode needs no account and makes no network calls. ON mode needs `MEKO_API_KEY` in `.env`, the `tripwire-signals` and `tripwire-patterns` datapacks, and the knowledge docs uploaded. It runs the dry pass first and refuses to start if the run could break the per-run ceiling or go over what's left of the Meko quota. It counts every call it has logged: no new quota comes before the hackathon ends. Only one ON run at a time can use the signals datapack. A run on seed 42 makes about 700 Meko calls, at about a second each. The upload sends only files whose bytes changed, and spends no search quota.
 
 The AI agents need `GEMINI_API_KEY` and `GROQ_API_KEY` in `.env`; the free tiers are enough. A run counts its model calls first and refuses to start when today's free quota can't hold them. Only the synthetic events are sent; Google uses free-tier prompts to improve its products.
 
@@ -53,28 +53,9 @@ npm run spike -- k9      # needs MEKO_API_KEY in .env; one week-1 check per argu
 The checks run against your real Meko account and spend real quota. They write only to their own `tripwire-spike` datapack, which must already exist (K11 also searches `tripwire-patterns`). Run one only to re-check an answer in [docs/spikes.md](docs/spikes.md).
 
 ## Results: Meko ON vs OFF
-Held-out seeds 101–105; definitions in the [PRD](docs/prd.md#8-evaluation).
-
-| Metric | Meko OFF | Meko ON |
-| --- | --- | --- |
-| Attack chains prevented: money never left (of 9) | – | – |
-| Caught at least one step early (of 9) | – | – |
-| Avg steps early | – | – |
-| Loss prevented (₹) | – | – |
-| False-positive BLOCKs | – | – |
-| STEP-UP friction on legit events | – | – |
-| Decision latency p50 / p95 | – | – |
-| Meko calls per decision | – | – |
-
-Where each attack chain was stopped (phase number; lower is earlier; "–" means the money left):
-
-| Chain | Takeover phase | Meko OFF | Meko ON |
-| --- | --- | --- | --- |
-| s1 credential stuffing | 4 | – | – |
-| s2 support-desk reset | 4 | – | – |
-| s3 card testing | 2 | – | – |
-| s4-1 … s4-5 fraud ring | 2 each | – | – |
-| s5 repeat attacker | 4 | – | – |
+<!-- results:start -->
+No held-out runs are recorded yet. The live batch on seeds 101–105 fills these tables (M6).
+<!-- results:end -->
 
 ## Status
 Milestones are in the [build plan](docs/plan.md).

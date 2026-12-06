@@ -76,6 +76,7 @@ export type RunRecord = {
   retrievals?: Retrieval[]; // every Meko search of the run, including those for events without a decision (C5)
   mekoCalls?: Record<string, number>; // attempts by tool, retries included, for the quota ledger (R7)
   reviews?: Review[]; // llm mode: every batch the agents' models reviewed, who answered, and what it added
+  commit?: string; // the code the CLI ran, from git describe (D5)
 };
 
 /** Whether the R8 audit passed: what it kept and deleted, or why it couldn't vouch for the datapack. */

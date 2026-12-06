@@ -76,7 +76,7 @@ function chainResults(labels: Label[], byId: Map<string, TripwireEvent>, refused
   });
 }
 
-const percent = (n: number, of: number) => (of ? `${((100 * n) / of).toFixed(1)}%` : "–");
+export const percent = (n: number, of: number) => (of ? `${((100 * n) / of).toFixed(1)}%` : "–");
 
 /** The per-chain table and the summary, for the CLI. */
 export function formatMetrics(m: Metrics): string {

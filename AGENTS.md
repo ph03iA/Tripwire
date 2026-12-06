@@ -42,6 +42,7 @@ npm run serve        # the dashboard's API on 127.0.0.1:8787: reads runs/; only 
 npm run dashboard    # the dashboard on http://127.0.0.1:5173 (Vite, proxies /api to npm run serve)
 npm run build        # the dashboard's static build → packages/dashboard/dist
 npm run build:demo   # the static demo (U7): the build in demo mode plus the run records in recorded/ as files; GitHub Pages deploys it from main
+npm run results      # the README's held-out results (seeds 101–105), rendered from recorded/; a test fails while they disagree
 npm test
 npm run typecheck
 npm run lint         # ESLint; fails on any function with cyclomatic complexity over 10

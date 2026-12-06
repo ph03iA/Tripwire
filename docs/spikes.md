@@ -71,5 +71,5 @@ The Free plan allows 10 datapacks, ever, and this uses all of them (the Standard
 
 ## Still open
 
-- The day the monthly quota resets. The Usage page doesn't show it. It isn't the 1st: on 2026-12-02 the November count was still running, and Meko refused the search after the 1,000th with `free_tier_limit_reached`. The quota guard (`runner/quota.ts`) assumed the 1st, so it let that run start. The upgrade to Standard on 2026-12-05 didn't reset it either: the Usage page still showed the 1,001 memory searches and 195 KB searches logged since 2026-11-23. The guard now counts the last 31 days.
+- The day the monthly quota resets. The Usage page doesn't show it. It isn't the 1st: on 2026-12-02 the November count was still running, and Meko refused the search after the 1,000th with `free_tier_limit_reached`. The quota guard (`runner/quota.ts`) assumed the 1st, so it let that run start. The upgrade to Standard on 2026-12-05 didn't reset it either: the Usage page still showed the 1,001 memory searches and 195 KB searches logged since 2026-11-23. The guard then counted the last 31 days. Since 2026-12-06, when the owner learned that no new quota comes, it counts every call it has logged.
 - AMP (K5): the recommendation is to keep PGlite.
