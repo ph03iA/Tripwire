@@ -336,6 +336,13 @@ main:focus {
   cursor: pointer;
 }
 
+/* a wide screen has room for a whole run label */
+@media (min-width: 1280px) {
+  .picker select {
+    max-width: 420px;
+  }
+}
+
 .picker select option {
   background: var(--card);
   color: var(--text);
@@ -601,6 +608,7 @@ main:focus {
   }
   .picker {
     flex-basis: 100%;
+    min-width: 0; /* the row is as wide as the nav, and the label shrinks to fit */
     justify-content: center;
     margin: 0;
     padding: 4px 0 0;
@@ -608,7 +616,8 @@ main:focus {
     border-left: 0;
   }
   .picker select {
-    max-width: calc(100% - 64px);
+    min-width: 0;
+    max-width: none;
   }
   .page {
     padding-top: 140px; /* under the two-row nav */
