@@ -58,12 +58,15 @@ export const isRefused = (run: RunIndex, eventId: string) => {
   return run.denial.has(eventId) || outcome === "blocked" || outcome === "failed";
 };
 
-/** How many events happened at or before `t`: binary search over the sorted times. */
-export function eventsUpTo(run: RunIndex, t: number): number {
-  let [lo, hi] = [0, run.times.length];
+/** How many events happened at or before `t`. */
+export const eventsUpTo = (run: RunIndex, t: number) => countUpTo(run.times, t);
+
+/** How many of the sorted times are at or before `t`: a binary search. */
+export function countUpTo(sorted: number[], t: number): number {
+  let [lo, hi] = [0, sorted.length];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (run.times[mid]! <= t) lo = mid + 1;
+    if (sorted[mid]! <= t) lo = mid + 1;
     else hi = mid;
   }
   return lo;
