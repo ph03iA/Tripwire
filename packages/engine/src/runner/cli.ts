@@ -210,9 +210,11 @@ function reportLearning(r: RunRecord) {
   if (!r.cases) return;
   const lost = r.cases.filter((c) => c.reason === "money lost").length;
   const count = (status: string) => r.cases!.filter((c) => c.status === status).length;
+  const stands = (standing: string) => r.cases!.filter((c) => c.standing === standing).length;
   console.log(`learning: ${r.cases.length} cases closed (${r.cases.length - lost} at a stop, ${lost} after money left), `
     + `${r.cases.filter((c) => c.draftedBy !== "template").length} drafted by a model; drafts and reports filed as artifacts in ${r.learning?.datapack}`);
-  console.log(`  reviews: ${count("approved")} approved and promoted, ${count("rejected")} rejected, ${count("draft")} left for a person (npm run approve)`);
+  console.log(`  patterns: ${count("approved")} approved and promoted (${stands("probation")} on probation, ${stands("proven")} proven, ${stands("retired")} retired), `
+    + `${count("rejected")} rejected, ${count("draft")} waiting for a person (npm run approve)`);
   const recalls = (r.retrievals ?? []).filter((x) => x.agent === "tripwire:device" && x.tool === "knowledgebase_search");
   const matched = recalls.filter((x) => x.usedIds.length).map((x) => `${x.eventId} (${x.usedIds.join(", ")})`);
   console.log(`  recall: ${recalls.length} pattern searches at rare-browser logins, ${matched.length} matched${matched.length ? `: ${matched.join("; ")}` : ""}`);

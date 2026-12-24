@@ -3,6 +3,7 @@ import type { Decision, Outcome, Retrieval, RunRecord } from "../engine";
 import { RiskBar } from "../figures/RiskBar";
 import { decisionAnatomy, POLICY_TEXT, splitQuote, traceUrl, type Anatomy, type UsedSignal } from "../model/anatomy";
 import { ACTION_LABEL, AGENT_LABEL, AGENTS, count, detailLabel, fmtClock, fmtCount, fmtDate, fmtRisk, fmtTime, kindLabel, runLabel, sentence } from "../model/format";
+import { approver, onEvidence } from "../model/patterns";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
 import { FigLabel, Mark, markClass, Meter, PillLink, Shape } from "../ui/marks";
@@ -262,7 +263,7 @@ function Pattern({ run, a, to }: Ctx) {
       <p>
         Learned from <a className="link mono" href={to({ name: "account", accountId: k.accountId })}>{k.accountId}</a>'s case, closed{" "}
         <span className="num">{fmtTime(k.closedAt)}</span> {k.reason === "stopped" ? "after the stop" : "after the money was lost"}.{" "}
-        {sentence(k.review?.by ?? "a person")} approved the draft{k.review ? ` on ${fmtTime(k.review.at)}` : ""}, and only then was it saved as a memory.
+        {approver(k)} approved the draft{k.review ? ` on ${fmtTime(k.review.at)}` : ""}{onEvidence(k)}, and only then was it saved as a memory.
       </p>
       {k.reason === "stopped" && <PillLink href={to({ name: "decision", eventId: k.closedBy })} ghost>Take that stop apart</PillLink>}
     </div>

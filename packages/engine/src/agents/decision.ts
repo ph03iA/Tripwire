@@ -1,4 +1,5 @@
 import type { AccountProfile, RiskSignal, SignalType, TripwireEvent } from "../types.js";
+import { PATTERN_RULE } from "./device.js";
 import { noisyOr } from "./index.js";
 import { isAiSignal } from "./review.js";
 import { hasClient } from "./types.js";
@@ -15,10 +16,11 @@ export type Action = "ALLOW" | "STEP_UP" | "BLOCK";
 /** Why the decision agent reviewed an event: it's sensitive, or a signal on it reached REVIEW_SIGNAL_AT. */
 export type Trigger = "sensitive" | "signal";
 /**
- * Why an action was lowered: a BLOCK on travel alone on a device in the profile (travel) or that only the agents'
- * models put at BLOCK (ai) becomes a STEP-UP; a STEP-UP that leans on their weak signals (ai-weak) is allowed.
+ * Why an action was lowered: a BLOCK on travel alone on a device in the profile (travel), that only the agents' models
+ * put at BLOCK (ai), or that only a learned pattern on probation did (probation) becomes a STEP-UP; a STEP-UP that
+ * leans on the models' weak signals (ai-weak) is allowed.
  */
-export type Cap = "travel" | "ai" | "ai-weak";
+export type Cap = "travel" | "ai" | "probation" | "ai-weak";
 /** A model signal this strong can ask for a code on its own; weaker ones need the rules' own evidence beside them. */
 export const AI_STEP_UP_AT = 0.7;
 export type Verdict = {
@@ -53,7 +55,7 @@ export const UNREVIEWED = `not reviewed: not a sensitive event, and no signal of
  */
 export function decide(e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined): Verdict {
   const used = strongestPerType(signals);
-  const risk = noisyOr(used.map((s) => s.score));
+  const risk = riskOf(signals);
   const { action, cap } = capAction(actionFor(risk), e, signals, used, profile);
   return { action, risk, used, capped: cap !== undefined, ...(cap ? { cap } : {}), reasoning: reasoningFor(e, action, risk, used, cap) };
 }
@@ -61,20 +63,33 @@ export function decide(e: TripwireEvent, signals: RiskSignal[], profile: Account
 /**
  * The caps the rules and the decision model both obey. Travel alone on a device in the profile never blocks (C2). The
  * agents' models (M2.5) can't block on their own: a BLOCK needs the rules' own signals to reach BLOCK_AT, while a
- * STEP-UP still stops an attacker (R3). Nor can their weak signals ask for a code: a STEP-UP that uses one needs the
- * rules' own signals to reach STEP_UP_AT, or a model signal of AI_STEP_UP_AT or more. One that uses only rule signals
- * is the decision model's own judgment, and stands.
+ * STEP-UP still stops an attacker (R3). Nor can a learned pattern on probation (L6): without it, the other rule signals
+ * must reach BLOCK_AT. The models' weak signals can't ask for a code either: a STEP-UP that uses one needs the rules'
+ * own signals to reach STEP_UP_AT, or a model signal of AI_STEP_UP_AT or more. One that uses only rule signals is the
+ * decision model's own judgment, and stands.
  */
 export function capAction(want: Action, e: TripwireEvent, signals: RiskSignal[], used: RiskSignal[], profile: AccountProfile | undefined): { action: Action; cap?: Cap } {
-  if (want === "BLOCK" && isKnownDeviceTravel(e, used, profile)) return { action: "STEP_UP", cap: "travel" };
-  const rulesRisk = noisyOr(strongestPerType(signals.filter((s) => !isAiSignal(s))).map((s) => s.score));
-  const blockCapped = want === "BLOCK" && rulesRisk < BLOCK_AT;
-  const action = blockCapped ? "STEP_UP" : want;
-  const strongModelSignal = signals.some((s) => isAiSignal(s) && s.score >= AI_STEP_UP_AT);
-  if (action === "STEP_UP" && rulesRisk < STEP_UP_AT && used.some(isAiSignal) && !strongModelSignal) return { action: "ALLOW", cap: "ai-weak" };
-  return blockCapped ? { action, cap: "ai" } : { action };
+  const cap = want === "BLOCK" ? blockCap(e, signals, used, profile) : undefined;
+  const action = cap ? "STEP_UP" : want;
+  if (cap !== "travel" && action === "STEP_UP" && leansOnWeakModelSignals(signals, used)) return { action: "ALLOW", cap: "ai-weak" };
+  return cap ? { action, cap } : { action };
 }
 
+/** Why a BLOCK can't stand, if it can't. */
+function blockCap(e: TripwireEvent, signals: RiskSignal[], used: RiskSignal[], profile: AccountProfile | undefined): Cap | undefined {
+  if (isKnownDeviceTravel(e, used, profile)) return "travel";
+  const rules = ruleSignals(signals);
+  if (riskOf(rules) < BLOCK_AT) return "ai";
+  return riskOf(rules.filter((s) => s.ruleId !== PATTERN_RULE.probation)) < BLOCK_AT ? "probation" : undefined;
+}
+
+function leansOnWeakModelSignals(signals: RiskSignal[], used: RiskSignal[]): boolean {
+  const strong = signals.some((s) => isAiSignal(s) && s.score >= AI_STEP_UP_AT);
+  return used.some(isAiSignal) && !strong && riskOf(ruleSignals(signals)) < STEP_UP_AT;
+}
+
+const ruleSignals = (signals: RiskSignal[]) => signals.filter((s) => !isAiSignal(s));
+const riskOf = (signals: RiskSignal[]) => noisyOr(strongestPerType(signals).map((s) => s.score));
 const actionFor = (risk: number): Action => (risk >= BLOCK_AT ? "BLOCK" : risk >= STEP_UP_AT ? "STEP_UP" : "ALLOW");
 
 /** Ties go to the newer signal, then the earlier event ID, so the input order never changes the result. */
@@ -103,11 +118,12 @@ const POLICY: Record<Action, string> = {
 const LABEL: Record<Action, string> = { BLOCK: "BLOCK", STEP_UP: "STEP-UP", ALLOW: "ALLOW" };
 
 /** The plain-English "why": a template over the verdict, so nothing in it is generated text. */
-const CAPPED_FROM: Record<Cap, Action> = { travel: "BLOCK", ai: "BLOCK", "ai-weak": "STEP_UP" };
+const CAPPED_FROM: Record<Cap, Action> = { travel: "BLOCK", ai: "BLOCK", probation: "BLOCK", "ai-weak": "STEP_UP" };
 
 export const CAP_REASON: Record<Cap, string> = {
   travel: " The only risk is travel, on a device in the account's profile, so it's capped at STEP-UP.",
   ai: " Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
+  probation: " Without the learned pattern, which is still on probation, the other signals don't reach 0.8, so it's capped at STEP-UP.",
   "ai-weak": " It leans on weak signals from the agents' models, so it's allowed: a code needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more.",
 };
 

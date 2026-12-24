@@ -37,7 +37,7 @@ With `--agents rules`, nothing on this list calls a model, and every decision is
 | --- | --- | --- |
 | Login / Device / Txn / Support agents | Rules over their own events, plus Postgres counts and the account profiles. The device agent also sees every event that has client fields, alongside its owning agent. When their score is ≥ 0.2 they recall shared signals. A recalled signal counts only on an entity match inside the 72-hour window. At a successful login on a rare browser string, the device agent also recalls approved patterns, and one counts only if it matches what's visible at the login (A6). | `memory_add` a **risk signal** when score ≥ 0.4. `memory_search` by account, device, IP or payee, scoped to the run with `run_id` (K2); `knowledgebase_search` on `patterns` for approved patterns (K3). Every search is recorded. |
 | Decision agent | Runs on every sensitive event and on any signal ≥ 0.7. Risk = noisy-OR of the strongest signal per type in the last 72h: ≥ 0.8 BLOCK, 0.5–0.8 STEP-UP, else ALLOW. Writes the "why" from the decision record, quoting the matching fraud playbook and the step-up policy. STEP-UPs and BLOCKs get their own trace turn; every ALLOW goes into the daily allow ledger. | `memory_search` (signals) and `knowledgebase_search` (playbook and policy passages, patterns), each with the case `conversation_id`; `conversation_create` / `conversation_add_message` with a fact-free user turn, the decision record as output, `reasoning` and `plan` |
-| Analyst agent | When a case closes, picks the indicators that define a pattern from those code measured on the case (the browser string and its rarity, failed logins that share it across accounts, a new device, payees, the order of events), and writes an incident report. | Candidate pattern and incident report → `artifact_put` (no memory until approved; the case keeps its list of version hashes). Approve → approval conversation in `patterns`, `memory_add` linked to it, `memory_promote`, then confirm in the promoted list (K4). Reject → the draft is marked rejected. |
+| Analyst agent | When a case closes, picks the indicators that define a pattern from those code measured on the case (the browser string and its rarity, failed logins that share it across accounts, a new device, payees, the order of events), and writes an incident report. | Candidate pattern and incident report → `artifact_put` (no memory until approved; the case keeps its list of version hashes). Approved by evidence (a failed code or a reported loss) or by a person (L3) → approval conversation in `patterns`, `memory_add` linked to it, `memory_promote`, then confirm in the promoted list (K4). Reject → the draft is marked rejected. A pattern approved by evidence starts on probation, and the codes at the logins it matches prove it or retire it (L6). |
 
 ### AI agents (M2.5)
 
@@ -62,7 +62,7 @@ The brief asks for these two to stay separate. With a fresh `patterns` datapack 
 
 ### Runner rules
 
-- **World simulator:** the runner may read the labels, but only to simulate the world: who holds the phone when an OTP is sent. Agents never see labels, scenario IDs or steps; they see only events, profiles and the `step_up_result` events the runner writes.
+- **World simulator:** the runner may read the labels, but only to simulate the world: who holds the phone when an OTP is sent, and which payments are reported lost. Agents and the learning loop never see labels, scenario IDs or steps; they see only events, profiles and the `step_up_result` events the runner writes.
 - **No future data:** each event is inserted into Postgres when it is replayed, so no query can see a later event.
 - **Stops are final for the attacker:** after a BLOCK or a failed STEP-UP, later events from the device that triggered it are denied on every account. Payments and credential changes from devices not in the account's profile and not verified by a passed step-up get a STEP-UP first: the owner passes and the device is verified, while an attacker fails, which is another stop. A denied event is never scored or stored.
 - **Prevention is measured, not assumed:** a chain counts as prevented only if the runner actually denied its takeover event.
@@ -75,7 +75,7 @@ Three files per seed, written by `npm run generate`:
 | --- | --- |
 | `events.jsonl` | Agents, one event at a time through the runner |
 | `accounts.json` | Agents: what the app knows about each customer before the stream starts |
-| `labels.json` | The runner (OTP outcomes only) and `metrics.ts`. Never the agents. |
+| `labels.json` | The runner (OTP outcomes and reported losses only) and `metrics.ts`. Never the agents or the learning loop. |
 
 ```ts
 // Full definitions: packages/engine/src/types.ts
@@ -178,7 +178,7 @@ At most 2,000 events from 150 accounts over 14 days. Each planted story gets its
 | s2 | **1:** a support call passes KBA from a phone that isn't on file. **2:** password reset via support. **3:** new-device login. **4:** ₹1,80,000 to a new payee. | Stopped at phase 2: the support agent's signals reach the reset decision, and the OTP goes to the real owner, so the caller fails (2 early) | Stopped at the phase-3 login at best (1 early): the login agent's own `login.after-support-reset` (0.7) triggers a review, and its step-up fails. So the comparison is ON at the reset vs OFF at the login. |
 | s3 | **1:** six ₹1–₹10 charges at different merchants, some declined. **2:** a ₹45,000 electronics purchase. | Purchase stopped (0 early) | Same: the transaction agent sees it alone |
 | s4-1…s4-5 | **1:** login from one shared device. **2:** ₹8–15k to the same new payee. The five accounts are about 10 h apart. | s4-2…s4-5 stopped at the transfer, because the device agent's shared-device signal reaches the decision (0 early). s4-1 is missed. | Missed: each transfer looks normal to the transaction agent |
-| s5 | s1's attacker, 7 days later, on 12 probe accounts and a new victim. Same browser string, cadence and mule account; new IPs and devices. | Stopped at phase 2. The approved s1 pattern matches what is visible at the login: the browser string, the cadence, the spray running at the same time (2 early). | Same as s1 |
+| s5 | s1's attacker, 7 days later, on 12 probe accounts and a new victim. Same browser string, cadence and mule account; new IPs and devices. | Stopped at phase 2. The approved s1 pattern matches what is visible at the login: the browser string, the cadence, the spray running at the same time (2 early). The pattern is on probation, so the login gets a code, and the attacker fails it. | Same as s1 |
 | s6 (not a chain) | Seen at home on their usual phone, then 2 h later in Bangkok on the same phone, with normal spending | Impossible-travel fires. The known device caps it at STEP-UP, which they pass, then ALLOW. | Same |
 
 "Prevented" means the runner denied the takeover event. "Steps early" counts phases, not events: the takeover phase minus the phase where the chain was stopped.

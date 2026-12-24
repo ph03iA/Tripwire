@@ -14,18 +14,25 @@ Risk is the noisy-OR of the strongest signal of each type on the account, and on
 
 - **Known device, travel only.** When the only risk is impossible travel, on a device in the account's profile, the action is capped at STEP-UP. Real customers travel with their own phones, and a code to that phone settles it.
 - **The agents' models alone.** When only the signals the agents' models added put the risk at 0.8 or more, the action is capped at STEP-UP. A block needs the rules' own evidence; a step-up still stops an attacker, who can't enter the code.
+- **A learned pattern on probation.** A pattern on probation can't block. When the other signals don't reach 0.8 without it, the action is capped at STEP-UP (see "Learned patterns").
 - **Weak model signals.** A STEP-UP that leans on a signal from the agents' models needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more. Otherwise the action is allowed and listed in the allow ledger.
 - **What the rules would block.** A model can't allow an event the rules alone would block. The least it gets is a STEP-UP, on the rules' own signals and risk, so nothing that talks a model round can undo a block.
 
 ## Learned patterns
 
-A pattern match escalates. A learned pattern is one an analyst approved after a case closed. At a successful login whose browser string is on fewer than 2% of known devices, the device agent recalls the approved patterns and checks each one against what's visible at that login:
+A pattern match escalates. A learned pattern is one approved after a case closed. Tripwire approves it by itself only when an outcome confirms the attack: the one-time code failed at the event that closed the case, or the customer reported the loss. It doesn't when the pattern would have matched a login whose owner passed a code. Every other draft waits for an analyst.
+
+At a successful login whose browser string is on fewer than 2% of known devices, the device agent recalls the approved patterns and checks each one against what's visible at that login:
 
 - the same browser string;
 - if the pattern has a spray: failed logins with that browser string in the hour before, on at least half as many accounts, with a median gap within a factor of two of the pattern's;
 - if the pattern has a new device: a device the account has never used.
 
-A match is a `pattern_match` signal of 0.9. Code measured it, so it counts as the rules' own evidence, and it blocks.
+A match is a `pattern_match` signal of 0.9. Code measured it, so it counts as the rules' own evidence. What it can do depends on where the pattern stands:
+
+- **On probation:** a pattern Tripwire approved itself. A match asks for a code, but can't block.
+- **Proven:** a pattern whose match failed the code, or one an analyst approved. A match blocks.
+- **Retired:** a pattern whose match passed the code, because the owner was behind that login. It matches nothing from then on, and its earlier matches stop counting.
 
 ## Who decides
 

@@ -2,6 +2,29 @@
 
 Definitions are in the [PRD](prd.md#8-evaluation). Seed 42 is the development seed: rules and thresholds are tuned on it. The held-out results (seeds 101–105) come in M6 and go in the README.
 
+## Self-learning (2026-12-25)
+
+Dry learning runs with the rules, before and after each part. Dry searches find every matching signal, so these runs show the logic and not Meko's retrieval. Seeds 101–105 are only counted here, never tuned on (D5).
+
+### Part 1: approval by evidence
+
+Before, a stand-in for an analyst read the labels and approved each confirmed attack a simulated day later. Now a failed code or a reported loss approves the pattern, on probation (PRD L3, L6).
+
+| Seed | Chains stopped (of 9) | Caught early | BLOCKs on legit events | Codes on legit events | Legit events refused after a stop | Drafts approved | Left for a person |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 42 | 8 | 6 | 3 | 31 | 6 | 6 → 4 | 1 → 5 |
+| 101 | 9 | 7 | 6 | 22 | 38 | 5 → 3 | 0 → 7 |
+| 102 | 8 | 6 | 4 | 20 | 11 | 6 → 4 | 0 → 5 |
+| 103 | 8 | 6 | 4 → 3 | 30 → 33 | 22 → 17 | 6 → 3 | 0 → 6 |
+| 104 | 8 | 6 | 9 | 26 | 51 | 6 → 4 | 0 → 5 |
+| 105 | 8 | 6 | 3 | 26 | 21 | 6 → 4 | 0 → 5 |
+
+What it shows:
+- **The attack results hold without the labels.** Every chain stops at the same phase as before, and the same money is kept. With Meko OFF, nothing changes.
+- **The pattern still pays off, and now it's proven by what happens.** On every seed, s1 fails a code and its pattern is approved. At s5's login the pattern matches, on probation: on seed 42, at risk 0.94, the login gets a code instead of a BLOCK. s5 fails it, at the same phase 2 of 4, and the pattern is proven.
+- **No customer's case is approved.** Each one closed on a BLOCK, which confirms nothing, so it waits for a person, as do the attacks that closed on one. No pattern was retired, because none matched a customer's login.
+- **Probation spared one customer.** On seed 103, s5's victim makes a payment while the pattern's signal is still on their account. A proven pattern blocked it, and refused their phone 4 more times. On probation they get codes, and pass them.
+
 ## Seed 42, M3: the learning loop (2026-12-05)
 
 On the M3 stack (#25–#29). A learning run closes cases, drafts each one's pattern, approves confirmed attacks a simulated day later, promotes their patterns, and recalls them at rare-browser logins. A run without learning (`--learning off`) does none of it. The learning runs are dry: live runs wait until the whole app is built (M6), to keep the Meko quota for them.

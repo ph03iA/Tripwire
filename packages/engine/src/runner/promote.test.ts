@@ -89,6 +89,6 @@ test("npm run approve: a person approves a live learning run's draft once; other
   assert.deepEqual([k.status, k.review?.by, k.review?.memoryId, k.versions.draft.length], ["approved", verdict.by, memoryId(), 2]);
   assert.match(dry.promoted.get(memoryId()!)!.data, /^\[pattern\] Approved attack pattern from case acc_1/);
   const calls = JSON.stringify([...dry.calls]);
-  assert.equal(await reviewDraft(r, "acc_1", { ...verdict, approve: false }, dry, noWait), "case acc_1 was already approved by the person (npm run approve), so nothing changed");
+  assert.equal(await reviewDraft(r, "acc_1", { ...verdict, approve: false }, dry, noWait), "case acc_1 was already approved, by person (npm run approve), so nothing changed");
   assert.equal(JSON.stringify([...dry.calls]), calls, "no Meko call");
 });

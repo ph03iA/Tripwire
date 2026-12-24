@@ -4,7 +4,7 @@ import type { RunIndex } from "./run";
 
 /** Customers' logins with the same rare browser as a case: how many, on how many accounts, and how many a pattern matched. */
 export type Decoys = { accounts: number; logins: number; matched: number };
-/** A learned pattern at work (A6): the case it came from, its approval, and the login it stopped. */
+/** A learned pattern at work (A6): the case it came from, its approval, and the login it stopped. A customer's login that passed its code is no story. */
 export type RepeatStory = {
   source: Case;
   stop?: Decision; // the decision that closed the case
@@ -17,10 +17,11 @@ export function repeatStories(run: RunIndex): RepeatStory[] {
   return run.record.signals.filter((s) => s.type === "pattern_match").flatMap((signal) => {
     const link = patternBehind(run, signal.eventId);
     const event = run.event.get(signal.eventId);
-    if (!link || !event) return [];
+    const decision = run.decision.get(signal.eventId);
+    if (!link || !event || decision?.outcome === "passed") return [];
     const decoys = decoysOf(run, link.case);
     return [{ source: link.case, stop: run.decision.get(link.case.closedBy), memoryId: link.memoryId,
-      match: { signal, event, decision: run.decision.get(event.id) }, ...(decoys ? { decoys } : {}) }];
+      match: { signal, event, decision }, ...(decoys ? { decoys } : {}) }];
   });
 }
 
