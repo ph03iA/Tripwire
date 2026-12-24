@@ -34,4 +34,7 @@ export const hasClient = (e: TripwireEvent): e is ClientEvent => "deviceId" in e
 
 /** ISO time a number of minutes before the event. */
 export const minutesBefore = (e: TripwireEvent, minutes: number) => new Date(Date.parse(e.ts) - minutes * 60_000).toISOString();
+const MAX_CLIENT_TEXT = 200;
+/** Text the client wrote (its browser string), for a prompt: one quoted line of printable ASCII, cut short, so it can't pass for anything else. */
+export const clientText = (text: string) => JSON.stringify(text.slice(0, MAX_CLIENT_TEXT).replace(/[^\x20-\x7e]/g, "?"));
 export const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;

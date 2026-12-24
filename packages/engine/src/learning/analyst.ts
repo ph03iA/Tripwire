@@ -1,6 +1,7 @@
 import { type IndicatorKey, type Indicators, measuredKeys } from "./indicators.js";
 import { RARE_UA_SHARE } from "../agents/device.js";
 import type { Prompt } from "../agents/review.js";
+import { clientText } from "../agents/types.js";
 
 /**
  * The analyst agent (PRD L1): when a case closes, it picks the indicators that define a pattern from those code
@@ -16,7 +17,7 @@ const pct = (share: number) => `${(share * 100).toFixed(1)}%`;
 /** One line per measured indicator (or per key given), led by its key: what the model reads, and what the report shows the approver. */
 export function factLines(i: Indicators, keys = measuredKeys(i)): string[] {
   const line: Record<IndicatorKey, () => string> = {
-    browser: () => `browser: "${i.browser!.userAgent}", on ${pct(i.browser!.share)} of known devices`,
+    browser: () => `browser: ${clientText(i.browser!.userAgent)}, on ${pct(i.browser!.share)} of known devices`,
     spray: () => `spray: ${i.spray!.failedLogins} failed logins with that browser string on ${i.spray!.accounts} accounts over ${i.spray!.minutes} min, `
       + `a median ${i.spray!.medianGapS} s apart, in the hour before the close`,
     newDevice: () => "newDevice: the closing event came from a device the account had never used",

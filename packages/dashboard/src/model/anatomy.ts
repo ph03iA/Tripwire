@@ -81,6 +81,7 @@ export const POLICY_TEXT: Record<string, string> = {
   "policy.ai-cap": "Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
   "policy.ai-weak-cap":
     "It leans on weak signals from the agents' models, so it's allowed: a code needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more.",
+  "policy.block-floor": "The rules' own evidence is at BLOCK level, so a model can't allow it: it gets a one-time code.",
 };
 
 /** A quoted passage: a live one starts with its place in the document ("Section: Step-up policy > Actions by risk"). */

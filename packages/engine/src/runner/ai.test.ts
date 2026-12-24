@@ -117,7 +117,10 @@ test("AI decisions: the model decides wherever there is evidence, no evidence me
   const byModel = run.decisions.filter((d) => d.decidedBy === "scripted");
   assert.equal(calls, byModel.length);
   assert.ok(run.decisions.every((d) => d.decidedBy === "scripted" || d.guardrails?.[0] === "no evidence: allowed without a model call"));
-  assert.ok(byModel.every((d) => d.action === "ALLOW" && d.reasoning === "Looks like the owner." && d.rules !== undefined));
+  const floored = byModel.filter((d) => d.rules!.action === "BLOCK");
+  assert.ok(floored.length > 0 && floored.every((d) => d.action === "STEP_UP" && d.rulesApplied.at(-1) === "policy.block-floor"
+    && d.guardrails![0] === "ALLOW raised to STEP-UP: policy.block-floor"), "a model that allows everything can't allow what the rules would block");
+  assert.ok(byModel.filter((d) => !floored.includes(d)).every((d) => d.action === "ALLOW" && d.reasoning === "Looks like the owner."));
   assert.ok(byModel.some((d) => d.rules!.action !== "ALLOW"), "it overrode rules decisions");
   assert.ok(run.metrics!.prevented < rules.metrics!.prevented, "allowing everything lets attacks through: the decision really is the model's");
 });

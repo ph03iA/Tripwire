@@ -1,6 +1,6 @@
 import type { AgentName, RiskSignal, SignalType, TripwireEvent } from "../types.js";
 import { entitiesOf, WRITE_AT } from "./index.js";
-import { type Agent, rupees } from "./types.js";
+import { type Agent, clientText, rupees } from "./types.js";
 
 /**
  * The AI half of a detection agent (M2.5): its model reviews a batch of the events the agent handles and adds signals
@@ -31,7 +31,7 @@ export function reviewPrompt({ agent, events, readings, patterns, recalled = [] 
   const user = [
     `Pattern readings over your last hour of events:\n${patterns.join("\n") || "none"}`,
     ...(recalled.length ? [`Signals other agents shared earlier about these accounts, devices and payees:\n${recalled.map(recalledLine).join("\n")}`] : []),
-    `Batch of ${events.length} events, oldest first:\n${events.map(describe).join("\n")}`,
+    `Batch of ${events.length} events, oldest first:\n${events.map(withBrowser).join("\n")}`,
     `Rule readings (event rule score: evidence):\n${readings.map(readingLine).join("\n") || "none"}`,
   ].join("\n\n");
   return { system, user, schemaName: "batch_review", schema: reviewSchema(agent, events) };
@@ -55,11 +55,17 @@ function reviewSchema(agent: Agent, events: TripwireEvent[]) {
   return { type: "object", properties: { signals: { type: "array", items: signal } }, required: ["signals"], additionalProperties: false };
 }
 
-/** One line per event, with what a fraud analyst would look at. */
+/**
+ * One line per event, with what a fraud analyst would look at. It leaves out the browser string, the one free-text field
+ * a request carries (the rest are IDs, addresses and fixed values), because the decision agent's prompt uses this line.
+ */
 export function describe(e: TripwireEvent): string {
-  const client = "deviceId" in e ? ` | ip ${e.ip} ${e.geo.city},${e.geo.country} device ${e.deviceId} ua "${e.userAgent}"` : "";
+  const client = "deviceId" in e ? ` | ip ${e.ip} ${e.geo.city},${e.geo.country} device ${e.deviceId}` : "";
   return `${e.id} ${e.ts.slice(0, 19).replace("T", " ")} ${e.accountId} ${e.kind} ${details(e)}${client}`;
 }
+
+/** The detection agents' models also read the browser string, to link events across accounts. */
+const withBrowser = (e: TripwireEvent) => ("userAgent" in e ? `${describe(e)} ua ${clientText(e.userAgent)}` : describe(e));
 
 type Of<K extends TripwireEvent["kind"]> = Extract<TripwireEvent, { kind: K }>;
 const DETAILS: { [K in TripwireEvent["kind"]]: (e: Of<K>) => string } = {
@@ -97,6 +103,10 @@ export function checkReview(json: unknown, agent: Agent, events: TripwireEvent[]
   return { proposed: problems.length ? [] : (signals as Proposed[]), problems };
 }
 
+const MAX_EVIDENCE = 200;
+/** A model's evidence as one short line: other agents' prompts list it, and a line break could pass for another signal there. */
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, MAX_EVIDENCE);
+
 /** Marks a signal an agent's model added, as opposed to one of its rules. */
 export const isAiSignal = (s: RiskSignal) => s.ruleId.includes(".ai-review.");
 
@@ -121,6 +131,6 @@ export function aiSignals(agent: AgentName, proposed: Proposed[], events: Tripwi
     .map((p) => {
       const e = byId.get(p.eventId)!;
       return { agent, ruleId: `${agent}.ai-review.${p.type}`, type: p.type, score: p.score, accountId: e.accountId, eventId: e.id, eventKind: e.kind,
-        ts: e.ts, entities: entitiesOf(e), evidence: p.evidence.trim() };
+        ts: e.ts, entities: entitiesOf(e), evidence: oneLine(p.evidence) };
     });
 }

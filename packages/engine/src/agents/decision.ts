@@ -27,6 +27,7 @@ export type Verdict = {
   used: RiskSignal[]; // the strongest signal of each type, strongest first
   capped: boolean; // the action was lowered, for the reason in `cap`
   cap?: Cap;
+  floor?: true; // a model's ALLOW was raised to a STEP-UP: the rules alone would block (judgment.ts)
   reasoning: string;
 };
 
@@ -109,6 +110,13 @@ export const CAP_REASON: Record<Cap, string> = {
   ai: " Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
   "ai-weak": " It leans on weak signals from the agents' models, so it's allowed: a code needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more.",
 };
+
+/** Why a model's ALLOW became a code: what talks a model round, a crafted request included, can't undo the rules' block. */
+export const FLOOR_REASON = " The rules' own evidence is at BLOCK level, so a model can't allow it: it gets a one-time code.";
+
+/** The policy rule behind a verdict, as the record and the dashboard name it. */
+export const policyRule = (v: Verdict): string =>
+  v.floor ? "policy.block-floor" : v.cap ? `policy.${v.cap}-cap` : `policy.${v.action.toLowerCase().replace("_", "-")}`;
 
 function reasoningFor(e: TripwireEvent, action: Action, risk: number, used: RiskSignal[], cap: Cap | undefined): string {
   if (used.length === 0) return `${LABEL[action]}: no risk signals visible for the account, its device, IP or payee in the last 72 hours.`;
