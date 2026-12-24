@@ -1,20 +1,20 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Weighed } from "../agents/decision.js";
 import { checkJudgment, type Judgment, type JudgmentInput, judgmentPrompt, keyOf, type Knowledge } from "../agents/judgment.js";
 import { ConfigError } from "../config.js";
 import { KNOWLEDGE_DIR, playbookFiles, POLICY_FILE } from "../knowledge/upload.js";
 import { overBudget, usedToday } from "../llm/budget.js";
 import { isLastingFailure, type LlmClient, type TokenUsage } from "../llm/client.js";
 import type { ModelSpec } from "../llm/models.js";
-import type { RiskSignal } from "../types.js";
 
 /** What asking the decision agent's models produced. Without a judgment, the rules decide, and `fallback` says why. */
 export type DecideResult = {
-  judgment?: Judgment; signals: RiskSignal[]; model?: string; calls: number; tokens?: TokenUsage; fallback?: string;
+  judgment?: Judgment; signals: Weighed[]; model?: string; calls: number; tokens?: TokenUsage; fallback?: string;
   needMore?: { entity: string; found: number };
 };
 /** `lookup` runs the one extra search a judgment may ask for, and returns what it found. */
-export type Decider = (input: JudgmentInput, lookup: (entity: string) => Promise<RiskSignal[]>) => Promise<DecideResult>;
+export type Decider = (input: JudgmentInput, lookup: (entity: string) => Promise<Weighed[]>) => Promise<DecideResult>;
 
 /** The step-up policy and the playbooks from knowledge/, the same documents uploaded to the knowledge base. */
 export const localKnowledge = (): Knowledge => ({
@@ -59,7 +59,7 @@ export function llmDecider({ client, models, knowledge, canUse = fitsToday }: {
 }
 
 async function decideWith(client: LlmClient, model: ModelSpec, input: JudgmentInput, knowledge: Knowledge,
-  lookup: (entity: string) => Promise<RiskSignal[]>): Promise<DecideResult> {
+  lookup: (entity: string) => Promise<Weighed[]>): Promise<DecideResult> {
   const first = await askTwice(client, model, input, knowledge);
   if (!first.judgment?.needMore) return { ...first, signals: input.signals, model: model.name };
   const entity = first.judgment.needMore;

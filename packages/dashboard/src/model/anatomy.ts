@@ -1,4 +1,4 @@
-import type { AgentName, Case, Decision, Denial, RiskSignal, SignalType, TripwireEvent } from "../engine";
+import type { AgentName, Case, Decision, Denial, Retrieval, RiskSignal, SignalType, TripwireEvent } from "../engine";
 import { BLOCK_AT, STEP_UP_AT } from "./overview";
 import { signalKey, type RunIndex } from "./run";
 
@@ -7,7 +7,8 @@ export type UsedSignal = {
   agent: AgentName;
   ruleId: string;
   type: SignalType;
-  score: number;
+  score: number; // as the decision weighed it
+  base?: number; // the rule's own score, when a loss had boosted it (L7)
   evidence: string;
   eventId: string;
   memoryId?: string; // its Meko memory, in an ON or dry run
@@ -39,7 +40,7 @@ export function riskSegments(scores: number[]): { from: number; to: number }[] {
 export function decisionAnatomy(run: RunIndex, eventId: string): Anatomy | undefined {
   const [event, decision] = [run.event.get(eventId), run.decision.get(eventId)];
   if (!event || !decision) return undefined;
-  const signals = decision.signalsUsed.flatMap((key) => usedSignal(run, key)).sort((a, b) => b.score - a.score);
+  const signals = decision.signalsUsed.flatMap((key) => usedSignal(run, decision, key)).sort((a, b) => b.score - a.score);
   const segments = riskSegments(signals.map((s) => s.score));
   const used = signals.map((s, i) => ({ ...s, ...segments[i]! }));
   const matched = used.find((s) => s.type === "pattern_match");
@@ -56,17 +57,21 @@ export function decisionAnatomy(run: RunIndex, eventId: string): Anatomy | undef
 }
 
 /** A signal the decision used: the shared one, or the agent's own finding when it stayed below the sharing bar. */
-function usedSignal(run: RunIndex, key: string): Omit<UsedSignal, "from" | "to">[] {
+function usedSignal(run: RunIndex, { boosted }: Decision, key: string): Omit<UsedSignal, "from" | "to">[] {
   const shared: RiskSignal | undefined = run.signal.get(key);
-  if (shared) return [{ key, agent: shared.agent, ruleId: shared.ruleId, type: shared.type, score: shared.score, evidence: shared.evidence, eventId: shared.eventId,
-    ...(shared.memoryId ? { memoryId: shared.memoryId } : {}) }];
-  const f = run.findings.get(key.slice(0, key.indexOf("/")))?.find((x) => signalKey(x) === key);
-  return f ? [{ key, agent: f.agent, ruleId: f.ruleId, type: f.type, score: f.score, evidence: f.evidence, eventId: f.eventId }] : [];
+  const s = shared ?? run.findings.get(key.slice(0, key.indexOf("/")))?.find((x) => signalKey(x) === key);
+  if (!s) return [];
+  const weighed = boosted?.[key];
+  return [{ key, agent: s.agent, ruleId: s.ruleId, type: s.type, evidence: s.evidence, eventId: s.eventId, ...(weighed ? { score: weighed, base: s.score } : { score: s.score }),
+    ...(shared?.memoryId ? { memoryId: shared.memoryId } : {}) }];
 }
 
-/** The approved pattern behind a pattern_match: the device agent's pattern search names the memory it matched (A6). */
+/** An agent's search for approved patterns (A6). The decision agent searches the same datapack, for passages to quote. */
+export const isPatternSearch = (r: Retrieval) => r.tool === "knowledgebase_search" && r.agent !== "tripwire:decision";
+
+/** The approved pattern behind a pattern_match: the pattern search on its event names the memory it matched (A6). */
 export function patternBehind(run: RunIndex, eventId: string): PatternLink | undefined {
-  const search = (run.record.retrievals ?? []).find((r) => r.eventId === eventId && r.agent === "tripwire:device" && r.usedIds.length > 0);
+  const search = (run.record.retrievals ?? []).find((r) => r.eventId === eventId && isPatternSearch(r) && r.usedIds.length > 0);
   const memoryId = search?.usedIds[0];
   const k = memoryId === undefined ? undefined : (run.record.cases ?? []).find((c) => c.review?.memoryId === memoryId);
   return k && memoryId ? { case: k, memoryId } : undefined;
@@ -79,6 +84,7 @@ export const POLICY_TEXT: Record<string, string> = {
   "policy.allow": `risk under ${STEP_UP_AT} is allowed`,
   "policy.travel-cap": "The only risk is travel, on a device in the account's profile, so it's capped at STEP-UP.",
   "policy.ai-cap": "Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
+  "policy.boost-cap": "Without the boost its rules got after a loss, the signals don't reach 0.8, so it's capped at STEP-UP.",
   "policy.probation-cap": "Without the learned pattern, which is still on probation, the other signals don't reach 0.8, so it's capped at STEP-UP.",
   "policy.answered-cap": "The device has passed a one-time code on the account, and the signals since then don't reach 0.8, so it's capped at STEP-UP.",
   "policy.ai-weak-cap":

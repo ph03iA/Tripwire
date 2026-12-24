@@ -47,6 +47,27 @@ What it shows:
 
 What it doesn't show: no attacker here ever passes a code. One who does, with a hijacked phone number or a code talked out of the customer, is let back in, and the signals up to that code can no longer block them. Those signals still ask for a new code at every sensitive action.
 
+### Part 3: learning from misses
+
+Before, only a login could match a learned pattern, and a loss taught the rules nothing. Now a pattern also comes back by a payee or by a sequence of events (PRD A6). When a customer reports a loss, each rule that had a signal on it weighs 0.2 more, until a customer passes a code that only the boost asked for (L7).
+
+| Seed | Chains stopped (of 9) | Caught early | BLOCKs on legit events | Codes on legit events | Rule boosted after a loss | Until a customer passed a code | Pattern searches (browser + payee + sequence) | Knowledge-base searches |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 42 | 8 | 6 | 2 | 33 → 34 | `device.new-device` | 24 h later | 7 + 24 + 0 | 91 → 112 |
+| 101 | 9 | 7 | 4 | 27 | no loss | | 9 + 20 + 0 | 80 → 94 |
+| 102 | 8 | 6 | 2 | 25 → 26 | `device.new-device` | 34 h later | 8 + 15 + 0 | 76 → 88 |
+| 103 | 8 | 6 | 0 | 38 → 39 | `device.new-device` | 5 h later | 10 + 13 + 0 | 100 → 110 |
+| 104 | 8 | 6 | 7 | 36 → 37 | `device.new-device` | 1.5 h later | 11 + 13 + 0 | 98 → 109 |
+| 105 | 8 | 6 | 0 | 32 → 33 | `device.new-device` | 26 h later | 12 + 11 + 0 | 86 → 96 |
+
+What it shows:
+- **On these streams it costs one customer's code per loss, and catches nothing more.** The one chain that gets through, s4-1, had a single signal: a device new to the account (0.4). Boosted to 0.6, that rule asks the next customer who pays from a new device for a code. They pass it, and the boost is undone. That's the only decision that changes on any seed.
+- **The ring's mule account does come back, but its device is refused first.** After a payee pattern is approved, the ring pays the same account from 2 to 4 more victims on every seed. All those payments come from the device the first stop locked, so none gets as far as the pattern. It would count against a ring that changes devices.
+- **No sequence pattern is approved.** Every draft that counts on one comes from a case that closed on a BLOCK. s3's device never comes back, and the rest are customers', which are rejected or wait for a person.
+- **The cost is 10 to 21 more knowledge-base searches a run.** Memory searches don't change. With Meko OFF, nothing changes.
+
+So what these two are for shows only on hand-built streams, in `runner/replay.test.ts`: a second victim's payment to the same mule account from another device, and a second attacker that gets a code only because of the boost.
+
 ## Seed 42, M3: the learning loop (2026-12-05)
 
 On the M3 stack (#25–#29). A learning run closes cases, drafts each one's pattern, approves confirmed attacks a simulated day later, promotes their patterns, and recalls them at rare-browser logins. A run without learning (`--learning off`) does none of it. The learning runs are dry: live runs wait until the whole app is built (M6), to keep the Meko quota for them.

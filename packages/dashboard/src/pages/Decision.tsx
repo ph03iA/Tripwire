@@ -179,6 +179,7 @@ function Signals({ run, a, to }: Ctx) {
                 <p className="signal__evidence">{s.evidence}</p>
                 <p className="signal__meta muted">
                   <Origin run={run} s={s} a={a} to={to} />
+                  {s.base !== undefined && ` · its rule's ${fmtRisk(s.base)}, boosted after a loss`}
                   {s.memoryId && ` · Meko memory ${s.memoryId}`}
                 </p>
               </div>

@@ -1,4 +1,4 @@
-/* The patterns page (U4, L3): the drafts waiting for a person, the library of approved patterns, and the rejected drafts. */
+/* The patterns page (U4, L3): the drafts waiting for a person, the library of approved patterns, the rejected drafts, and the rules a loss boosted. */
 
 /* approved · waiting · rejected, as a spec sheet's big numbers */
 .tally {
@@ -232,12 +232,18 @@
   margin-top: 4px;
 }
 
-/* ---------- rejected ---------- */
-.rejected {
+/* ---------- one line each: rejected drafts, boosted rules ---------- */
+.boosts__what {
+  max-width: 70ch;
+  margin-bottom: 24px;
+  line-height: 1.6;
+}
+
+.entries {
   border-top: 1px solid var(--hairline);
 }
 
-.rejected__row {
+.entries__row {
   display: grid;
   grid-template-columns: 110px minmax(0, 1.3fr) minmax(0, 1fr) auto;
   align-items: baseline;
@@ -255,7 +261,7 @@
 
 @media (max-width: 760px) {
   .facts__row,
-  .rejected__row {
+  .entries__row {
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }

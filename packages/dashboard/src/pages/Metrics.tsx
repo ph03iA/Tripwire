@@ -273,7 +273,7 @@ function MekoDid({ on, sides }: { on: RunIndex; sides: Sides }) {
         </Did>
         {on.record.learning && (
           <Did label="Learned patterns" n={fmtCount(u.patterns)}>
-            approved · {count(u.matched, "login")} matched ·{" "}
+            approved · {count(u.matched, "event")} matched ·{" "}
             <a className="link" href={href({ runId: on.record.runId, page: { name: "patterns" } })}>see the patterns</a>
           </Did>
         )}

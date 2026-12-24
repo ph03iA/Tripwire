@@ -31,6 +31,15 @@ export type Agent = {
 
 export type ClientEvent = TripwireEvent & Client;
 export const hasClient = (e: TripwireEvent): e is ClientEvent => "deviceId" in e;
+/** A payment or credential change: what a stop guards on its account (R2), and what can complete a learned sequence (A6). */
+export const isGuarded = (e: TripwireEvent) => e.kind === "transaction" || e.kind === "account_change" || e.kind === "password_reset";
+
+/**
+ * The rule behind an agent's match of a learned pattern (A6). The match needs the run's approved patterns, so the runner
+ * makes it (runner/cases.ts). A pattern still on probation has its own rule: on its own it can't lead to a BLOCK (L6).
+ */
+export const patternRule = (agent: AgentName, proven: boolean) => `${agent}.pattern-${proven ? "match" : "probation"}`;
+export const onProbation = (s: RiskSignal) => s.ruleId.endsWith(".pattern-probation");
 
 /** ISO time a number of minutes before the event. */
 export const minutesBefore = (e: TripwireEvent, minutes: number) => new Date(Date.parse(e.ts) - minutes * 60_000).toISOString();

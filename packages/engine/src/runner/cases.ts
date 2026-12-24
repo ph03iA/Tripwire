@@ -1,12 +1,11 @@
-import { PATTERN_RULE, RARE_UA_SHARE } from "../agents/device.js";
-import { type Finding, hasClient } from "../agents/types.js";
+import { type Finding, hasClient, isGuarded, patternRule } from "../agents/types.js";
 import { type CaseFacts, factLines, patternText } from "../learning/analyst.js";
-import { type IndicatorKey, type Known, matchesLogin, measureCase, wouldHaveMatched } from "../learning/indicators.js";
+import { caseEvents, type IndicatorKey, type Known, measureCase, type Pattern, wouldHaveMatched } from "../learning/indicators.js";
+import { type PatternRecall, RECALLS } from "../learning/recall.js";
 import type { TokenUsage } from "../llm/client.js";
 import type { Retrieval } from "../signals/meko.js";
-import type { RiskSignal, TripwireEvent } from "../types.js";
+import type { AgentName, RiskSignal, TripwireEvent } from "../types.js";
 import type { Analyst, AnalystResult } from "./analyst.js";
-import { isGuarded } from "./outcomes.js";
 
 /** A review (L3): Tripwire's own, from evidence, or a person's on the dashboard or with `npm run approve`. Approving adds the promoted memory. */
 export type CaseReview = { at: string; by: string; reason?: string; memoryId?: string; approvalConversation?: string };
@@ -18,7 +17,7 @@ export type Standing = "probation" | "proven" | "retired";
 export type Case = CaseFacts & {
   keys: IndicatorKey[];
   title: string;
-  wouldHaveMatched: string[]; // logins on other accounts, up to the close, that the pattern would have matched: what the approver sees (L3)
+  wouldHaveMatched: string[]; // events on other accounts, up to the close, that the pattern would have matched: what the approver sees (L3)
   draftedBy: string; // the model, or "template"
   fallback?: string; // why the template drafted when a model was asked
   modelCalls?: number;
@@ -27,8 +26,8 @@ export type Case = CaseFacts & {
   waits?: string; // why a draft was left to a person
   review?: CaseReview;
   standing?: Standing; // an approved pattern's
-  provenBy?: string; // the login it matched whose code failed
-  retiredBy?: string; // the login it matched whose owner passed the code
+  provenBy?: string; // the event it matched whose code failed
+  retiredBy?: string; // the event it matched whose owner passed the code
   versions: { draft: string[]; report: string[] }; // the artifacts' content hashes, oldest first: each review adds a draft (L2)
 };
 
@@ -37,8 +36,10 @@ export type FileArtifact = (accountId: string, filename: string, contentType: st
 /** Promotes a pattern (L4): its memory's ID, and the approval conversation the memory is linked to. */
 export type Approval = { memoryId: string; approvalConversation: string };
 export type Approve = (accountId: string, text: string) => Promise<Approval>;
-/** A6: searches the run's patterns datapack for approved patterns; the retrieval's returnedIds are their memory IDs. */
-export type SearchPatterns = (e: TripwireEvent, query: string) => Promise<Retrieval>;
+/** A6: an agent searches the run's patterns datapack for approved patterns; the retrieval's returnedIds are their memory IDs. */
+export type SearchPatterns = (agent: AgentName, e: TripwireEvent, query: string) => Promise<Retrieval>;
+/** An agent's match of an approved pattern. */
+export type Match = Finding & { agent: AgentName };
 
 export type Cases = {
   /** After each event: a stop closes its account's case, and a payment that went through is reported a simulated day later. */
@@ -47,8 +48,8 @@ export type Cases = {
   due(ts?: string): Promise<void>;
   /** A blocked device came back to its account and answered its recovery code at `e` (R2): what that says about the BLOCK. */
   recovered(blockedId: string, e: TripwireEvent): Promise<void>;
-  /** A6, before the agents' findings are shared: the device agent's match of an approved pattern at a successful login on a rare browser string. */
-  recall(e: TripwireEvent): Promise<Finding | undefined>;
+  /** A6, before the agents' findings are shared: an agent's match of an approved pattern, by its browser, payee or sequence (learning/recall.ts). */
+  recall(e: TripwireEvent): Promise<Match | undefined>;
   /** Whether a decision still weighs a signal: not once the pattern behind it is retired (L6). */
   counts(s: RiskSignal): boolean;
 };
@@ -73,6 +74,7 @@ type TrackerDeps = {
   search: SearchPatterns;
   code(eventId: string): boolean | undefined; // whether the one-time code for an event was passed, once it's answered
   reportsLoss(e: TripwireEvent): boolean; // whether the world will report a payment that went through as money lost
+  missed(e: TripwireEvent, events: TripwireEvent[], at: string): void; // a reported loss, with its account's events in the hour up to it (L7)
   known: Known;
   progress?: (line: string) => void;
 };
@@ -81,18 +83,18 @@ type TrackerDeps = {
  * A learning run's cases (L1–L4, L6), one per account at most. A case closes at the account's first stop on a successful
  * login or a payment or credential change, or when money leaves it: the world reports a payment that went through a
  * simulated day later, as a chargeback would. Code measures the case, the analyst drafts its pattern, and code counts
- * the logins the pattern would have matched. The draft and the incident report are filed as artifacts, never as memories
+ * the events the pattern would have matched. The draft and the incident report are filed as artifacts, never as memories
  * (R8). A failed code or a reported loss confirms the case, so Tripwire approves its pattern at once, on probation;
  * every other draft waits for a person, unless the blocked device comes back: its recovery code confirms the case, or
- * rejects it when the owner passes. An approved pattern that Meko recalls at a later login counts only if this run
+ * rejects it when the owner passes. An approved pattern that Meko recalls at a later event counts only if this run
  * approved it and hasn't retired it, and only on what's visible there (A6).
  */
-export function caseTracker({ analyst, file, approve, search, code, reportsLoss, known, progress }: TrackerDeps): Cases & { cases: Case[] } {
+export function caseTracker({ analyst, file, approve, search, code, reportsLoss, missed, known, progress }: TrackerDeps): Cases & { cases: Case[] } {
   const seen: TripwireEvent[] = []; // every stored event, in order
   const lost: { e: TripwireEvent; reportedAt: number }[] = []; // payments that went through, in time order, until the world reports them
   const closed = new Set<string>();
   const cases: Case[] = [];
-  const matches = new Map<string, Case>(); // login → the case whose pattern it matched
+  const matches = new Map<string, Case>(); // event → the case whose pattern it matched
 
   async function close(e: TripwireEvent, reason: Case["reason"], closedAt: string) {
     if (closed.has(e.accountId)) return;
@@ -101,14 +103,15 @@ export function caseTracker({ analyst, file, approve, search, code, reportsLoss,
     const indicators = measureCase(e, events, known);
     const facts: CaseFacts = { accountId: e.accountId, closedBy: e.id, closedAt, reason, indicators };
     const { draft, ...drafting } = await analyst(facts);
-    const matched = wouldHaveMatched({ keys: draft.keys, indicators }, e, events, known);
-    const { evidence, waits } = confirm(e, reason, matched);
+    const pattern: Pattern = { keys: draft.keys, indicators };
+    const matched = wouldHaveMatched(pattern, e, events, known);
+    const { evidence, waits } = confirm(e, reason, pattern, matched);
     const kase: Case = { ...facts, keys: draft.keys, title: draft.title, wouldHaveMatched: matched, ...draftedWith(drafting), status: "draft",
       ...(waits && { waits }), versions: { draft: [], report: [] } };
     cases.push(kase);
     await fileDraft(kase, file);
     kase.versions.report.push(await file(e.accountId, `case-${e.accountId}-report.md`, "text/markdown", reportText(kase, draft.report)));
-    progress?.(`case ${e.accountId} closed at ${e.id} (${reason}): ${draft.keys.join(", ")}; it would have matched ${matched.length} other login(s)`);
+    progress?.(`case ${e.accountId} closed at ${e.id} (${reason}): ${draft.keys.join(", ")}; it would have matched ${matched.length} event(s) on other accounts`);
     await approveOn(kase, evidence, closedAt);
   }
 
@@ -120,35 +123,54 @@ export function caseTracker({ analyst, file, approve, search, code, reportsLoss,
   }
 
   /** L3: the outcome that confirms a case as it closes, or why its draft waits for a person. */
-  function confirm(e: TripwireEvent, reason: Case["reason"], matched: string[]): Confirmation {
+  function confirm(e: TripwireEvent, reason: Case["reason"], pattern: Pattern, matched: string[]): Confirmation {
     const failed = code(e.id) === false;
     if (reason === "stopped" && !failed) return { waits: UNCONFIRMED };
-    return unlessOwners(matched, failed ? `code failed at ${e.id}` : `loss reported for ${e.id}`);
+    return unlessTooBroad(pattern, matched, failed ? `code failed at ${e.id}` : `loss reported for ${e.id}`);
   }
 
-  /** Evidence confirms a case, but not a pattern that would have matched an owner's login. */
-  function unlessOwners(matched: string[], evidence: string): Confirmation {
+  /** Evidence confirms a case, but not a pattern that would have matched an owner's event, nor a sequence other accounts already followed. */
+  function unlessTooBroad(pattern: Pattern, matched: string[], evidence: string): Confirmation {
     const owners = matched.find(ownerPassed);
-    return owners ? { waits: `its pattern would have matched ${owners}, whose owner passed a code` } : { evidence };
+    if (owners) return { waits: `its pattern would have matched ${owners}, whose owner passed a code` };
+    const everyday = pattern.keys.includes("sequence") && matched.length > 0;
+    return everyday ? { waits: `its pattern counts on a sequence, and would have matched ${matched.length} event(s) on other accounts` } : { evidence };
   }
 
-  /** Whether the device behind a login has passed a one-time code on its account: the owner's, then. */
-  function ownerPassed(loginId: string): boolean {
-    const login = seen.find((e) => e.id === loginId)!;
-    return seen.some((e) => e.accountId === login.accountId && hasClient(e) && hasClient(login) && e.deviceId === login.deviceId && code(e.id) === true);
+  /** Whether the device behind an event has passed a one-time code on its account: the owner's, then. */
+  function ownerPassed(eventId: string): boolean {
+    if (code(eventId) === true) return true;
+    const own = seen.find((e) => e.id === eventId)!;
+    return seen.some((e) => e.accountId === own.accountId && hasClient(e) && hasClient(own) && e.deviceId === own.deviceId && code(e.id) === true);
   }
 
   /**
-   * L6: the code on a matched login answers for the pattern: its own, or a blocked one's recovery code. A failed one
+   * L6: the code on a matched event answers for the pattern: its own, or a blocked one's recovery code. A failed one
    * proves the pattern, and one the owner passed retires it.
    * shortcut: one passed code retires a pattern, right while no code lies (R3); with real customers, wait for a few.
    */
-  async function answerFor(loginId: string, codeId = loginId) {
-    const [k, passed] = [matches.get(loginId), code(codeId)];
+  async function answerFor(eventId: string, codeId = eventId) {
+    const [k, passed] = [matches.get(eventId), code(codeId)];
     if (!k || passed === undefined || (!passed && k.standing === "proven")) return;
-    Object.assign(k, passed ? { standing: "retired", retiredBy: loginId } : { standing: "proven", provenBy: loginId });
+    Object.assign(k, passed ? { standing: "retired", retiredBy: eventId } : { standing: "proven", provenBy: eventId });
     await fileDraft(k, file);
     progress?.(`the pattern of case ${k.accountId} is ${k.standing}: the code at ${codeId} was ${passed ? "passed" : "failed"}`);
+  }
+
+  /** One kind's search at an event, and the approved pattern it matches, a proven one first. */
+  async function recallBy(kind: PatternRecall, e: TripwireEvent): Promise<Match | undefined> {
+    const held = cases.filter((c) => c.status === "approved" && c.standing !== "retired" && c.keys.includes(kind.key));
+    const query = held.length > 0 ? kind.query(e, held, known) : undefined;
+    if (!query) return undefined;
+    const agent = kind.agent(e);
+    const r = await search(agent, e, query);
+    const matching = r.returnedIds.flatMap((id) => held.find((c) => c.review?.memoryId === id) ?? []).filter((c) => kind.matches(c, e, seen, known));
+    const k = matching.find((c) => c.standing === "proven") ?? matching[0];
+    if (!k) return undefined;
+    r.usedIds = [k.review!.memoryId!];
+    matches.set(e.id, k);
+    return { agent, ruleId: patternRule(agent, k.standing === "proven"), ...PATTERN_MATCH,
+      evidence: `matches the pattern approved from case ${k.accountId} (memory ${k.review!.memoryId}): ${k.title}` };
   }
 
   return {
@@ -163,7 +185,9 @@ export function caseTracker({ analyst, file, approve, search, code, reportsLoss,
       const now = ts === undefined ? Infinity : Date.parse(ts);
       while (lost.length > 0 && lost[0]!.reportedAt <= now) {
         const { e, reportedAt } = lost.shift()!;
-        await close(e, "money lost", new Date(reportedAt).toISOString());
+        const at = new Date(reportedAt).toISOString();
+        missed(e, caseEvents(seen, e), at);
+        await close(e, "money lost", at);
       }
     },
     async recovered(blockedId, e) {
@@ -175,7 +199,7 @@ export function caseTracker({ analyst, file, approve, search, code, reportsLoss,
         await reviewCase(k, { approve: false, at: e.ts, by: TRIPWIRE, reason }, { approve, file });
         return progress?.(`case ${k.accountId} rejected by ${TRIPWIRE}: ${reason}`);
       }
-      const { evidence, waits } = unlessOwners(k.wouldHaveMatched, `recovery code failed at ${e.id}`);
+      const { evidence, waits } = unlessTooBroad(k, k.wouldHaveMatched, `recovery code failed at ${e.id}`);
       if (waits) {
         k.waits = waits;
         await fileDraft(k, file);
@@ -183,16 +207,11 @@ export function caseTracker({ analyst, file, approve, search, code, reportsLoss,
       await approveOn(k, evidence, e.ts);
     },
     async recall(e) {
-      if (e.kind !== "login" || !e.success || known.share(e.userAgent) >= RARE_UA_SHARE) return undefined; // where device.rare-ua fires
-      const r = await search(e, `approved attack pattern: browser "${e.userAgent}", with failed logins on many accounts`);
-      const matching = r.returnedIds.flatMap((id) => cases.find((c) => c.review?.memoryId === id) ?? [])
-        .filter((c) => c.standing !== "retired" && matchesLogin(c, e, seen, known));
-      const k = matching.find((c) => c.standing === "proven") ?? matching[0];
-      if (!k) return undefined;
-      r.usedIds = [k.review!.memoryId!];
-      matches.set(e.id, k);
-      const ruleId = k.standing === "proven" ? PATTERN_RULE.proven : PATTERN_RULE.probation;
-      return { ruleId, ...PATTERN_MATCH, evidence: `matches the pattern approved from case ${k.accountId} (memory ${k.review!.memoryId}): ${k.title}` };
+      for (const kind of RECALLS) {
+        const match = await recallBy(kind, e);
+        if (match) return match;
+      }
+      return undefined;
     },
     counts: (s) => s.type !== PATTERN_MATCH.type || matches.get(s.eventId)?.standing !== "retired",
   };
@@ -206,16 +225,17 @@ const draftedWith = ({ model, calls, tokens, fallback }: Omit<AnalystResult, "dr
   ...(calls > 0 && { modelCalls: calls }), ...(tokens && { tokens }) });
 
 /**
- * L3, L4: a draft is reviewed once. Approving promotes its pattern, proven unless the verdict says otherwise: a person's
- * word needs no probation. Rejecting only marks it. Either way a new version of the draft is filed (L2). A case already
- * reviewed is left as it is, and false comes back.
+ * L3, L4: a draft is reviewed once. Approving promotes its pattern. A person's word needs no probation, unless the
+ * pattern would have matched events on other accounts: those may be customers', so it earns its BLOCK first (L6).
+ * Rejecting only marks it. Either way a new version of the draft is filed (L2). A case already reviewed is left as it
+ * is, and false comes back.
  */
 export async function reviewCase(k: Case, v: ReviewVerdict, { approve, file }: { approve: Approve; file: FileArtifact }): Promise<boolean> {
   if (k.status !== "draft") return false;
   const approval = v.approve ? await approve(k.accountId, patternText(k)) : undefined;
   k.status = v.approve ? "approved" : "rejected";
   k.review = { at: v.at, by: v.by, ...(v.reason && { reason: v.reason }), ...approval };
-  if (v.approve) k.standing = v.standing ?? "proven";
+  if (v.approve) k.standing = v.standing ?? (k.wouldHaveMatched.length > 0 ? "probation" : "proven");
   delete k.waits;
   await fileDraft(k, file);
   return true;
@@ -238,6 +258,6 @@ function reportText(k: Case, report: string): string {
   const matched = k.wouldHaveMatched.length ? `: ${k.wouldHaveMatched.join(", ")}` : "";
   return [`# ${k.title}`, "", `Case ${k.accountId}, closed at ${k.closedAt} by ${k.closedBy} (${k.reason}).`, "", report, "", "## Measured by code",
     ...factLines(k.indicators).map((l) => `- ${l}`), "",
-    `The pattern (${k.keys.join(", ")}) would have matched ${k.wouldHaveMatched.length} login(s) on other accounts before the close${matched}.`,
+    `The pattern (${k.keys.join(", ")}) would have matched ${k.wouldHaveMatched.length} event(s) on other accounts before the close${matched}.`,
     `Drafted by ${k.draftedBy === "template" ? "the template" : k.draftedBy}. No agent uses it unless it's approved (L3).`, ""].join("\n");
 }

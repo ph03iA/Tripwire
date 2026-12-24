@@ -4,7 +4,7 @@ import type { RunIndex } from "./run";
 
 /** Customers' logins with the same rare browser as a case: how many, on how many accounts, and how many a pattern matched. */
 export type Decoys = { accounts: number; logins: number; matched: number };
-/** A learned pattern at work (A6): the case it came from, its approval, and the login it stopped. A customer's login that passed its code is no story. */
+/** A learned pattern at work (A6): the case it came from, its approval, and the event it stopped. A customer who passed the code is no story. */
 export type RepeatStory = {
   source: Case;
   stop?: Decision; // the decision that closed the case
@@ -25,9 +25,9 @@ export function repeatStories(run: RunIndex): RepeatStory[] {
   });
 }
 
-/** Customers' successful logins with the case's rare browser (ground truth): the pattern came back to them too, and must not match. */
+/** Customers' successful logins with a browser pattern's rare browser (ground truth): the pattern came back to them too, and must not match. */
 export function decoysOf(run: RunIndex, k: Case): Decoys | undefined {
-  const ua = k.indicators.browser?.userAgent;
+  const ua = k.keys.includes("browser") && k.indicators.browser?.userAgent;
   if (!ua) return undefined;
   const logins = run.events.filter((e) => e.kind === "login" && e.success && e.userAgent === ua && !run.label.get(e.id)?.attack);
   const matched = logins.filter((e) => (run.findings.get(e.id) ?? []).some((f) => f.type === "pattern_match")).length;

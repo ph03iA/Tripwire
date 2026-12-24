@@ -123,7 +123,7 @@ Tripwire learns by itself, only from outcomes it can see. Each part is its own P
 | --- | --- |
 | ✅ Approval by evidence: a failed code or a reported loss approves a case's pattern, on probation, and later codes prove it or retire it. The stand-in that approved drafts from the labels is gone (2026-12-25) | L3, L6 |
 | ✅ Recovery codes: a blocked device back on the same account gets a code, so a wrong block is undone and a right one is confirmed. A passed code also answers for the signals before it, so they can't block the owner again | R2, C2, L3 |
-| Learning from misses: payee and sequence patterns, and a temporary boost for the rules that fired on a reported loss | A6, L6 |
+| ✅ Learning from misses: patterns also come back by payee and by sequence, and a reported loss boosts the rules that saw it until a customer passes a code the boost asked for. On these streams it costs one customer's code per loss and catches nothing more | A6, L6, L7 |
 | Meko's Self-learning measures and fixes the playbook searches, if a small live check (K12, asked first) passes | U9 |
 
 ### M6 Evaluation and docs (Jan 4–10)
@@ -131,7 +131,7 @@ Tripwire learns by itself, only from outcomes it can see. Each part is its own P
 | Task | Req |
 | --- | --- |
 | M3's live learning run of seed 42 with the rules: the first run of the live batch, when the owner says. It checks M3's exit criterion. If it blocks a look-alike on a device in the account's profile, a known-device cap follows, checked on seed 42 OFF and dry before the held-out runs ([results](results.md)) | §8 |
-| Then, on frozen code: seeds 101–105, one OFF and one live learning run each with the rules, plus a stability re-run of one seed from the same starting state if the quota allows. Dry runs put the batch at 1,653 memory searches (2026-12-06) | D5, R5 |
+| Then, on frozen code: seeds 101–105, one OFF and one live learning run each with the rules, plus a stability re-run of one seed from the same starting state if the quota allows. Dry runs put the batch at 1,672 memory searches and 609 knowledge-base searches (2026-12-25, after self-learning Part 3; 1,653 memory searches on 2026-12-06) | D5, R5 |
 | Dropped for quota (2026-12-06): the "ON without learnings" run (a Could) and the AI agents' live learning run of seed 42 | §8 |
 | ✅ Results table and method in the README: `npm run results` renders the tables from `recorded/`, and a test keeps the README in sync (#40). The method, the architecture and how Meko is used are in the README. The tables fill after the live batch | DOC1, DOC3 |
 | `docs/walkthroughs.md`, after the batch, from seed 42's live learning run: s2 stopped at the reset, s5 pattern reuse, s6 STEP-UP then ALLOW, a routine ALLOW from the ledger | DOC2 |

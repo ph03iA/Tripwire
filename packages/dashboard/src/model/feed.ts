@@ -49,7 +49,7 @@ export function ticks(run: RunIndex): Tick[] {
   return [...decided, ...refused].sort((a, b) => a.t - b.t);
 }
 
-/** A moment that tells the run (U6): a chain's stop or takeover at its event, or the approval of a pattern that a later login matched. */
+/** A moment that tells the run (U6): a chain's stop or takeover at its event, or the approval of a pattern that a later event matched. */
 export type Chapter = { t: number; kind: Tick["action"] | "TAKEN" | "APPROVED"; title: string; eventId?: string };
 
 /** The run's chapters in time order: each chain's stop or takeover, and on a learning run each approval of a pattern that later matched. */
