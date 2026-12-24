@@ -55,16 +55,19 @@ Who has this problem: fraud and risk teams at payment apps, wallets and neobanks
 | G4 | Explain every decision | Anyone can explain a decision from the alert view in under 2 minutes |
 | G5 | Prove the value of shared memory | Meko ON vs OFF on the same held-out streams |
 | G6 | Cost nothing to run | Meko Free plan, free tiers of Gemini and Groq, no paid APIs |
+| G7 | Go from a replay to a service a company could try beside its own system (added 2026-12-25) | P1–P6, each with its own test of done |
 
 **Non-goals:**
-- production deployment or scale
-- real payment, login or support integrations
+- integrations with a particular payment, login or support system: a company sends its events to the live API (P3)
 - real customer data or PII (all data is synthetic)
 - training ML models
 - paid LLM calls
-- multi-tenant auth and roles
+- several companies on one install
 - streaming infrastructure such as Kafka
+- sending the one-time codes: Tripwire asks for one and is told how it went
 - a mobile app
+
+"Production deployment or scale" was a non-goal until 2026-12-25, when the owner approved [the production plan](production-plan.md).
 
 ### Decision: AI agents on free tiers, with the rules as floor and guardrails (M2.5, 2026-11-27)
 
@@ -169,7 +172,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | --- | --- | --- |
 | R1 | Replays events in time order, as fast as it can, for metrics. The demo plays a recorded run back in the dashboard, at 1 simulated hour to 1 day a second: the run's real decisions, no Meko calls, and the same in the static demo. | M |
 | R2 | Stops are final for the attacker. After a BLOCK or a failed STEP-UP on an account, later events from the device that triggered it are denied on every account for the rest of the run. A BLOCK gets no answer back, though, so when its device comes back to that account it gets one recovery code first (not for a failed login, which the password check already refused). The owner passes: the device is unlocked everywhere, and the BLOCK is marked a mistake. An attacker fails, and is denied from then on. A passed code also answers for the signals raised up to it: they can ask for another code, but a BLOCK needs the rules' signals since then to reach 0.8. Payments and credential changes on the account from any device not in its profile or verified history, which means devices that passed a step-up on the account, get a STEP-UP first, so an owner on a new phone isn't turned away. The owner passes, and the device joins the verified history. An attacker fails, which is a stop, and the event is denied. Each denied event is logged with the rule that denied it. A denied event is never scored or stored: the app turns it away at the door. An event stopped by its own decision stays on record as an attempt, but never counts as account history: not as a location, a device that got in, an amount paid, or a reset. | M |
-| R3 | The runner is the world simulator. It decides OTP outcomes from the labels (the real owner passes; an attacker fails unless the scenario gave them the phone) and writes a `step_up_result` event, and it reports a takeover's payment as lost a simulated day later. Neither the agents nor the learning loop read labels, scenario IDs or steps. | M |
+| R3 | The runner is the world simulator. It decides OTP outcomes from the labels (the real owner passes; an attacker fails unless the scenario gave them the phone) and writes a `step_up_result` event, and it reports a takeover's payment as lost a simulated day later. The engine never reads labels, scenario IDs or steps, and nor do the agents or the learning loop it runs. | M |
 | R4 | `--meko on\|off`. OFF means no Meko at all: each decision sees only the owning agent's own signals, with no knowledge base and no learnings. Rules and thresholds stay the same. | M |
 | R5 | Run isolation. Each ON run starts with an empty `signals` datapack. Each evaluation run also starts with zero learned patterns. Promoted patterns can't be deleted through the API (K7), so each evaluation run gets a fresh `patterns` datapack. A probe search before the run must return no learned pattern. | M |
 | R6 | Each run is saved to `runs/<id>.json`: signals, decisions, cases, patterns, metrics, Meko call counts | M |
@@ -202,6 +205,19 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | U8 | Case notes panel | S |
 | U9 | Retrieval quality panel from Meko self-learning (`selflearning_status`) | C |
 | U10 | Homepage: what Tripwire does, told with a run's own numbers: how it decides, the attacks and where each was stopped, and the repeat attacker | M |
+
+### Production
+
+What each part covers, in which order, and what code can't give is in [the production plan](production-plan.md). The parts stay on their own branches until the live batch has run, so the held-out results come from frozen code, and the submission wins any clash.
+
+| ID | Requirement | Pri | Status |
+| --- | --- | --- | --- |
+| P1 | One engine with two callers: it answers one event at a time, and hears a one-time code's result or a reported loss when it comes. The replay plays the world around it (R3). An event waiting for its code hasn't happened yet, so it never counts as account history. | S | Done |
+| P2 | Events, signals, decisions, codes, locks and cases survive a restart, in Postgres. | S | To do |
+| P3 | A live API: an event in, the answer and its reasons out; outcomes and customer profiles in. API keys, strict checks, the same answer for an event sent twice, and each account's events in order. | S | To do |
+| P4 | Fast, and safe when something fails: decisions come from a local copy of the signals, within a deadline; Meko gets hashed IDs, in the background; and shadow mode decides without acting. | S | To do |
+| P5 | Analysts sign in, as viewers or reviewers, and every approval is logged. | S | To do |
+| P6 | Running it: a Docker image, health checks, logs, metrics, backups and a runbook. | C | To do |
 
 ### Docs and submission
 

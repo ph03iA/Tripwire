@@ -1,11 +1,5 @@
 import { hasClient, isGuarded } from "../agents/types.js";
-import type { AccountProfile, Label, TripwireEvent } from "../types.js";
-
-/**
- * The world simulator's answer to a step-up (PRD R3): the one-time code goes to the registered phone, which the real
- * owner holds and an attacker doesn't. No scenario gives the attacker the phone yet; one that did would pass here.
- */
-export const otpPasses = (label: Label) => !label.attack;
+import type { AccountProfile, TripwireEvent } from "../types.js";
 
 export type DenyRule = "lock.device" | "lock.recovery" | "lock.unverified-device";
 /**

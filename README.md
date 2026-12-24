@@ -148,6 +148,7 @@ Every command is in [AGENTS.md](AGENTS.md).
 | [Technical design](docs/design.md) | Layout, agents, event schema, scenarios |
 | [Meko API notes](docs/meko-api.md) | How Meko is called from TypeScript, and the plan's limits |
 | [Week-1 checks](docs/spikes.md) | What the live Meko API does: answers to K1–K11 |
+| [Production plan](docs/production-plan.md) | Six parts from a replay to a service, and what code can't give |
 | [Results](docs/results.md) | Seed 42: the rules and the AI agents, with Meko OFF and ON, and what Meko's memory did |
 
 ## Status

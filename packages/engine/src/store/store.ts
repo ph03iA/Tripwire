@@ -13,7 +13,7 @@ create table events (
   device_id text, ip text, user_agent text,
   type text, amount_minor integer, payee_id text, payee_is_new boolean, merchant_id text,
   city text, country text,
-  refused boolean not null default false, -- stopped by its own decision: an attempt, not history
+  refused boolean not null default false, -- stopped by its own decision, or its code isn't passed yet: an attempt, not history
   body jsonb not null
 );
 create index events_account_ts on events (account_id, ts);
@@ -29,8 +29,9 @@ export type LastActivity = { ts: Date; city: string; country: string };
 
 /**
  * Read-only questions agents ask about earlier events. The store never holds an event that hasn't been replayed yet.
- * An event its own decision stopped is still an attempt (failed logins, small charges, devices shared across accounts)
- * but never counts as something that happened: a location, a device that got in, an amount paid, or a reset.
+ * An event its own decision stopped, or whose one-time code isn't passed yet, is still an attempt (failed logins, small
+ * charges, devices shared across accounts) but doesn't count as something that happened: a location, a device that got
+ * in, an amount paid, or a reset.
  */
 export type History = {
   failedLogins(accountId: string, since: string): Promise<number>;
@@ -46,8 +47,8 @@ export type History = {
 export type EventStore = History & {
   /** Call after the agents have seen the event, so queries only ever see strictly earlier events. */
   insert(e: TripwireEvent, seq: number): Promise<void>;
-  /** A BLOCK or a failed step-up stopped the event (PRD R2): it never went through. */
-  markRefused(eventId: string): Promise<void>;
+  /** Whether the event is held back (PRD R2): a BLOCK or a failed code stopped it, or it's still waiting for its code. */
+  setRefused(eventId: string, refused: boolean): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -59,7 +60,7 @@ export async function openStore(): Promise<EventStore> {
 
   return {
     insert: async (e, seq) => void (await db.query(INSERT, row(e, seq))),
-    markRefused: async (eventId) => void (await db.query("update events set refused = true where id = $1", [eventId])),
+    setRefused: async (eventId, refused) => void (await db.query("update events set refused = $2 where id = $1", [eventId, refused])),
     close: () => db.close(),
 
     failedLogins: async (accountId, since) => (await one<{ n: number }>(
