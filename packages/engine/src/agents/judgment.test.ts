@@ -54,6 +54,13 @@ test("guardrails: travel alone on the owner's device never blocks, and a BLOCK n
   assert.deepEqual(guarded(judgment({ action: "STEP_UP", cites: [keyOf(travel)] }), e, [travel], profile).used, [travel]);
 });
 
+test("R2: a code the device passed answers a model's BLOCK too, and takes away the floor under its ALLOW", () => {
+  const blocked = guarded(judgment({ cites: [keyOf(burst)] }), e, [burst], profile, e.ts);
+  assert.deepEqual([blocked.action, blocked.cap], ["STEP_UP", "answered"]);
+  const allowed = guarded(judgment({ action: "ALLOW", cites: [] }), e, [burst], profile, e.ts);
+  assert.deepEqual([allowed.action, allowed.floor], ["ALLOW", undefined], "the rules alone would only ask for a code, which a model may waive");
+});
+
 test("the floor: a model can't allow what the rules would block; it gets a code, on the rules' own evidence", () => {
   const allow = judgment({ action: "ALLOW", risk: 0, cites: [], reasoning: "Verified owner." });
   const fooled = guarded(allow, e, [burst, travel], profile);

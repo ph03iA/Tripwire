@@ -94,6 +94,28 @@ test("L3: a BLOCK confirms nothing, so its draft waits for a person, whose appro
   assert.deepEqual([k.status, k.waits, k.standing], ["approved", undefined, "proven"]);
 });
 
+test("R2, L3: the recovery code of a blocked device settles its case: a failed one approves the pattern on probation, a passed one rejects the draft", async () => {
+  const { t, filed, approved, codes } = tracker();
+  await t.settled(login, { stored: true, stopped: true });
+  codes["r1"] = false;
+  await t.recovered("l1", { ...login, id: "r1", ts: at(9) });
+  const [k] = t.cases;
+  assert.deepEqual([k!.status, k!.standing, k!.waits, k!.review!.at, k!.review!.by, k!.review!.reason],
+    ["approved", "probation", undefined, at(9), "Tripwire", "from evidence: recovery code failed at r1"]);
+  assert.deepEqual([approved.length, k!.versions.draft.length], [1, 2]);
+
+  await t.settled(payout("p2", "acc_2", 10), { stored: true, stopped: true });
+  codes["r2"] = true;
+  await t.recovered("p2", payout("r2", "acc_2", 15));
+  const mistake = t.cases[1]!;
+  assert.deepEqual([mistake.status, mistake.standing, mistake.waits, mistake.review!.by, mistake.review!.reason],
+    ["rejected", undefined, undefined, "Tripwire", "the owner passed a recovery code at r2, so the block was a mistake"]);
+  assert.deepEqual([approved.length, filed.at(-1)], [1, "case-acc_2-draft.json"], "nothing is promoted, and the draft's new version says so");
+
+  await t.recovered("no-case", { ...login, id: "r1" });
+  assert.equal(t.cases.length, 2, "a BLOCK that closed no case leaves nothing to settle");
+});
+
 /** A successful login on a device and browser of its own. */
 const loginOn = (id: string, accountId: string, min: number, deviceId = `dev_${accountId}`) => ({ ...login, id, accountId, ts: at(min), deviceId }) as TripwireEvent;
 
@@ -129,6 +151,31 @@ test("L6: a match whose code fails proves the pattern; one its owner passes reti
   assert.deepEqual([k.standing, k.provenBy, k.retiredBy, t.counts(signal)], ["retired", "m1", "m3", false]);
   assert.equal(filed.at(-1), "case-acc_1-draft.json");
   assert.equal(await match("m4", 40, false), undefined, "a retired pattern matches nothing");
+});
+
+test("L3: a failed recovery code doesn't approve a pattern that would have matched an owner's login", async () => {
+  const { t, approved } = tracker({ codes: { c9: true, r1: false }, share: 0.001 });
+  await t.settled(loginOn("l9", "acc_9", 0), { stored: true, stopped: false });
+  await t.settled({ ...loginOn("c9", "acc_9", 0), kind: "account_change", field: "email", channel: "web" } as unknown as TripwireEvent, { stored: true, stopped: false });
+  await t.settled(login, { stored: true, stopped: true });
+  await t.recovered("l1", { ...login, id: "r1", ts: at(9) });
+  const k = t.cases[0]!;
+  assert.deepEqual([k.status, k.waits, approved.length, k.versions.draft.length], ["draft", "its pattern would have matched l9, whose owner passed a code", 0, 2]);
+});
+
+test("L6: a proven pattern blocks, so the blocked owner's recovery code is what retires it", async () => {
+  const { t, returned, codes, deps } = tracker({ share: 0.001 });
+  await t.settled(login, { stored: true, stopped: true });
+  const k = t.cases[0]!;
+  await reviewCase(k, { approve: true, at: at(5), by: "person" }, deps);
+  returned.push("mem-1");
+  const blocked = loginOn("m1", "acc_m1", 10);
+  assert.equal((await t.recall(blocked))?.ruleId, "device.pattern-match");
+  await t.settled(blocked, { stored: true, stopped: true });
+  assert.equal(k.standing, "proven", "a BLOCK answers nothing");
+  codes["r1"] = true;
+  await t.recovered("m1", loginOn("r1", "acc_m1", 20, blocked.kind === "login" ? blocked.deviceId : ""));
+  assert.deepEqual([k.standing, k.retiredBy, t.cases[1]!.status], ["retired", "m1", "rejected"]);
 });
 
 test("A6: only a successful login on a rare browser string searches for patterns, and one this run didn't approve never counts", async () => {

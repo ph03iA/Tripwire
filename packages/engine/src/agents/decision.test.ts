@@ -56,6 +56,20 @@ test("L6: a pattern on probation can ask for a code but never cause a BLOCK; the
   assert.deepEqual(capAction("BLOCK", login, [match("device.pattern-probation"), ai], [ai], profile), { action: "STEP_UP", cap: "probation" }, "the model's BLOCK too");
 });
 
+test("R2: a code the device passed answers for the signals up to it: they can ask for another, but a BLOCK needs newer ones", () => {
+  const [before, since] = [{ ts: "2026-11-03T09:00:00.000Z" }, { ts: "2026-11-03T09:40:00.000Z" }];
+  const passedAt = "2026-11-03T09:30:00.000Z";
+  const old = [sig("login_after_support_reset", 0.7, before), sig("weak_verification", 0.5, before)];
+  assert.equal(decide(login, old, profile).action, "BLOCK", "no code yet");
+  const answered = decide(login, old, profile, passedAt);
+  assert.deepEqual([answered.action, answered.cap, answered.risk, policyRule(answered)], ["STEP_UP", "answered", 0.85, "policy.answered-cap"]);
+  assert.match(answered.reasoning, /^STEP-UP: risk 0.85 .* Policy: risk of 0.8 or more is blocked. The device has passed a one-time code on the account/);
+  assert.equal(decide(login, old, profile, before.ts).cap, "answered", "the code asked at the event's own door answers for its signals too");
+  assert.deepEqual([decide(login, [...old, sig("shared_device", 0.7, since)], profile, passedAt).action], ["STEP_UP"], "0.7 since the code isn't enough");
+  assert.equal(decide(login, [...old, sig("shared_device", 0.8, since)], profile, passedAt).action, "BLOCK");
+  assert.equal(decide(login, [sig("weak_verification", 0.4, before)], profile, passedAt).action, "ALLOW", "a cap never raises an action");
+});
+
 test("the reasoning names each signal, its rule and its account, and the input order changes nothing", () => {
   const signals = [sig("shared_device", 0.7, { accountId: "acc_9", evidence: "device used by 2 other accounts in 7 days" }), sig("new_device", 0.4)];
   const verdict = decide(login, signals, profile);

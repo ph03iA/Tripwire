@@ -17,10 +17,11 @@ export type Action = "ALLOW" | "STEP_UP" | "BLOCK";
 export type Trigger = "sensitive" | "signal";
 /**
  * Why an action was lowered: a BLOCK on travel alone on a device in the profile (travel), that only the agents' models
- * put at BLOCK (ai), or that only a learned pattern on probation did (probation) becomes a STEP-UP; a STEP-UP that
- * leans on the models' weak signals (ai-weak) is allowed.
+ * put at BLOCK (ai), that only a learned pattern on probation did (probation), or that only signals from before the
+ * device's last passed code did (answered) becomes a STEP-UP; a STEP-UP that leans on the models' weak signals (ai-weak)
+ * is allowed.
  */
-export type Cap = "travel" | "ai" | "probation" | "ai-weak";
+export type Cap = "travel" | "ai" | "probation" | "answered" | "ai-weak";
 /** A model signal this strong can ask for a code on its own; weaker ones need the rules' own evidence beside them. */
 export const AI_STEP_UP_AT = 0.7;
 export type Verdict = {
@@ -51,12 +52,13 @@ export const UNREVIEWED = `not reviewed: not a sensitive event, and no signal of
 /**
  * C2: risk is the noisy-OR of the strongest signal of each type among the signals the decision agent sees for the
  * event (the caller has already kept only same-entity signals from the last 72 hours). ≥ BLOCK_AT blocks, ≥ STEP_UP_AT
- * steps up, anything lower is allowed; travel alone on a device in the profile never blocks. Pure: no time, no I/O.
+ * steps up, anything lower is allowed, within the caps of `capAction`. `passedAt` is when the event's device last passed
+ * a one-time code on the account. Pure: no time, no I/O.
  */
-export function decide(e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined): Verdict {
+export function decide(e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined, passedAt?: string): Verdict {
   const used = strongestPerType(signals);
   const risk = riskOf(signals);
-  const { action, cap } = capAction(actionFor(risk), e, signals, used, profile);
+  const { action, cap } = capAction(actionFor(risk), e, signals, used, profile, passedAt);
   return { action, risk, used, capped: cap !== undefined, ...(cap ? { cap } : {}), reasoning: reasoningFor(e, action, risk, used, cap) };
 }
 
@@ -64,23 +66,28 @@ export function decide(e: TripwireEvent, signals: RiskSignal[], profile: Account
  * The caps the rules and the decision model both obey. Travel alone on a device in the profile never blocks (C2). The
  * agents' models (M2.5) can't block on their own: a BLOCK needs the rules' own signals to reach BLOCK_AT, while a
  * STEP-UP still stops an attacker (R3). Nor can a learned pattern on probation (L6): without it, the other rule signals
- * must reach BLOCK_AT. The models' weak signals can't ask for a code either: a STEP-UP that uses one needs the rules'
- * own signals to reach STEP_UP_AT, or a model signal of AI_STEP_UP_AT or more. One that uses only rule signals is the
- * decision model's own judgment, and stands.
+ * must reach BLOCK_AT. A code the device passed on the account answers for the signals before it, the event's own
+ * included when it passed at the door (R2): a BLOCK needs the ones since then to reach BLOCK_AT, while the older ones can
+ * still ask for another code. The models' weak signals can't ask for a code either: a STEP-UP that uses one needs the
+ * rules' own signals to reach STEP_UP_AT, or a model signal of AI_STEP_UP_AT or more. One that uses only rule signals is
+ * the decision model's own judgment, and stands.
  */
-export function capAction(want: Action, e: TripwireEvent, signals: RiskSignal[], used: RiskSignal[], profile: AccountProfile | undefined): { action: Action; cap?: Cap } {
-  const cap = want === "BLOCK" ? blockCap(e, signals, used, profile) : undefined;
+export function capAction(want: Action, e: TripwireEvent, signals: RiskSignal[], used: RiskSignal[], profile: AccountProfile | undefined,
+  passedAt?: string): { action: Action; cap?: Cap } {
+  const cap = want === "BLOCK" ? blockCap(e, signals, used, profile, passedAt) : undefined;
   const action = cap ? "STEP_UP" : want;
   if (cap !== "travel" && action === "STEP_UP" && leansOnWeakModelSignals(signals, used)) return { action: "ALLOW", cap: "ai-weak" };
   return cap ? { action, cap } : { action };
 }
 
 /** Why a BLOCK can't stand, if it can't. */
-function blockCap(e: TripwireEvent, signals: RiskSignal[], used: RiskSignal[], profile: AccountProfile | undefined): Cap | undefined {
+function blockCap(e: TripwireEvent, signals: RiskSignal[], used: RiskSignal[], profile: AccountProfile | undefined, passedAt = ""): Cap | undefined {
   if (isKnownDeviceTravel(e, used, profile)) return "travel";
   const rules = ruleSignals(signals);
   if (riskOf(rules) < BLOCK_AT) return "ai";
-  return riskOf(rules.filter((s) => s.ruleId !== PATTERN_RULE.probation)) < BLOCK_AT ? "probation" : undefined;
+  const settled = rules.filter((s) => s.ruleId !== PATTERN_RULE.probation);
+  if (riskOf(settled) < BLOCK_AT) return "probation";
+  return riskOf(settled.filter((s) => s.ts > passedAt)) < BLOCK_AT ? "answered" : undefined;
 }
 
 function leansOnWeakModelSignals(signals: RiskSignal[], used: RiskSignal[]): boolean {
@@ -118,12 +125,13 @@ const POLICY: Record<Action, string> = {
 const LABEL: Record<Action, string> = { BLOCK: "BLOCK", STEP_UP: "STEP-UP", ALLOW: "ALLOW" };
 
 /** The plain-English "why": a template over the verdict, so nothing in it is generated text. */
-const CAPPED_FROM: Record<Cap, Action> = { travel: "BLOCK", ai: "BLOCK", probation: "BLOCK", "ai-weak": "STEP_UP" };
+const CAPPED_FROM: Record<Cap, Action> = { travel: "BLOCK", ai: "BLOCK", probation: "BLOCK", answered: "BLOCK", "ai-weak": "STEP_UP" };
 
 export const CAP_REASON: Record<Cap, string> = {
   travel: " The only risk is travel, on a device in the account's profile, so it's capped at STEP-UP.",
   ai: " Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
   probation: " Without the learned pattern, which is still on probation, the other signals don't reach 0.8, so it's capped at STEP-UP.",
+  answered: " The device has passed a one-time code on the account, and the signals since then don't reach 0.8, so it's capped at STEP-UP.",
   "ai-weak": " It leans on weak signals from the agents' models, so it's allowed: a code needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more.",
 };
 

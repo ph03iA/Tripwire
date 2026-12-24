@@ -25,6 +25,28 @@ What it shows:
 - **No customer's case is approved.** Each one closed on a BLOCK, which confirms nothing, so it waits for a person, as do the attacks that closed on one. No pattern was retired, because none matched a customer's login.
 - **Probation spared one customer.** On seed 103, s5's victim makes a payment while the pattern's signal is still on their account. A proven pattern blocked it, and refused their phone 4 more times. On probation they get codes, and pass them.
 
+### Part 2: recovery codes
+
+Before, a blocked device was refused on every account for the rest of the run, so one mistaken BLOCK shut a customer out. Now it gets one recovery code when it comes back to the account it was blocked on, and the answer says whether the BLOCK was right (PRD R2, L3). A code the device has passed also answers for the signals before it, so they can't block it (C2).
+
+| Seed | Chains stopped (of 9) | Caught early | BLOCKs on legit events | Codes on legit events | Legit events refused | Drafts approved | Drafts rejected | Left for a person |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 42 | 8 | 6 | 3 → 2 | 31 → 33 | 6 → 2 | 4 → 5 | 0 → 1 | 5 → 2 |
+| 101 | 9 | 7 | 6 → 4 | 22 → 27 | 38 → 4 | 3 → 4 | 0 → 3 | 7 → 2 |
+| 102 | 8 | 6 | 4 → 2 | 20 → 25 | 11 → 2 | 4 → 5 | 0 → 1 | 5 → 1 |
+| 103 | 8 | 6 | 3 → 0 | 33 → 38 | 17 → 0 | 3 → 4 | 0 | 6 → 2 |
+| 104 | 8 | 6 | 9 → 7 | 26 → 36 | 51 → 7 | 4 → 5 | 0 → 3 | 5 → 1 |
+| 105 | 8 | 6 | 3 → 0 | 26 → 32 | 21 → 0 | 4 → 5 | 0 | 5 → 1 |
+
+What it shows:
+- **A mistaken BLOCK no longer shuts a customer out.** The only customer events still refused are the mistaken BLOCKs themselves. Before, seed 104's 9 mistaken BLOCKs refused 42 more events after them.
+- **13 of the 28 mistaken BLOCKs don't happen any more.** Their device had already passed a code on the account, and nothing since then was at BLOCK level.
+- **Attackers gain nothing.** No decision and no refusal on an attack event differs, on any seed.
+- **A BLOCK now gets an answer.** On every seed, s2's attacker comes back after the BLOCK at the reset and fails the recovery code, which confirms the case and approves its pattern. The drafts of 8 mistaken BLOCKs are rejected without a person. The 9 that still wait are BLOCKs whose device never came back to the account, s3's on every seed among them.
+- **With Meko OFF,** only seed 104 changes: 9 → 1 customer events refused, and 16 → 17 codes.
+
+What it doesn't show: no attacker here ever passes a code. One who does, with a hijacked phone number or a code talked out of the customer, is let back in, and the signals up to that code can no longer block them. Those signals still ask for a new code at every sensitive action.
+
 ## Seed 42, M3: the learning loop (2026-12-05)
 
 On the M3 stack (#25–#29). A learning run closes cases, drafts each one's pattern, approves confirmed attacks a simulated day later, promotes their patterns, and recalls them at rare-browser logins. A run without learning (`--learning off`) does none of it. The learning runs are dry: live runs wait until the whole app is built (M6), to keep the Meko quota for them.

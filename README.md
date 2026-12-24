@@ -32,8 +32,8 @@ flowchart TD
 
 - **Detection agents.** The login, device, transaction and support agents each score the events they own, with rules over the event store. When a score is high enough, the agent writes a risk signal to Meko memory, where the other agents read it. With `--agents llm`, a free-tier model also reviews every event in batches and adds what the rules miss. The rules stay the floor.
 - **The decision agent** runs on sensitive events and strong signals. It searches Meko for the signals on the account, device, IP and payee, combines their risk, and answers by the step-up policy. With `--agents llm`, a model weighs the same evidence inside guardrails that code enforces: it can't block without the rules' evidence, it can't allow what the rules would block, and it never sees the browser string, which an attacker could write instructions into.
-- **The runner** replays the stream and plays out each answer. A BLOCK freezes the account. A STEP-UP sends a code, which the owner passes and the attacker fails.
-- **The learning loop.** When a case closes, the analyst agent drafts its pattern as a Meko artifact. A failed code or a reported loss confirms the attack, and Tripwire approves the pattern by itself; without either, the draft waits for a person. An approved pattern is promoted to a Meko learning. The device agent recalls approved patterns at logins from a rare browser, and code checks the match. A pattern Tripwire approved starts on probation: a match asks for a code, and can't block until one fails it. If the owner passes the code, the pattern is retired.
+- **The runner** replays the stream and plays out each answer. A STEP-UP sends a code, which the owner passes and the attacker fails. A BLOCK locks the device out. If it comes back to that account, it gets one recovery code: a pass undoes the block, and a failure keeps the device out.
+- **The learning loop.** When a case closes, the analyst agent drafts its pattern as a Meko artifact. A failed code or a reported loss confirms the attack, and Tripwire approves the pattern by itself. A block confirms nothing until the device's recovery code does, and a passed one rejects the draft. Whatever is still open waits for a person. An approved pattern is promoted to a Meko learning. The device agent recalls approved patterns at logins from a rare browser, and code checks the match. A pattern Tripwire approved starts on probation: a match asks for a code, and can't block until one fails it. If the owner passes the code, the pattern is retired.
 - **The dashboard** plays a recorded run back. It has the live feed, each decision taken apart, each account's timeline, the patterns, and Meko ON against OFF.
 
 ## How Meko is used
@@ -88,7 +88,7 @@ The [replay](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-05T21-07-51-19
 - **Tuning on seed 42 only.** The rules and thresholds were tuned on seed 42. The held-out seeds, 101–105, run in two ways:
   - **Dry, to count:** on 2026-12-06, to measure the quota the live batch needs, and since 2026-12-25 before and after each part of the self-learning work, to report what it changes. That work was planned on seed 42's runs, and nothing is tuned on the held-out seeds (D5).
   - **Live, for the results:** on frozen code. Each run record names the commit it ran on.
-- **Approval from evidence.** Learning never sees the labels. It sees what the app would see for itself: a one-time code passed or failed, and a loss the customer reported a simulated day later. A failed code or a reported loss approves the case's pattern, unless the pattern would have matched a login whose owner passed a code. A BLOCK gets no answer back, so its draft waits for a person, on the dashboard's patterns page or with `npm run approve`.
+- **Approval from evidence.** Learning never sees the labels. It sees what the app would see for itself: a one-time code passed or failed, and a loss the customer reported a simulated day later. A failed code or a reported loss approves the case's pattern, unless the pattern would have matched a login whose owner passed a code. A BLOCK gets no answer back, so its draft waits until the blocked device comes back: failing its recovery code confirms the attack, and passing it rejects the draft. If the device never comes back, a person decides, on the dashboard's patterns page or with `npm run approve`.
 - **One live run per seed.** Meko's free quota allows one live learning run per held-out seed: about 300 memory searches each, out of 2,688 left for everything. The OFF runs are free. A re-run of one seed, to check that the results are stable, runs only if the quota allows.
 - **Limits.**
   - The scenario structure is fixed: seeds vary the timing, amounts, entities and background traffic, not the attacks' shape.
@@ -157,7 +157,7 @@ Milestones are in the [build plan](docs/plan.md).
 - [x] M2.5: AI agents on free-tier models, on top of the rules and inside guardrails
 - [ ] M3: analyst agent, approvals → learnings, s5 stopped at its login with s1's pattern. Built and met in dry runs; the live check is the first run of M6's live batch.
 - [x] M4–M5: dashboard: replay, alert view, account timeline, patterns and approvals, metrics
-- [ ] Self-learning: patterns approved from evidence, then proven or retired by later codes; recovery codes and learning from misses to come
+- [ ] Self-learning: patterns approved from evidence, then proven or retired by later codes, and recovery codes after a block; learning from misses to come
 - [ ] M6: static demo, results renderer and accessibility pass done; the live batch, the held-out results and the trace walkthroughs to come
 - [ ] M7: demo video, submit
 

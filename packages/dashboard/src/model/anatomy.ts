@@ -1,4 +1,4 @@
-import type { AgentName, Case, Decision, RiskSignal, SignalType, TripwireEvent } from "../engine";
+import type { AgentName, Case, Decision, Denial, RiskSignal, SignalType, TripwireEvent } from "../engine";
 import { BLOCK_AT, STEP_UP_AT } from "./overview";
 import { signalKey, type RunIndex } from "./run";
 
@@ -80,9 +80,21 @@ export const POLICY_TEXT: Record<string, string> = {
   "policy.travel-cap": "The only risk is travel, on a device in the account's profile, so it's capped at STEP-UP.",
   "policy.ai-cap": "Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
   "policy.probation-cap": "Without the learned pattern, which is still on probation, the other signals don't reach 0.8, so it's capped at STEP-UP.",
+  "policy.answered-cap": "The device has passed a one-time code on the account, and the signals since then don't reach 0.8, so it's capped at STEP-UP.",
   "policy.ai-weak-cap":
     "It leans on weak signals from the agents' models, so it's allowed: a code needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more.",
   "policy.block-floor": "The rules' own evidence is at BLOCK level, so a model can't allow it: it gets a one-time code.",
+};
+
+/** What a blocked device's recovery code said about the BLOCK, once the device came back (R2). */
+export const recoveryNote = ({ recovery }: Decision): string | undefined =>
+  recovery && (recovery.passed ? `passed at ${recovery.eventId}: the block was a mistake` : `failed at ${recovery.eventId}: the block was right`);
+
+/** Why an event with no decision was refused at the door (R2). */
+export const REFUSED: Record<Denial["rule"], string> = {
+  "lock.device": "It was refused at the door: its device had been stopped, so it was never scored.",
+  "lock.recovery": "Its device had been blocked on this account, so it was asked for a one-time code at the door. The code failed, so it was never scored.",
+  "lock.unverified-device": "Its account had been stopped and doesn't trust this device, so it was asked for a one-time code at the door. The code failed, so it was never scored.",
 };
 
 /** A quoted passage: a live one starts with its place in the document ("Section: Step-up policy > Actions by risk"). */

@@ -43,6 +43,7 @@ export type Decision = {
   retrievals: Retrieval[]; // every Meko search made for the event
   conversationId?: string; // the account's case, which holds the trace turn (C4)
   outcome: Outcome;
+  recovery?: { eventId: string; passed: boolean }; // a BLOCK's: the code its device got when it came back (R2). Passed, the block was a mistake
   latencyMs: number; // wall time, searches included; reported only: no decision reads the clock
   // llm mode (M2.5): who decided, what the rules alone decided, and every guardrail or fallback that shaped it.
   decidedBy?: string; // the model, or "rules" when no model decided (the reason is in guardrails)
@@ -213,11 +214,11 @@ async function sessionFor(meko: MekoRun | undefined, runId: string): Promise<Ses
 
 async function replayEvent(e: TripwireEvent, w: World) {
   await w.cases.due(e.ts);
-  const denial = w.locks.deny(e) ?? (await askAtDoor(e, w));
+  const denial = await atTheDoor(e, w);
   if (denial) {
     w.record.denied.push(denial); // refused at the door, so no agent sees it and it isn't stored
     await w.trace.ledger(e.ts, ledgerLine(e, `REFUSED by ${denial.rule} after ${denial.stopEventId}`));
-    return w.cases.settled(e, { stored: false, stopped: denial.rule === "lock.unverified-device" }); // it failed its code at the door
+    return w.cases.settled(e, { stored: false, stopped: denial.rule !== "lock.device" }); // it failed its code at the door
   }
   const staged = await detectAll(e, w.ctx, w.signals);
   await addPatternMatch(e, staged, w.cases);
@@ -229,17 +230,23 @@ async function replayEvent(e: TripwireEvent, w: World) {
 }
 
 /**
- * After a stop, the account asks a device it doesn't trust for a one-time code before a payment or credential change
- * (R2). The owner passes, and the event goes on; an attacker fails, which is a stop, and the event is refused.
+ * What an earlier stop does to the event (R2): nothing, a refusal, or a one-time code first. The owner passes, and the
+ * event goes on; an attacker fails, which is a stop, and the event is refused.
  */
-async function askAtDoor(e: TripwireEvent, w: World): Promise<Denial | null> {
-  const denial = w.locks.challenge(e);
-  if (!denial) return null;
+async function atTheDoor(e: TripwireEvent, w: World): Promise<Denial | null> {
+  const denial = w.locks.deny(e) ?? w.locks.challenge(e);
+  if (!denial || denial.rule === "lock.device") return denial;
   const passed = await sendCode(e, w);
   await w.trace.ledger(e.ts, ledgerLine(e, `STEP-UP by ${denial.rule} after ${denial.stopEventId}: code ${passed ? "passed" : "failed"}`));
-  if (passed) return null;
-  w.locks.stop(e);
-  return denial;
+  if (!passed) w.locks.stop(e, "failed");
+  if (denial.rule === "lock.recovery") await answerBlock(denial.stopEventId, e, passed, w);
+  return passed ? null : denial;
+}
+
+/** A recovery code says whether an earlier BLOCK was right, to its decision and to the case it closed. */
+async function answerBlock(blockedId: string, e: TripwireEvent, passed: boolean, w: World) {
+  w.record.decisions.find((d) => d.eventId === blockedId)!.recovery = { eventId: e.id, passed };
+  await w.cases.recovered(blockedId, e);
 }
 
 /** Every agent that sees the event, against signals from earlier events only. */
@@ -353,15 +360,15 @@ type How = Pick<Decision, "decidedBy" | "rules" | "guardrails" | "needMore" | "m
  * rules' own decision beside it.
  */
 async function judge(e: TripwireEvent, owner: AgentName, signals: RiskSignal[], w: World): Promise<{ verdict: Verdict; how: How }> {
-  const profile = w.ctx.profile(e.accountId);
-  const rules = decide(e, signals, profile);
+  const [profile, passedAt] = [w.ctx.profile(e.accountId), w.locks.passedAt(e)];
+  const rules = decide(e, signals, profile, passedAt);
   if (!w.ai?.decider) return { verdict: rules, how: {} };
   const base: How = { rules: { action: rules.action, risk: rules.risk } };
   if (signals.length === 0) return { verdict: rules, how: { ...base, decidedBy: "rules", guardrails: ["no evidence: allowed without a model call"] } };
   const r = await w.ai.decider({ event: e, signals, profile }, (entity) => w.signals.lookup(owner, e, entity));
   const asked: How = { ...base, modelCalls: r.calls, ...(r.tokens && { tokens: r.tokens }), ...(r.needMore && { needMore: r.needMore }) };
   if (!r.judgment) return { verdict: rules, how: { ...asked, decidedBy: "rules", guardrails: [r.fallback ?? "no judgment"] } };
-  const verdict = guarded(r.judgment, e, r.signals, profile);
+  const verdict = guarded(r.judgment, e, r.signals, profile, passedAt);
   return { verdict, how: { ...asked, decidedBy: r.model, ...guardrailOn(r.judgment.action, verdict) } };
 }
 
@@ -427,7 +434,7 @@ const codeAnswer = (record: RunRecord, eventId: string) => record.stepUps.find((
 
 /** A stopped event never went through: its device is locked out (R2), and history no longer counts it as done. */
 async function stop(e: TripwireEvent, w: World, outcome: "blocked" | "failed"): Promise<Outcome> {
-  w.locks.stop(e);
+  w.locks.stop(e, outcome);
   await w.store.markRefused(e.id);
   return outcome;
 }

@@ -88,14 +88,15 @@ export function namesEntity(entity: string): ((s: RiskSignal) => boolean) | unde
 
 /**
  * The guardrails code applies to a valid judgment, the same caps the rules obey (`capAction`): no BLOCK on travel
- * alone on the owner's device or on the models' signals alone, and no STEP-UP that leans on weak ones. The verdict
- * uses the cited signals, the model's risk and its reasoning. Under them is a floor: what the rules alone would block
- * is never allowed. It gets a code, on the rules' signals and risk.
+ * alone on the owner's device, on the models' signals alone, on a pattern still on probation or on signals a code has
+ * answered, and no STEP-UP that leans on weak ones. The verdict uses the cited signals, the model's risk and its
+ * reasoning. Under them is a floor: what the rules alone would block is never allowed. It gets a code, on the rules'
+ * signals and risk.
  */
-export function guarded(j: Judgment, e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined): Verdict {
+export function guarded(j: Judgment, e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined, passedAt?: string): Verdict {
   const used = j.cites.map((key) => signals.find((s) => keyOf(s) === key)!);
-  const { action, cap } = capAction(j.action, e, signals, used, profile);
-  const rules = decide(e, signals, profile);
+  const { action, cap } = capAction(j.action, e, signals, used, profile, passedAt);
+  const rules = decide(e, signals, profile, passedAt);
   if (action === "ALLOW" && rules.action === "BLOCK") return { ...rules, action: "STEP_UP", floor: true, reasoning: `${j.reasoning}${FLOOR_REASON}` };
   return { action, risk: j.risk, used, capped: cap !== undefined, ...(cap && { cap }),
     reasoning: `${j.reasoning}${cap ? CAP_REASON[cap] : ""}` };

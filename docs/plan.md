@@ -122,7 +122,7 @@ Tripwire learns by itself, only from outcomes it can see. Each part is its own P
 | Task | Req |
 | --- | --- |
 | ✅ Approval by evidence: a failed code or a reported loss approves a case's pattern, on probation, and later codes prove it or retire it. The stand-in that approved drafts from the labels is gone (2026-12-25) | L3, L6 |
-| Recovery codes: a stopped device back on the same account gets a code, so a wrong block is undone and a right one is confirmed | R2, L3 |
+| ✅ Recovery codes: a blocked device back on the same account gets a code, so a wrong block is undone and a right one is confirmed. A passed code also answers for the signals before it, so they can't block the owner again | R2, C2, L3 |
 | Learning from misses: payee and sequence patterns, and a temporary boost for the rules that fired on a reported loss | A6, L6 |
 | Meko's Self-learning measures and fixes the playbook searches, if a small live check (K12, asked first) passes | U9 |
 

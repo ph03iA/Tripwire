@@ -44,7 +44,7 @@ With `--agents rules`, nothing on this list calls a model, and every decision is
 - **Batches.** Each detection agent queues the events it handles. A batch is reviewed when it holds 50 events, or at once when the event just added can't wait: it gets a decision with evidence on an account, device, IP address or payee the batch already holds, or it trips the pattern alarm (a successful login or sensitive event whose browser, IP address or device is shared by at least 5 accounts with at least 5 failed logins in the last hour). That's about 170 batch reviews per seed-42 run; reviewing on every reading would be 726. A review closed by a decision reuses that decision's memory search, so reviews make no Meko searches of their own. (A live AI run still made 351 memory searches against the rules' 311: it writes more signals, and more of them aren't indexed yet when an event searches.)
 - **What a review sees:** the batch, each event's rule readings marked shared or not, the pattern readings over the agent's last hour, and the signals the closing decision recalled. It answers in strict JSON. Event IDs and types are limited to the batch's and the agent's own.
 - **The floor.** A proposal is shared only when it scores 0.4 or more and beats every signal already on its event with its type. Rule signals are never changed. A `shared_device` also needs the rule `device.shared`'s reading on its event, since whether other accounts used a device is measured, not judged: in four AI run records the models claimed it 107 times, always on a legit event and never on a device another account had used.
-- **Decisions.** The decision agent's model gets the event, the account, the signals the decision may see, the step-up policy and the five playbooks. Its answer is checked, then capped (`capAction`, shared with the rules): no BLOCK on travel alone on the owner's device or without the rules' own signals at 0.8, and no STEP-UP that leans on weak model signals. A STEP-UP on rule signals is the model's own judgment, and stands. Below the caps is a floor: an ALLOW where the rules alone would block becomes a STEP-UP (`policy.block-floor`). The prompt leaves out the browser string, which an attacker writes; the detection and analyst prompts quote it (`clientText`). `need_more` runs one entity search, which in OFF mode reads only the owner agent's signals. The record keeps `decidedBy`, the rules' own answer, the guardrails, the search and the tokens, and the trace turn names the model.
+- **Decisions.** The decision agent's model gets the event, the account, the signals the decision may see, the step-up policy and the five playbooks. Its answer is checked, then capped (`capAction`, shared with the rules): no BLOCK on travel alone on the owner's device, without the rules' own signals at 0.8, or on signals from before the device's last passed code, and no STEP-UP that leans on weak model signals. A STEP-UP on rule signals is the model's own judgment, and stands. Below the caps is a floor: an ALLOW where the rules alone would block becomes a STEP-UP (`policy.block-floor`). The prompt leaves out the browser string, which an attacker writes; the detection and analyst prompts quote it (`clientText`). `need_more` runs one entity search, which in OFF mode reads only the owner agent's signals. The record keeps `decidedBy`, the rules' own answer, the guardrails, the search and the tokens, and the trace turn names the model.
 - **Models and hand-over.** `DETECTION_MODELS` and `DECISION_MODELS` in `llm/models.ts`. A bad answer is asked once more. A lasting failure (a 429 the client couldn't wait out, a refused key or request) takes a model out for the run; a passing one (a 5xx, a timeout) hands over that call only.
 
 Datapacks:
@@ -64,7 +64,7 @@ The brief asks for these two to stay separate. With a fresh `patterns` datapack 
 
 - **World simulator:** the runner may read the labels, but only to simulate the world: who holds the phone when an OTP is sent, and which payments are reported lost. Agents and the learning loop never see labels, scenario IDs or steps; they see only events, profiles and the `step_up_result` events the runner writes.
 - **No future data:** each event is inserted into Postgres when it is replayed, so no query can see a later event.
-- **Stops are final for the attacker:** after a BLOCK or a failed STEP-UP, later events from the device that triggered it are denied on every account. Payments and credential changes from devices not in the account's profile and not verified by a passed step-up get a STEP-UP first: the owner passes and the device is verified, while an attacker fails, which is another stop. A denied event is never scored or stored.
+- **Stops are final for the attacker:** after a BLOCK or a failed STEP-UP, later events from the device that triggered it are denied on every account. A BLOCK gets no answer back, so its device gets one recovery code when it comes back to that account: a pass unlocks it and marks the BLOCK a mistake, and a failure confirms it. Payments and credential changes from devices not in the account's profile and not verified by a passed step-up get a STEP-UP first: the owner passes and the device is verified, while an attacker fails, which is another stop. A denied event is never scored or stored.
 - **Prevention is measured, not assumed:** a chain counts as prevented only if the runner actually denied its takeover event.
 
 ## Data
@@ -143,7 +143,7 @@ type Decision = {
   eventId: string; accountId: string; ts: string; trigger: "sensitive" | "signal";
   action: "ALLOW" | "STEP_UP" | "BLOCK";
   risk: number;           // 0..1: the noisy-OR, or in llm mode the model's own estimate
-  capped: boolean;        // the action was lowered by a cap, named in rulesApplied (policy.travel-cap, policy.ai-cap, policy.ai-weak-cap); a raised one (policy.block-floor) isn't capped
+  capped: boolean;        // the action was lowered by a cap, named in rulesApplied (policy.travel-cap, policy.ai-cap, policy.probation-cap, policy.answered-cap, policy.ai-weak-cap); a raised one (policy.block-floor) isn't capped
   signalsUsed: string[];  // "<eventId>/<ruleId>" of the strongest signal of each type, or in llm mode those the model cited
   rulesApplied: string[]; // those signals' rules, then the policy rule
   quotes: { documentId: string; text: string }[];  // playbook + step-up policy passages, on a STEP-UP or BLOCK (ON only)
@@ -151,6 +151,7 @@ type Decision = {
   reasoning: string;      // the plain-English "why", also sent to Meko: a template over the fields above, or in llm mode the model's own
   conversationId?: string;
   outcome: "allowed" | "passed" | "failed" | "blocked";
+  recovery?: { eventId: string; passed: boolean }; // a BLOCK's, once its device came back and answered its recovery code
   latencyMs: number;
   // llm mode only
   decidedBy?: string;                                // the model, or "rules" when none decided

@@ -152,6 +152,28 @@ test("a failed step-up stops the attacker: their device is refused everywhere, a
   assert.equal(record.events, stream.length);
 });
 
+test("R2: a blocked device back on its account gets one recovery code: the owner is let back in and the BLOCK is marked a mistake, an attacker stays out", async () => {
+  // Three card checks, then a ₹45,000 charge: 0.8 (txn.cash-out-after-testing), so a BLOCK whoever is behind it.
+  const story = (accountId: string, deviceId: string): TripwireEvent[] => {
+    const charge = (n: number, amountMinor: number) => ({ ...own, accountId, deviceId, id: `${accountId}-${amountMinor > 100 ? "out" : n}`, ts: `2026-11-03T05:0${n}:00.000Z`,
+      kind: "transaction", type: "card_charge", amountMinor, currency: "INR", merchantId: `m${n}`, status: "approved" }) as TripwireEvent;
+    const back = (name: string, min: number, success: boolean) => login(`${accountId}-${name}`, `2026-11-03T05:${min}:00.000Z`, { accountId, deviceId, success });
+    return [charge(1, 100), charge(2, 100), charge(3, 100), charge(6, 4_500_000), back("no", 10, false), back("in", 11, true), back("again", 12, true)];
+  };
+  const [owner, thief] = [story(acc.id, "dev_owner"), story(other.id, "dev_thief")];
+  const stream = [...owner, ...thief].sort((a, b) => a.ts.localeCompare(b.ts));
+  const record = await replayStream({ seed: 0, accounts: [acc, other], events: stream, labels: legit(stream, thief.map((e) => e.id)) });
+  assert.equal(record.error, undefined);
+  const block = (id: string) => record.decisions.find((d) => d.eventId === `${id}-out`)!;
+  assert.deepEqual([block(acc.id).action, block(acc.id).recovery], ["BLOCK", { eventId: `${acc.id}-in`, passed: true }]);
+  assert.deepEqual([block(other.id).action, block(other.id).recovery], ["BLOCK", { eventId: `${other.id}-in`, passed: false }]);
+  const denied = (id: string) => record.denied.filter((d) => d.accountId === id).map((d) => [d.eventId, d.rule, d.stopEventId]);
+  assert.deepEqual(denied(acc.id), [[`${acc.id}-no`, "lock.device", `${acc.id}-out`]], "only the login the password check refused");
+  assert.deepEqual(denied(other.id), [[`${other.id}-no`, "lock.device", `${other.id}-out`], [`${other.id}-in`, "lock.recovery", `${other.id}-out`],
+    [`${other.id}-again`, "lock.device", `${other.id}-out`]], "one code, then refused");
+  assert.deepEqual(record.stepUps.map((s) => s.id).sort(), [`${acc.id}-in-otp`, `${other.id}-in-otp`].sort());
+});
+
 // ON mode, against the in-process stand-in for Meko: the same pipeline a live run takes, with ideal search. Like the CLI, it learns.
 const onDryOptions = (mcp: Mcp, learning = true) => ({ mode: "dry" as const, mcp, datapacks: { signals: "dry-signals", patterns: "dry-patterns" },
   documents: dryDocuments(), wait: async () => {}, ...(learning && { learning: { datapackName: "dry-patterns" } }) });
@@ -223,7 +245,7 @@ test("ON (dry), learning: a case closes at a stop on a successful login or a pay
     "no case closes on a failed login");
   assert.equal(new Set(record.cases!.map((c) => c.accountId)).size, record.cases!.length, "one case per account");
   for (const c of record.cases!) {
-    const versions = 1 + (c.status === "approved" ? 1 : 0) + (c.provenBy ? 1 : 0);
+    const versions = 1 + (c.review ? 1 : 0) + (c.provenBy ? 1 : 0);
     assert.deepEqual([c.versions.draft.length, c.versions.report.length], [versions, 1], `${c.accountId}: a version for each change (L2)`);
     const draft = JSON.parse(dry.artifacts.get(c.versions.draft[0]!)!.text);
     assert.deepEqual([draft.status, draft.pattern.keys, draft.wouldHaveMatched], ["draft", c.keys, c.wouldHaveMatched]);
@@ -232,16 +254,20 @@ test("ON (dry), learning: a case closes at a stop on a successful login or a pay
   assert.equal((await run()).cases, undefined, "OFF never learns");
 });
 
-test("ON (dry), learning: a failed code or a reported loss approves a case's pattern at its close, and every other draft waits for a person (L3, L4)", async () => {
+test("ON (dry), learning: a failed code or a reported loss approves a case's pattern, a recovery code settles a BLOCK's, and every other draft waits (R2, L3, L4)", async () => {
   const record = await onDry();
   const label = new Map(labels.map((l) => [l.eventId, l]));
   const withStatus = (status: string) => record.cases!.filter((c) => c.status === status).map((c) => label.get(c.closedBy)?.chainId ?? "legit");
-  assert.deepEqual(withStatus("approved"), ["s1", "s4-2", "s4-1", "s5"]);
-  assert.deepEqual(withStatus("draft"), ["s2", "s3", "legit", "legit", "legit"], "a BLOCK alone confirms nothing: three of these five blocked a customer");
-  assert.deepEqual(withStatus("rejected"), []);
+  assert.deepEqual(withStatus("approved"), ["s1", "s2", "s4-2", "s4-1", "s5"]);
+  assert.deepEqual(withStatus("draft"), ["s3", "legit"], "a BLOCK alone confirms nothing, and neither device came back");
+  assert.deepEqual(withStatus("rejected"), ["legit"]);
+  const [recovered, returned] = [record.cases!.find((c) => c.accountId === "acc_0129")!, victimEvents("s2", 3)[0]!];
+  assert.equal(recovered.review!.reason, "the owner passed a recovery code at evt_001951, so the block was a mistake");
+  assert.deepEqual(record.decisions.find((d) => d.eventId === recovered.closedBy)!.recovery, { eventId: "evt_001951", passed: true });
   for (const c of record.cases!.filter((x) => x.status === "approved")) {
-    assert.deepEqual([c.review!.at, c.review!.by], [c.closedAt, "Tripwire"]);
-    assert.equal(c.review!.reason, `from evidence: ${c.reason === "money lost" ? `loss reported for ${c.closedBy}` : `code failed at ${c.closedBy}`}`);
+    const [s2, code] = [label.get(c.closedBy)?.chainId === "s2", c.reason === "money lost" ? "loss reported for" : "code failed at"];
+    assert.deepEqual([c.review!.at, c.review!.by], [s2 ? events.find((e) => e.id === returned)!.ts : c.closedAt, "Tripwire"]);
+    assert.equal(c.review!.reason, `from evidence: ${s2 ? `recovery code failed at ${returned}` : `${code} ${c.closedBy}`}`);
     const latest = JSON.parse(dry.artifacts.get(c.versions.draft.at(-1)!)!.text);
     assert.deepEqual([latest.status, latest.review, latest.standing, latest.provenBy], [c.status, c.review, c.standing, c.provenBy], "the latest version says where it stands (L2, L6)");
   }
