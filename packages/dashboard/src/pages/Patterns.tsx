@@ -148,12 +148,16 @@ function Closing({ run, to, k }: Ctx & { k: Case }) {
   );
 }
 
-/** What the approver sees (L3): events on other accounts, up to the close, that the pattern would have matched. */
+const EXAMPLES = 5;
+
+/** What the approver sees (L3): events on other accounts, up to the close, that the pattern would have matched. A broad one matches a hundred. */
 function WouldHave({ run, to, ids }: Ctx & { ids: string[] }) {
   if (ids.length === 0) return <span className="muted">nothing on another account</span>;
+  const accounts = new Set(ids.map((id) => run.event.get(id)?.accountId)).size;
   return (
     <ul className="would">
-      {ids.map((id) => {
+      <li>{count(ids.length, "event")} on {count(accounts, "other account")}</li>
+      {ids.slice(0, EXAMPLES).map((id) => {
         const e = run.event.get(id);
         if (!e) return <li key={id} className="mono">{id}</li>;
         return (
@@ -162,6 +166,7 @@ function WouldHave({ run, to, ids }: Ctx & { ids: string[] }) {
           </li>
         );
       })}
+      {ids.length > EXAMPLES && <li className="muted">and {fmtCount(ids.length - EXAMPLES)} more</li>}
     </ul>
   );
 }

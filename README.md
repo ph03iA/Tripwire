@@ -63,18 +63,19 @@ No held-out runs are recorded yet. The live batch on seeds 101–105 fills these
 <!-- results:end -->
 
 ### Seed 42: the repeat attacker
-This is seed 42's recorded learning run, which the demo opens on. It's a dry run: it uses the in-process stand-in for Meko. It was recorded on Dec 5, before Tripwire approved patterns from evidence, so a stand-in for an analyst approves them here. On today's code s1's failed code approves its pattern at once, and s5's login gets a code, which it fails, at the same phase ([results](docs/results.md)).
+This is seed 42's recorded learning run, which the demo opens on. It's a dry run: the in-process stand-in for Meko answers it, so it shows the logic and not Meko's retrieval.
 
-1. **s1 gets caught.** s1 sprays failed logins across 16 accounts from a rare browser and gets into acc_0014. A STEP-UP at the email change stops it: phase 3 of 4, one phase before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-05T21-07-51-196Z/decision/evt_000482)).
+1. **s1 gets caught.** s1 sprays failed logins across 16 accounts from a rare browser and gets into acc_0014. A STEP-UP at the email change stops it: phase 3 of 4, one phase before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/decision/evt_000482)).
 2. **Its pattern is drafted.** When s1's case closes, the analyst agent drafts the pattern: the rare browser string, and the spray, with failures about 40 s apart.
-3. **The pattern is approved.** A day later the simulated analyst approves it, because it would have matched no legit login ([the patterns](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-05T21-07-51-196Z/patterns)).
-4. **s5 comes back.** On Nov 10, s5 returns with the same browser, against acc_0076. At its login, the device agent's search returns s1's pattern, and code finds the same browser string and a spray of 13 accounts in the hour before. The `pattern_match` signal (0.9) and the new device (0.4) add up to 0.94, a BLOCK. That's phase 2 of 4, two phases before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-05T21-07-51-196Z/decision/evt_001436)).
+3. **Tripwire approves it, from evidence.** The attacker failed the code, which confirms the attack. The pattern would have matched no other account's login, so it's approved at once, on probation ([the patterns](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/patterns)).
+4. **s5 comes back.** On Nov 10, s5 returns with the same browser, against acc_0076. At its login, the device agent's search returns s1's pattern, and code finds the same browser string and a spray of 13 accounts in the hour before. With the new device, whose rule a loss reported that morning had boosted, the risk is 0.96. A pattern on probation can't block, so the login gets a code, and the attacker fails it. That's phase 2 of 4, two phases before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/decision/evt_001436)).
+5. **The pattern is proven.** From then on, a login that matches it is blocked.
 
 **Without learning:** s5 gets in and is stopped at the email change, as s1 was.
 
 **No look-alike matches:** four customers share s1's browser string, but none has the spray, so none matches.
 
-The [replay](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-05T21-07-51-196Z/feed) has every chain's stop as a chapter. The [metrics](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-05T21-07-51-196Z/metrics) put it beside the same stream without Meko: 8 of 9 chains stopped with Meko, 4 of 9 without. The live runs of seed 42 so far are in the [results](docs/results.md).
+The [replay](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/feed) has every chain's stop as a chapter. The [metrics](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/metrics) put it beside the same stream without Meko: 8 of 9 chains stopped with Meko, 4 of 9 without. The live runs of seed 42 so far are in the [results](docs/results.md), with what each part of the learning changes.
 
 ## Method
 - **Meko OFF and ON.**

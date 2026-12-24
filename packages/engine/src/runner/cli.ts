@@ -215,9 +215,10 @@ function reportLearning(r: RunRecord) {
     + `${r.cases.filter((c) => c.draftedBy !== "template").length} drafted by a model; drafts and reports filed as artifacts in ${r.learning?.datapack}`);
   console.log(`  patterns: ${count("approved")} approved and promoted (${stands("probation")} on probation, ${stands("proven")} proven, ${stands("retired")} retired), `
     + `${count("rejected")} rejected, ${count("draft")} waiting for a person (npm run approve)`);
-  const recalls = (r.retrievals ?? []).filter((x) => x.agent === "tripwire:device" && x.tool === "knowledgebase_search");
+  const recalls = (r.retrievals ?? []).filter((x) => x.agent !== "tripwire:decision" && x.tool === "knowledgebase_search"); // the decision agent's are for quotes
   const matched = recalls.filter((x) => x.usedIds.length).map((x) => `${x.eventId} (${x.usedIds.join(", ")})`);
-  console.log(`  recall: ${recalls.length} pattern searches at rare-browser logins, ${matched.length} matched${matched.length ? `: ${matched.join("; ")}` : ""}`);
+  console.log(`  recall: ${recalls.length} pattern searches, ${matched.length} matched${matched.length ? `: ${matched.join("; ")}` : ""}`);
+  for (const b of r.boosts ?? []) console.log(`  boost: ${b.ruleId} after the loss at ${b.lossId}, ${b.undoneBy ? `until the code passed at ${b.undoneBy}` : "still on"}`);
 }
 
 /** The ON-only lines: the R8 audit, quotes that couldn't be found, and the Meko calls. */
