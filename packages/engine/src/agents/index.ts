@@ -65,6 +65,14 @@ export function toSignals(agent: AgentName, e: TripwireEvent, findings: Finding[
       entities, evidence: f.evidence }));
 }
 
+const shared = (a: string | undefined, b: string | undefined) => a !== undefined && a === b;
+/** Whether a signal is on the event's own account, device or payee: a tie that strangers don't have. */
+export function isCloselyLinked(s: RiskSignal, e: TripwireEvent): boolean {
+  const { deviceId, payeeId } = entitiesOf(e);
+  return s.accountId === e.accountId || shared(s.entities.deviceId, deviceId) || shared(s.entities.payeeId, payeeId);
+}
+export const sharesIp = (s: RiskSignal, e: TripwireEvent) => shared(s.entities.ip, entitiesOf(e).ip);
+
 /** The entities an event names, which signals carry and recall searches by. */
 export function entitiesOf(e: TripwireEvent): RiskSignal["entities"] {
   if (e.kind === "transaction") return { ip: e.ip, deviceId: e.deviceId, payeeId: e.payeeId, merchantId: e.merchantId };

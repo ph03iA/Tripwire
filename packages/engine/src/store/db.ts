@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { setFlagsFromString } from "node:v8";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
@@ -20,10 +22,11 @@ export type Db = {
  * shortcut: PGlite never forces its writes to disk, so a folder survives a killed process but maybe not a power cut; use a server for real data.
  */
 export async function openDb(where?: string): Promise<Db> {
-  const db = await (where && /^postgres(ql)?:\/\//.test(where) ? server(where) : embedded(where));
+  const url = where && /^postgres(ql)?:\/\//.test(where) ? where : undefined;
+  const db = await (url ? server(url) : embedded(where));
   try {
-    await migrate(db);
-    return db;
+    await migrate(db); // however long that takes
+    return url ? watched(db) : db;
   } catch (err) {
     await db.close();
     throw err;
@@ -87,22 +90,47 @@ async function embedded(folder: string | undefined): Promise<Db> {
   }
 }
 
+const STUCK_MS = 10_000; // no statement of a running Tripwire takes this long
+
+/**
+ * A server can stop answering while its connection stays open, and whoever asked it something would wait for good. So
+ * after a while the connection is closed: everything asked on it fails, and its caller opens a new one.
+ */
+function watched({ query, exec, close }: Db): Db {
+  const inTime = async <T>(asked: Promise<T>) => {
+    const stuck = setTimeout(close, STUCK_MS);
+    return asked.finally(() => clearTimeout(stuck));
+  };
+  return { query: (sql, params) => inTime(query(sql, params)), exec: (sql) => inTime(exec(sql)), close };
+}
+
 const ONE_WRITER = 8_675_309; // the advisory lock's key: any number, the same in every version
 
+/** Connections this process has closed, by name. When the network fails, the server may not hear of it for a minute, and the lock is still theirs. */
+const closed = new Set<string>();
+
 async function server(connectionString: string): Promise<Db> {
-  const client = new pg.Client({ connectionString });
+  const name = `tripwire ${randomUUID()}`;
+  const client = new pg.Client({ connectionString, application_name: name, connectionTimeoutMillis: 5_000 });
   client.on("error", () => {}); // a connection lost between calls: the next query fails, and its caller opens a new one
   await client.connect();
   const inTurn = oneAtATime(); // an agent's rules ask their questions side by side: PGlite queues them itself, and pg 9 won't
   const db: Db = {
     query: async <T>(sql: string, params?: unknown[]) => (await inTurn(() => client.query(sql, params))).rows as T[],
     exec: async (sql) => void (await inTurn(() => client.query(sql))),
-    close: () => client.end(),
+    close() {
+      closed.add(name);
+      return Promise.race([client.end(), sleep(2_000, undefined, { ref: false })]); // a server that's gone never says goodbye
+    },
   };
   // The server drops a vanished client within a minute, and its lock with it, instead of after hours.
   await db.exec("set tcp_keepalives_idle = 30; set tcp_keepalives_interval = 10; set tcp_keepalives_count = 3");
+  if (closed.size) await db.query("select pg_terminate_backend(pid, 2000) from pg_stat_activity where application_name = any($1)", [[...closed]]);
   const [lock] = await db.query<{ mine: boolean }>("select pg_try_advisory_lock($1) as mine", [ONE_WRITER]);
-  if (lock!.mine) return db;
+  if (lock!.mine) {
+    closed.clear();
+    return db;
+  }
   await db.close();
   throw new Error("another Tripwire is using this database");
 }

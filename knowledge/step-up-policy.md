@@ -10,11 +10,14 @@ Risk is the noisy-OR of the strongest signal of each type on the account, and on
 - **STEP-UP** at risk from 0.5 up to 0.8. A one-time code goes to the account's registered phone. The action continues only if the code is entered.
 - **ALLOW** below 0.5.
 
+A failed login never gets a code. The password check has already refused it, and a code would only let whoever is guessing send the owner one text after another. Its risk still counts: at 0.8 its device is locked out, unless it's in the account's profile.
+
 ## Caps
 
 - **The agents' models alone.** When only the signals the agents' models added put the risk at 0.8 or more, the action is capped at STEP-UP. A block needs the rules' own evidence; a step-up still stops an attacker, who can't enter the code.
 - **A boost after a loss.** A boost can't block. When the signals don't reach 0.8 without it, the action is capped at STEP-UP (see "After a loss").
 - **A learned pattern on probation.** A pattern on probation can't block. When the other signals don't reach 0.8 without it, the action is capped at STEP-UP (see "Learned patterns").
+- **Strangers on one IP address.** A mobile carrier puts thousands of customers behind one IP address. Signals on other accounts that share only the event's IP address, not its device or payee, can ask for a code, but they can't block. When the other signals don't reach 0.8 without them, the action is capped at STEP-UP.
 - **Signals a code has answered.** Once a device passes a one-time code on the account, the signals raised up to then can still ask for another code, but they can't block. A block needs the rules' own signals since that code to reach 0.8. A code asked at the door (see "After a stop") answers for that event's own signals too.
 - **Known device.** On a device in the account's profile, a BLOCK becomes a STEP-UP. The owner enters the code and carries on, where a block would lock them out of their own phone. Someone who only has the password can't enter it. This only softens a block: a known device is never a reason to ask for a code, and below 0.5 the action is allowed as usual.
 - **Weak model signals.** A STEP-UP that leans on a signal from the agents' models needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more. Otherwise the action is allowed and listed in the allow ledger.
@@ -60,6 +63,6 @@ The code goes to the phone on file, not to the person asking. Someone who passed
 ## After a stop
 
 - The device that triggered the stop is refused on every account.
-- A block gets no answer back, so nobody knows yet whether it was right. When the blocked device comes back to that account, it gets one recovery code. The owner enters it: the device is unlocked everywhere, and the block counts as a mistake. An attacker can't, and the device is refused from then on without another code. A failed login gets no recovery code, because the password check has already refused it.
+- A block gets no answer back, so nobody knows yet whether it was right. When the blocked device comes back to that account, it gets one recovery code. The owner enters it: the device is unlocked everywhere, and the block counts as a mistake. An attacker can't, and the device is refused from then on without another code.
 - The account asks for a one-time code before payments, password resets and account changes from any device that isn't in its profile and hasn't passed a step-up on it. An owner on a new phone enters the code, and that phone is trusted on the account from then on. An attacker can't, and the failed step-up is another stop.
 - The owner's own phone keeps working without a code.

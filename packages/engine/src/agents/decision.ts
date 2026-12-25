@@ -1,5 +1,5 @@
 import type { AccountProfile, RiskSignal, SignalType, TripwireEvent } from "../types.js";
-import { noisyOr } from "./index.js";
+import { isCloselyLinked, noisyOr, sharesIp } from "./index.js";
 import { isAiSignal } from "./review.js";
 import { hasClient, onProbation } from "./types.js";
 
@@ -15,11 +15,11 @@ export type Action = "ALLOW" | "STEP_UP" | "BLOCK";
 export type Trigger = "sensitive" | "signal";
 /**
  * Why an action was lowered: a BLOCK that only the agents' models put at BLOCK (ai), that only a boost after a loss did
- * (boost), that only a learned pattern on probation did (probation), that only signals from before the device's last
- * passed code did (answered), or on a device in the profile (known-device) becomes a STEP-UP; a STEP-UP that leans on the
- * models' weak signals (ai-weak) is allowed.
+ * (boost), that only a learned pattern on probation did (probation), that only strangers' signals from the same IP
+ * address did (ip), that only signals from before the device's last passed code did (answered), or on a device in the
+ * profile (known-device) becomes a STEP-UP; a STEP-UP that leans on the models' weak signals (ai-weak) is allowed.
  */
-export type Cap = "ai" | "boost" | "probation" | "answered" | "known-device" | "ai-weak";
+export type Cap = "ai" | "boost" | "probation" | "ip" | "answered" | "known-device" | "ai-weak";
 /** A signal as a decision weighs it. When a loss has boosted its rule (L7), `score` includes the boost and `base` is the rule's own. */
 export type Weighed = RiskSignal & { base?: number };
 const unboosted = ({ base, ...s }: Weighed): Weighed => (base === undefined ? s : { ...s, score: base });
@@ -66,7 +66,8 @@ export function decide(e: TripwireEvent, signals: Weighed[], profile: AccountPro
 /**
  * The caps the rules and the decision model both obey. The agents' models (M2.5) can't block on their own: a BLOCK needs
  * the rules' own signals to reach BLOCK_AT, while a STEP-UP still stops an attacker (R3). Nor can a boost after a loss
- * (L7) or a learned pattern on probation (L6): without them, the rule signals must still reach BLOCK_AT. A code the
+ * (L7), a learned pattern on probation (L6), or signals that only an IP address links to the event, since a mobile
+ * carrier puts thousands of customers behind one: without them, the rule signals must still reach BLOCK_AT. A code the
  * device passed on the account answers for the signals before it, the event's own included when it passed at the door
  * (R2): a BLOCK needs the ones since then to reach BLOCK_AT, while the older ones can still ask for another code. A
  * device in the profile gets a code even then (C2), since a wrong BLOCK would lock the owner out of their own phone. That
@@ -88,6 +89,7 @@ function blockCap(e: TripwireEvent, signals: Weighed[], profile: AccountProfile 
     ["ai", ruleSignals],
     ["boost", (left) => left.map(unboosted)],
     ["probation", (left) => left.filter((s) => !onProbation(s))],
+    ["ip", (left) => left.filter((s) => isCloselyLinked(s, e) || !sharesIp(s, e))], // not what a model looked up by another entity
     ["answered", (left) => left.filter((s) => s.ts > passedAt)],
   ];
   let left = signals;
@@ -139,12 +141,13 @@ const POLICY: Record<Action, string> = {
 const LABEL: Record<Action, string> = { BLOCK: "BLOCK", STEP_UP: "STEP-UP", ALLOW: "ALLOW" };
 
 /** The plain-English "why": a template over the verdict, so nothing in it is generated text. */
-const CAPPED_FROM: Record<Cap, Action> = { ai: "BLOCK", boost: "BLOCK", probation: "BLOCK", answered: "BLOCK", "known-device": "BLOCK", "ai-weak": "STEP_UP" };
+const CAPPED_FROM: Record<Cap, Action> = { ai: "BLOCK", boost: "BLOCK", probation: "BLOCK", ip: "BLOCK", answered: "BLOCK", "known-device": "BLOCK", "ai-weak": "STEP_UP" };
 
 export const CAP_REASON: Record<Cap, string> = {
   ai: " Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
   boost: " Without the boost its rules got after a loss, the signals don't reach 0.8, so it's capped at STEP-UP.",
   probation: " Without the learned pattern, which is still on probation, the other signals don't reach 0.8, so it's capped at STEP-UP.",
+  ip: " Without the signals on other accounts that share only its IP address, the rest don't reach 0.8, so it's capped at STEP-UP.",
   answered: " The device has passed a one-time code on the account, and the signals since then don't reach 0.8, so it's capped at STEP-UP.",
   "known-device": " The device is in the account's profile, so it's capped at STEP-UP: the owner can enter a code, while a block would lock them out.",
   "ai-weak": " It leans on weak signals from the agents' models, so it's allowed: a code needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more.",

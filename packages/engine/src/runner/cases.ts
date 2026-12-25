@@ -100,7 +100,8 @@ export function caseTracker({ analyst, file, approve, search, code, verified, mi
     const pattern: Pattern = { keys: draft.keys, indicators };
     const before = withIt(e, await past.upTo(e));
     const matched = wouldHaveMatched(pattern, e, before, known);
-    const { evidence, waits } = confirm(e, reason, pattern, before.filter((x) => matched.includes(x.id)));
+    const matches = new Set(matched);
+    const { evidence, waits } = confirm(e, reason, pattern, before.filter((x) => matches.has(x.id)));
     const kase: Case = { ...facts, keys: draft.keys, title: draft.title, wouldHaveMatched: matched, ...draftedWith(drafting), status: "draft",
       ...(waits && { waits }), versions: { draft: [], report: [] } };
     await fileDraft(kase, file);

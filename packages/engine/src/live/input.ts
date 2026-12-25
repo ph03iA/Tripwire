@@ -30,8 +30,9 @@ const id = text("an ID: 1 to 64 letters, digits, _ . : or -, starting with a let
 const eventId: Check = (x, at) => [...id(x, at), ...(String(x).endsWith("-otp") ? [`${at} can't end in -otp, which names a code's answer`] : [])];
 const phone = text("a phone number: an optional + and 6 to 15 digits", /^\+?\d{6,15}$/);
 const userAgent = text("1 to 512 printable characters", /^[^\p{C}\p{Zl}\p{Zp}]{1,512}$/u);
-const time = is("an ISO 8601 time with its time zone, like 2026-11-03T05:00:00Z", (x) =>
-  typeof x === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)$/.test(x) && !Number.isNaN(Date.parse(x)));
+/** This century: Postgres has no year 0, and an event it can't store would fail each time it's sent again. */
+const time = is("an ISO 8601 time with its time zone, from the year 2000 on, like 2026-11-03T05:00:00Z", (x) =>
+  typeof x === "string" && /^20\d\d-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)$/.test(x) && !Number.isNaN(Date.parse(x)));
 const place = { country: text("a two-letter country code", /^[A-Z]{2}$/), city: text("a city's name", /^[\p{L}\p{M}][\p{L}\p{M} .'’()-]{0,79}$/u) };
 const geo: Check = (x, at) => {
   const problems = object({ ...place, lat: optional(between(-90, 90)), lon: optional(between(-180, 180)) })(x, at);

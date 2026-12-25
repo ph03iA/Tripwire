@@ -37,6 +37,7 @@ test("P3: an event that isn't as it must be is refused, naming the field and nev
     ["login", { ts: "2026-11-03T05:00:00" }, "ts must be an ISO 8601 time with its time zone"],
     ["login", { ts: "2026-13-03T05:00:00Z" }, "ts must be an ISO 8601 time"],
     ["login", { ts: 1_800_000_000_000 }, "ts must be an ISO 8601 time"],
+    ["login", { ts: "0000-01-01T00:00:00Z" }, "ts must be an ISO 8601 time with its time zone, from the year 2000 on"],
     ["login", { ts: "2027-01-01T00:06:00Z" }, "ts is in the future"],
     ["login", { kind: "step_up_result" }, "kind must be one of login, password_reset, account_change, support_contact, transaction"],
     ["login", { kind: "constructor" }, "kind must be one of"],

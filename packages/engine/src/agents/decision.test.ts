@@ -73,6 +73,19 @@ test("L7: a boost after a loss can ask for a code but never cause a BLOCK, and i
   assert.deepEqual([own.action, own.cap], ["BLOCK", undefined], "0.4 and 0.7 reach 0.8 without it");
 });
 
+test("C2: signals on strangers who share only the IP address can ask for a code but never cause a BLOCK; on the same device or payee they can", () => {
+  const stranger = (type: SignalType, score: number, entities: RiskSignal["entities"]) => sig(type, score, { accountId: "acc_9", entities: { ip: client.ip, ...entities } });
+  const byIp = [stranger("credential_stuffing", 0.8, { deviceId: "dev_9" })];
+  const capped = decide(login, byIp, profile);
+  assert.deepEqual([capped.action, capped.cap, capped.risk, policyRule(capped)], ["STEP_UP", "ip", 0.8, "policy.ip-cap"]);
+  assert.match(capped.reasoning, /Policy: risk of 0.8 or more is blocked. Without the signals on other accounts that share only its IP address/);
+  assert.equal(decide(login, [...byIp, sig("shared_device", 0.7)], profile).action, "STEP_UP", "the account's own 0.7 isn't enough");
+  assert.equal(decide(login, [...byIp, sig("card_testing", 0.8)], profile).action, "BLOCK", "the account's own 0.8 is");
+  assert.equal(decide(login, [stranger("credential_stuffing", 0.8, { deviceId: client.deviceId })], profile).action, "BLOCK", "a stranger's signal on this very device");
+  const transfer = event({ kind: "transaction", type: "transfer", amountMinor: 100, currency: "INR", payeeId: "p_mule", status: "approved" });
+  assert.equal(decide(transfer, [stranger("high_value_new_payee", 0.8, { payeeId: "p_mule" })], profile).action, "BLOCK", "or on this very payee");
+});
+
 test("R2: a code the device passed answers for the signals up to it: they can ask for another, but a BLOCK needs newer ones", () => {
   const [before, since] = [{ ts: "2026-11-03T09:00:00.000Z" }, { ts: "2026-11-03T09:40:00.000Z" }];
   const passedAt = "2026-11-03T09:30:00.000Z";

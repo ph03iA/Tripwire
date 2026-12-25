@@ -47,6 +47,8 @@ test("history queries answer from inserted events only", async () => {
     assert.equal(await store.deviceFirstUsed("acc_1", "dev_b"), null);
     assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_1", at(0)), 1);
     assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_2", at(0)), 1);
+    const since = (minutes: number) => store.otherAccountsOnDevice("dev_c", "acc_1", at(minutes));
+    assert.deepEqual([await since(11), await since(12)], [1, 0], "acc_3 was last on it at minute 11: neither its first event nor the one heard of late says otherwise");
     assert.deepEqual(await store.smallCharges("acc_1", at(0)), { count: 2, merchants: ["m1", "m2"] });
     assert.deepEqual(await store.smallCharges("acc_9", at(0)), { count: 0, merchants: [] });
     // A failed login doesn't count as using a device; a charge with no merchant counts as a charge, not a merchant.
@@ -63,22 +65,53 @@ test("history queries answer from inserted events only", async () => {
   }
 });
 
-test("L1: a case is measured on its account's events, on everyone's in the hour before, and its pattern on the 30 days before, codes left out", async () => {
+test("L1: a case is measured on its account's hour and its browser's failed logins on any account, and its pattern on 30 days, codes left out", async () => {
   const store = await openStore();
   try {
-    const login = (id: string, minutes: number, accountId: string) => ({ ...base(id, minutes), accountId, ...client, kind: "login", success: true, method: "password" }) as TripwireEvent;
+    const login = (id: string, minutes: number, accountId: string, more: object = {}) =>
+      ({ ...base(id, minutes), accountId, ...client, kind: "login", success: true, method: "password", ...more }) as TripwireEvent;
     const DAY = 24 * 60;
+    const failed = { success: false, deviceId: "dev_9" };
     const stored = [login("old", -31 * DAY, "acc_2"), login("month", -30 * DAY, "acc_2"), login("own", -40 * DAY, "acc_1"), login("61min", -61, "acc_2"), login("hour", -60, "acc_2"),
       login("now", 0, "acc_1"), login("later", 1, "acc_1")];
     for (const e of stored) await store.insert(e);
     await store.insert({ ...base("now-otp", 0), kind: "step_up_result", passed: true });
     const ids = (events: TripwireEvent[]) => events.map((e) => e.id);
-    assert.deepEqual(ids(await store.nearby(stored[5]!)), ["own", "hour", "now"]);
     assert.deepEqual(ids(await store.upTo(stored[5]!)), ["month", "61min", "hour", "now"]);
+    // The account's hour and one earlier event from the device, then the browser's failed logins on any account: not everyone's hour.
+    for (const e of [login("own-61min", -61, "acc_1", { deviceId: "dev_7" }), login("own-hour", -60, "acc_1", { deviceId: "dev_7" }),
+      login("failed-61min", -61, "acc_3", failed), login("failed-hour", -60, "acc_3", failed), login("failed-now", 0, "acc_4", failed), login("failed-later", 1, "acc_4", failed),
+      login("other-browser", -5, "acc_3", { ...failed, userAgent: "Other/1.0" })]) await store.insert(e);
+    assert.deepEqual(ids(await store.nearby(stored[5]!)), ["own", "now", "own-hour", "failed-hour", "failed-now"]);
+    const call = { ...base("call", 0), kind: "support_contact" } as TripwireEvent;
+    assert.deepEqual(ids(await store.nearby(call)), ["now", "own-hour"], "a support contact has no device and no browser");
     assert.deepEqual(await store.events(["now", "nobody", "old"]), [stored[0], stored[5]]);
   } finally {
     await store.close();
   }
+});
+
+test("P4: whoever floods an account and its device hides nothing that came before, and counts stop at 1,000", async () => {
+  const store = await openStore();
+  const paid = { ...client, kind: "transaction", currency: "INR", status: "approved" } as const;
+  await store.insert({ ...base("other", 0), accountId: "acc_2", ...client, kind: "login", success: true, method: "password" });
+  await store.insert({ ...base("reset", 1), ...client, kind: "password_reset", channel: "support" });
+  await store.insert({ ...base("small", 2), ...paid, type: "card_charge", amountMinor: 200, merchantId: "m1" });
+  await store.insert({ ...base("large", 3), ...paid, type: "transfer", amountMinor: 1_000, payeeId: "p1" });
+  for (let i = 0; i < 1_100; i++) {
+    await store.insert({ ...base(`guess${i}`, 4 + i / 100), ...client, kind: "login", success: false, method: "password" });
+    await store.insert({ ...base(`chat${i}`, 4 + i / 100), kind: "support_contact", channel: "chat", intent: "other", callerPhone: "+910",
+      callerGeo: { country: "IN", city: "Goa" }, verification: { method: "otp", passed: true } });
+  }
+  assert.equal(await store.failedLogins("acc_1", at(0)), 1_000);
+  assert.deepEqual(await store.lastActivity("acc_1"), { ts: new Date(at(3)), geo: client.geo });
+  assert.equal(await store.resetSince("acc_1", at(0), "support"), true);
+  assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_a"), true);
+  assert.deepEqual(await store.deviceFirstUsed("acc_1", "dev_a"), new Date(at(1)));
+  assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_1", at(0)), 1);
+  assert.deepEqual(await store.smallCharges("acc_1", at(0)), { count: 1, merchants: ["m1"] });
+  assert.deepEqual(await store.medianAmount("acc_1"), { median: 600, count: 2 });
+  await store.close();
 });
 
 test("replayed in order, no query ever sees the event being processed or a later one", async () => {

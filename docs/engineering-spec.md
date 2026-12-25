@@ -56,6 +56,7 @@ packages/engine/src/
   meko/mcp.ts rest.ts      Meko client; retry.ts holds the retry policy, spike.ts the week-1 checks
   meko/dry.ts              in-process stand-in for Meko: --meko dry, and the tests' Meko
   runner/engine.ts         one event in, its answer out (P1): the lock at the door, the agents, the decision; then a code's result or a reported loss
+  runner/modes.ts          how much is done about a decision: shadow, step-up, enforce (P4)
   runner/replay.ts         the world simulator around the engine: codes and losses from the labels, the run record
   runner/journal.ts        what the engine writes down, in its database: findings, signals, decisions, refusals, artifacts (P2)
   runner/outcomes.ts       stops and locks
@@ -70,6 +71,7 @@ packages/engine/src/
   live/service.ts          the engine as a service that outlives its process (P2)
   live/accounts.ts         the customers a service knows, and how rare a browser string is among their devices (P3)
   live/input.ts app.ts serve.ts   the live API (P3): strict checks, Hono routes, npm run live
+  live/share.ts            sends the signals to Meko in the background, under hashed IDs (P4)
   server/                  M4: the dashboard's API (Hono): the run records, and a person's review of a draft
 packages/dashboard/        M4–M5: React + Vite. model/ (pure view models, tested), figures/, pages/, ui/, styles/
 knowledge/                 risk-rules.md (generated), fraud playbooks, step-up policy
@@ -98,6 +100,8 @@ Everything is in Postgres. `openDb(where)` opens it one of three ways, and the S
 | `events` | Every stored event in replay order: the columns agents query, whether it's `refused`, what the agents found on it, and the full event in `body` |
 | `signals`, `decisions`, `denials`, `artifacts` | What the engine wrote down (`runner/journal.ts`), in order. A denial holds the refused event too, since that's stored nowhere else |
 | `accounts` | The customers a live service knows (`live/accounts.ts`), as their app last described them |
+| `device_accounts` | The accounts each device was on, and when it last was, kept by the statement that stores an event |
+| `sharing` | The last signal Meko has confirmed (`live/share.ts`) |
 | `locked_devices`, `locked_accounts`, `verified_devices`, `waiting_codes`, `codes`, `losses`, `cases`, `pattern_matches`, `boosts` | What the engine also keeps in memory (`SavedMap`): loaded when it opens, and saved by each call that changes it |
 
 `pg` returns a `bigint` as a string, so no query returns an amount as it is, and counts are cast to `int`.
@@ -113,10 +117,12 @@ The history queries are named functions, so agents never write SQL:
 | `otherAccountsOnDevice(device, account, since)` | device: shared device |
 | `smallCharges(account, since)`: count and distinct merchants under ₹50 | txn: card testing |
 | `medianAmount(account)`: median and count of earlier transactions | txn: amount anomaly |
-| `nearby(event)`: every account's events in the hour up to it, and all of its own account's | learning: what a closed case is measured on |
+| `nearby(event)`: its account's events in the hour up to it, an earlier one from its device on the account if there is one, and that hour's failed logins with its browser string on any account | learning: what a closed case is measured on, and what a pattern is matched on |
 | `upTo(event)`: every account's events in the 30 days up to it | learning: what a new pattern would have matched |
 
 An event stopped by its own decision (a BLOCK or a failed step-up), or still waiting for its code, stays stored as an attempt, marked `refused`. The queries that ask what happened skip it: `lastActivity`, `deviceSeenOnAccount`, `medianAmount` and `resetSince`. The queries that count attempts keep it: `failedLogins`, `smallCharges` and `otherAccountsOnDevice`. Otherwise a refused payout from Bangkok would become the owner's last location.
+
+**A flood can't slow these down, or hide the past from them (P4).** Each question has an index of just what it asks for, so 100,000 failed logins on an account neither hold up its next event nor bury the reset before them. Counts stop at 1,000. `nearby` takes at most 5,000 failed logins, and as many of the account's own events. `upTo` takes the newest 50,000 events. No synthetic stream comes near any of these limits.
 
 ## 4. Detection agents (A1–A6)
 
@@ -197,7 +203,7 @@ replayStream({ seed, events, labels, accounts }): Promise<RunRecord>  // the sam
 
 ```ts
 type Answer = "ALLOW" | "STEP_UP" | "BLOCK" | "REFUSED";
-type Reply = { answer: Answer; risk?: number; rules: string[]; reasoning?: string };
+type Reply = { answer: Answer; action: Action; risk?: number; rules: string[]; reasoning?: string };  // action: what Tripwire decided, whatever its mode
 type Engine = {
   handle(e: TripwireEvent): Promise<Answer>;                    // one event, in time order
   resolve(eventId: string, passed: boolean): Promise<Answer>;   // its one-time code was answered: what the app does with the event now
@@ -214,6 +220,8 @@ type Engine = {
 2. Run each agent's pipeline, insert the event, then write its signals.
 3. If it triggers a decision (C1), run the decision agent. A BLOCK stops. A STEP-UP waits for its code, unless the event passed one at the door: that one answers it.
 
+**Modes (P4, `runner/modes.ts`).** `inMode(action, event, mode)` turns what Tripwire decided into what the app is told, at the door and on a decision alike. `enforce` passes it on, and is what a replay uses. `step-up` turns a BLOCK or a refusal into a code. `shadow` allows everything, so nothing is locked, no case closes on a stop, and a reported loss boosts no rule, since no code would ever undo it. A failed login never gets a code, in any mode. A decision that isn't acted on has the outcome `watched`: the event goes on, and counts as history.
+
 Other events may come between a STEP_UP and its `resolve`. The code's answer is stored as a `step_up_result` event (`<event id>-otp`, at the event's own time). At the door, a pass verifies the device and the event goes on to step 2, and a failure stops and refuses it; a recovery code's answer also goes to the BLOCK's decision (`recovery`) and to its case. On a decision, the answer completes the decision's record and its trace turn, and a failure stops. Until then the event is marked `refused` in the store (§3): it hasn't happened yet, so it can't make its device or its payment part of the account's history.
 
 A caller that got no answer may ask again: the same code answer returns the recorded result, and a loss counts once. These are a `CallerError`, and change nothing:
@@ -227,14 +235,18 @@ A code nobody answers in time (`expire`) leaves its event refused. Its decision 
 - Calls are handled one at a time, in the order they came, and an event sent twice gets its recorded answer.
 - It knows only the customers it was told about (`account`), and an event on any other account is a `CallerError`.
 - When a call fails, the service drops its engine, and the next call opens a new one from the database, as a restart would.
-- It learns on its own, without Meko. Its decisions weigh the signals in its database: of those that count (72 hours, the same account, device, IP or payee), each rule's strongest 100 on the account and 100 elsewhere.
+- It learns on its own, without Meko. Its decisions weigh the signals in its database: of those that count (72 hours), the newest 100 of each rule and score on each of the account, device, IP and payee. So a flood pushes out only signals like its own.
 - It runs the rules alone. The AI agents' batches live only in memory, so a restart would lose them.
+- Every caller hears within 800 ms (P4). A call that's still running then goes on to its end, so the same one sent again finds its answer. One that waited 600 ms for its turn is dropped before it starts: otherwise, a service with more calls than it can take would answer every one too late.
+- A Postgres server can stop answering without closing the connection. A statement that takes 10 seconds closes it, and the next call opens a new one, after ending the old session on the server, which still holds the lock.
+
+**Meko in the background (P4, `live/share.ts`).** With `TRIPWIRE_MEKO=on`, a loop beside the service sends each shared signal from the database to the datapack `tripwire-live`, oldest first, one at a time. No decision waits for it. `anonymous` replaces every ID with a keyed hash (HMAC-SHA256, 64 bits of it, under `TRIPWIRE_ID_KEY`) and leaves out the evidence. `sharing` moves on only once Meko has confirmed a signal, so a failure or a restart sends the same one again. That breaks the rule never to resend a `memory_add` (§6) on purpose: here a second copy under the same key does no harm, and a missing one would. Signals older than 72 hours are passed over, and the datapack is never emptied.
 
 **The live API (P3, `live/app.ts`).** `npm run live` serves `openService` over HTTP on 127.0.0.1:8788. [The live API](live-api.md) is the guide for whoever calls it; a test sends its example and expects the replies it shows. What the guide doesn't say:
 - **Checks come in this order:** the API key, the body's size (256 KB), JSON, then every field (`live/input.ts`). A message names the field at fault, and never what was in it.
 - **IDs are only ever IDs** (`[A-Za-z0-9][\w.:-]{0,63}`), so free text can't hide in one, and none can be mistaken for two where the engine joins them with a space or a slash.
 - **Keys** are compared by hash, in constant time.
-- **A `CallerError` is a 409.** Any other failure is a 503, for which the service has already dropped its engine: the caller sends the request again. The log names the route and the error, and never a path, since that can hold a customer's ID.
+- **A `CallerError` is a 409.** Any other failure is a 503: the caller sends the request again, and about an event the body says what to do meanwhile (`withoutAnswer`). The log names the route and the error, and never a path, since that can hold a customer's ID.
 - **Codes** older than 30 minutes are expired once a minute.
 
 **Failure policy:**
@@ -256,9 +268,12 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 
   A missing or malformed value fails at startup with a message naming the variable, never its value. Both URLs must be https. The key is never logged.
 
-  `npm run live` (P3) reads two more:
+  `npm run live` (P3, P4) reads five more:
   - `TRIPWIRE_API_KEYS`: required, comma-separated, each at least 32 characters
   - `DATABASE_URL`: a `postgres://` URL, or a folder relative to the repo root. Default `live-db`
+  - `TRIPWIRE_MODE`: `shadow`, `step-up` or `enforce`. Default `shadow`
+  - `TRIPWIRE_MEKO`: `on` or `off`. Default `off`, and only `on` needs `MEKO_API_KEY`
+  - `TRIPWIRE_ID_KEY`: the key for the hashed IDs Meko gets, at least 32 characters. Required when `TRIPWIRE_MEKO` is `on`
 
   The working datapacks have fixed names (`tripwire-signals`, `tripwire-patterns`) and are looked up by name with `GET /datapacks?name=…`, so no datapack IDs need configuring.
 - **Meko client (M0):**
@@ -295,7 +310,7 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
   - Triggers per C1: every account change (email, phone, password, payout method, 2FA), password reset, transfer and payout, a card charge of ₹10,000 or more, and any event with a signal ≥ 0.7. Everything else is allowed without review, with a one-line reason.
   - It sees the signals its mode allows, through the same `SignalStore`: in OFF mode only the owning agent's, earlier and on the event itself; in ON mode everyone's. Earlier ones are already filtered to the same account, device, IP or payee within 72 h.
   - Risk is the noisy-OR of the strongest signal per type. A tie goes to the newer signal, then the lower event ID, so the input order never changes a decision.
-  - Policy: ≥ 0.8 BLOCK, 0.5–0.8 STEP-UP, else ALLOW. `capAction` holds the caps, for the rules' decisions and the model's alike. A BLOCK needs the rules' own signals to reach 0.8, without a boost after a loss (L7) or a pattern on probation (L6), and counting only the ones since the device last passed a code on the account (R2), else it's a STEP-UP. A BLOCK that clears all of those is still a STEP-UP on a device in the profile (C2). That check comes last, so its cap means the rules' own evidence is at BLOCK level, and a model can't allow the event then either. A STEP-UP that uses a model signal needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more, else it's an ALLOW. `knowledge/step-up-policy.md` states the same numbers, and a test checks it.
+  - Policy: ≥ 0.8 BLOCK, 0.5–0.8 STEP-UP, else ALLOW. `capAction` holds the caps, for the rules' decisions and the model's alike. A BLOCK needs the rules' own signals to reach 0.8, without a boost after a loss (L7), a pattern on probation (L6) or signals that only an IP address links to the event (`policy.ip-cap`: a mobile carrier puts thousands of customers behind one), and counting only the ones since the device last passed a code on the account (R2), else it's a STEP-UP. A BLOCK that clears all of those is still a STEP-UP on a device in the profile (C2). That check comes last, so its cap means the rules' own evidence is at BLOCK level, and a model can't allow the event then either. A STEP-UP that uses a model signal needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more, else it's an ALLOW. `knowledge/step-up-policy.md` states the same numbers, and a test checks it.
   - In rules mode the reason is a template over the decision record, so nothing is generated text. In llm mode it's the model's own reasoning, plus the cap's sentence when one applied. `rulesApplied` lists the rules behind the signals used, then the policy rule (`policy.block`, `policy.step-up`, `policy.allow`, the cap that lowered it: `policy.<cap>-cap` for each `Cap`, or the floor: `policy.block-floor`).
   - **Traces (`runner/trace.ts`):**
     - Each account gets one case conversation per run, opened at its first Meko call (`session_id` = hash of the run ID and `case:<account>`). `conversation_create` isn't counted in the quota (K8).
@@ -357,15 +372,16 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 | Unit | `noisyOr`, routing, risk-rules rendering matches the committed file, the step-up policy states the code's thresholds | `agents/agents.test.ts`, `knowledge/render.test.ts` |
 | Unit | Decision triggers, policy, caps, tie-breaking, reasoning; metrics from refusals | `agents/decision.test.ts`, `metrics.test.ts` |
 | Unit | Locks: who is refused, who gets a code, and what a passed or failed one changes | `runner/outcomes.test.ts` |
-| Unit | The engine driven by hand: a code answered after other events, an event that hasn't happened until its code is passed, one answer per code, a code nobody answers, an ID used for two events | `runner/engine.test.ts` |
-| Integration | The live service ends as an unbroken one does when it's killed mid-stream, when its database fails at any statement, when its engine is reopened every third call, and on a Postgres server that drops the connection | `live/service.test.ts` |
+| Unit | The engine driven by hand: a code answered after other events, an event that hasn't happened until its code is passed, one answer per code, a code nobody answers, an ID used for two events, and what each mode acts on | `runner/engine.test.ts` |
+| Integration | The live service ends as an unbroken one does when it's killed mid-stream, when its database fails at any statement, when its engine is reopened every third call, and on a Postgres server that drops the connection; callers hear in time while a database hangs | `live/service.test.ts` |
+| Integration | Sharing with Meko, against a stand-in that's cut off, hangs, or is away for days: no signal is lost, no decision changes, no ID or sentence gets out | `live/share.test.ts` |
 | Unit | What the live API takes and refuses, and that no message repeats what was sent | `live/input.test.ts` |
-| Integration | Seed 42 over HTTP, every call sent twice at once, gets a dry learning replay's decisions; keys, statuses, and the guide's example | `live/app.test.ts` |
+| Integration | Seed 42 over HTTP, every call sent twice at once, gets a dry learning replay's decisions; keys, statuses, what a 503 says to do meanwhile, and the guide's example | `live/app.test.ts` |
 | Unit | The agents, the learning loop, the engine and the live service can't import ground truth | `lint.test.ts` |
 | Unit | Learning: what a case measures, what a pattern matches, who approves it, what proves, retires or rejects it, and a rule's boost and its undoing | `learning/*.test.ts`, `runner/cases.test.ts`, `runner/boosts.test.ts` |
 | Integration | OFF replay of seed 42: completes, writes the planted scenarios' expected signals, stops each chain where the design's OFF column expects; locks and step-ups on a hand-built stream | `runner/replay.test.ts` |
 | Generator | Determinism, size, chains, no attack-only values, traveler fixture, CLI | `generator/generate.test.ts` (done) |
-| Unit | Which signals a live service's decision sees, and that weak ones can't bury a strong one | `signals/stored.test.ts` |
+| Unit | Which signals a live service's decision sees, and that a flood can't bury the others | `signals/stored.test.ts` |
 | ON mode | The ON store, trace recovery after a lost answer, the R8 audit, the ledger, the quota guard, and a dry replay of seed 42, all against the stand-in | `signals/meko.test.ts`, `runner/trace.test.ts`, `runner/quota.test.ts`, `runner/replay.test.ts` |
 | Live | ON mode against real Meko is run by hand (`--meko on`), never in tests or CI: it needs the key and spends quota. | |
 

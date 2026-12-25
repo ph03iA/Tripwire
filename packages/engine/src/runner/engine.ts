@@ -15,6 +15,7 @@ import { type Boost, type Boosts, noBoosts, ruleBoosts } from "./boosts.js";
 import { type Approve, type Case, type Cases, caseTracker, type FileArtifact, noCases, type SearchPatterns } from "./cases.js";
 import type { Decider } from "./decider.js";
 import { type Decision, type Journal, type JournalStore, openJournal, type Outcome, type RunFinding } from "./journal.js";
+import { inMode, type Mode } from "./modes.js";
 import { type Denial, type Lock, type Locks, locks } from "./outcomes.js";
 import type { Review, Reviewer } from "./review.js";
 import type { Trace } from "./trace.js";
@@ -23,6 +24,7 @@ import type { Trace } from "./trace.js";
 export type AiRun = { reviewer: Reviewer; decider?: Decider; analyst?: Analyst };
 
 export type EngineParts = {
+  mode: Mode;
   store: EventStore;
   signals: SignalStore;
   trace: Trace;
@@ -37,8 +39,11 @@ export class CallerError extends Error {}
 
 /** What the app does with an event now. On a STEP_UP it sends a one-time code to the account's registered phone, and `resolve` hears how that went. */
 export type Answer = Action | "REFUSED";
-/** The answer to an event, and why: the rules behind it, then the lock or policy that decided. An event with nothing to review has none. */
-export type Reply = { answer: Answer; risk?: number; rules: string[]; reasoning?: string };
+/**
+ * The answer to an event, what Tripwire decided on it (a softer mode than `enforce` can answer with less), and why: the
+ * rules behind that, then the lock or policy that decided. An event with nothing to review has none.
+ */
+export type Reply = { answer: Answer; action: Action; risk?: number; rules: string[]; reasoning?: string };
 
 /**
  * Tripwire, for whoever runs it: the replay plays the world around it (PRD R3), and a live service passes on what really
@@ -117,12 +122,13 @@ export async function openEngine(parts: EngineParts): Promise<Engine> {
 
 /**
  * A learning run (R5) closes cases, and the analyst drafts each one's pattern into the run's patterns datapack (L1, L2).
- * An approved pattern is promoted there (L3, L4). A reported loss also boosts the rules that saw it coming (L7).
+ * An approved pattern is promoted there (L3, L4). A reported loss also boosts the rules that saw it coming (L7), but not
+ * in shadow mode, where no code would ever undo a boost.
  */
-function learningFrom({ learning, store, profile, uaShare, ai }: EngineParts, state: State, journal: JournalStore, { verified }: Locks): { cases: Cases; boosts: Boosts } {
+function learningFrom({ learning, mode, store, profile, uaShare, ai }: EngineParts, state: State, journal: JournalStore, { verified }: Locks): { cases: Cases; boosts: Boosts } {
   if (!learning) return { cases: noCases, boosts: noBoosts };
   const known = { share: uaShare, device: (acc: string, dev: string) => profile(acc)?.knownDevices.some((d) => d.id === dev) === true };
-  const boosts = ruleBoosts(state.boosts, learning.progress);
+  const boosts = mode === "shadow" ? noBoosts : ruleBoosts(state.boosts, learning.progress);
   const cases = caseTracker({ ...learning, analyst: ai?.analyst ?? templateAnalyst, known, past: store, verified, cases: state.cases, matches: state.matches,
     code: (id) => state.codes.get(id), missed: async (e, events, at) => boosts.add(e.id, at, await journal.signalsOn(events)) });
   return { cases, boosts };
@@ -132,7 +138,9 @@ function learningFrom({ learning, store, profile, uaShare, ai }: EngineParts, st
 async function handle(e: TripwireEvent, core: Core): Promise<Answer> {
   const denial = core.locks.deny(e) ?? core.locks.challenge(e);
   if (!denial) return letIn(e, core);
-  if (denial.rule === "lock.device") return refuse(e, denial, core);
+  const answer = inMode(LOCKS[denial.rule].action, e, core.mode);
+  if (answer === "ALLOW") return letIn(e, core);
+  if (answer === "BLOCK") return refuse(e, denial, false, core);
   core.state.waiting.set(e.id, { e, denial });
   return "STEP_UP";
 }
@@ -189,13 +197,14 @@ async function onRecord(eventId: string, { state, journal, store }: Core): Promi
 }
 
 /** A stored event's reply: its decision's outcome, or an ALLOW when nothing about it needed one. */
-const afterwards = (d: Decision | undefined): Reply => (d ? { answer: AFTER[d.outcome], ...decidedBy(d) } : { answer: "ALLOW", rules: [] });
-const decidedBy = ({ risk, rulesApplied, reasoning }: Reviewed["decision"]) => ({ risk, rules: rulesApplied, reasoning });
-const lockedBy = ({ rule, stopEventId }: Denial) => ({ rules: [rule], reasoning: `${LOCKED[rule]} ${stopEventId}` });
-const LOCKED: Record<Denial["rule"], string> = {
-  "lock.device": "this device was stopped at",
-  "lock.recovery": "this device was blocked on this account, and gets one code to clear it: the block was at",
-  "lock.unverified-device": "this account had a stop, and this device hasn't passed a code on it since: the stop was at",
+const afterwards = (d: Decision | undefined): Reply => (d ? { answer: AFTER[d.outcome], ...decidedBy(d) } : { answer: "ALLOW", action: "ALLOW", rules: [] });
+const decidedBy = ({ action, risk, rulesApplied, reasoning }: Reviewed["decision"]) => ({ action, risk, rules: rulesApplied, reasoning });
+const lockedBy = ({ rule, stopEventId }: Denial) => ({ action: LOCKS[rule].action, rules: [rule], reasoning: `${LOCKS[rule].why} ${stopEventId}` });
+/** What each lock at the door calls for, and why. */
+const LOCKS: Record<Denial["rule"], { action: Action; why: string }> = {
+  "lock.device": { action: "BLOCK", why: "this device was stopped at" },
+  "lock.recovery": { action: "STEP_UP", why: "this device was blocked on this account, and gets one code to clear it: the block was at" },
+  "lock.unverified-device": { action: "STEP_UP", why: "this account had a stop, and this device hasn't passed a code on it since: the stop was at" },
 };
 
 async function expire(minutes: number, core: Core) {
@@ -213,7 +222,7 @@ async function atTheDoor(e: TripwireEvent, denial: Denial, passed: boolean, core
   await core.trace.ledger(e.ts, ledgerLine(e, `STEP-UP by ${denial.rule} after ${denial.stopEventId}: code ${passed ? "passed" : "failed"}`));
   if (!passed) core.locks.stop(e, "failed");
   if (denial.rule === "lock.recovery") await answerBlock(denial.stopEventId, e, passed, core);
-  return passed ? letIn(e, core) : refuse(e, denial, core);
+  return passed ? letIn(e, core) : refuse(e, denial, true, core);
 }
 
 /** A recovery code says whether an earlier BLOCK was right, to its decision and to the case it closed. */
@@ -228,9 +237,10 @@ async function turnedAway(e: TripwireEvent, denial: Denial, core: Core) {
   await core.trace.ledger(e.ts, ledgerLine(e, `REFUSED by ${denial.rule} after ${denial.stopEventId}`));
 }
 
-async function refuse(e: TripwireEvent, denial: Denial, core: Core): Promise<Answer> {
+/** `stopped`: it failed its code at the door, which is a stop of its own. */
+async function refuse(e: TripwireEvent, denial: Denial, stopped: boolean, core: Core): Promise<Answer> {
   await turnedAway(e, denial, core);
-  await core.cases.settled(e, denial.rule !== "lock.device"); // otherwise it failed its code at the door, which is a stop
+  await core.cases.settled(e, stopped);
   return "REFUSED";
 }
 
@@ -328,7 +338,7 @@ async function review(e: TripwireEvent, onEvent: RiskSignal[], batchAdded: RiskS
     return "ALLOW";
   }
   const reviewed = await decideOn(e, owner, trigger, visible, batchAdded, core);
-  const outcome = outcomeNow(reviewed.decision, core.state);
+  const outcome = outcomeNow(reviewed, core);
   if (outcome) return settle(reviewed, outcome, core);
   core.state.waiting.set(e.id, reviewed);
   await core.store.setRefused(e.id, true); // until its code is passed it hasn't happened, so it can't vouch for a device or a payee
@@ -349,14 +359,15 @@ async function decideOn(e: TripwireEvent, owner: AgentName, trigger: Trigger, vi
 }
 
 /** A decision's outcome, unless it has to wait for a code. One code per event: the one it passed at the door answers its STEP-UP too. */
-function outcomeNow({ eventId, action }: Reviewed["decision"], { codes }: State): Outcome | undefined {
-  if (action === "ALLOW") return "allowed";
-  if (action === "BLOCK") return "blocked";
-  return codes.get(eventId) ? "passed" : undefined;
+function outcomeNow({ e, decision }: Reviewed, { mode, state }: Core): Outcome | undefined {
+  const answer = inMode(decision.action, e, mode);
+  if (answer === "ALLOW") return decision.action === "ALLOW" ? "allowed" : "watched";
+  if (answer === "BLOCK") return "blocked";
+  return state.codes.get(e.id) ? "passed" : undefined;
 }
 
 /** What the app does with a decided event. */
-const AFTER: Record<Outcome, Answer> = { allowed: "ALLOW", passed: "ALLOW", failed: "REFUSED", blocked: "BLOCK", unanswered: "REFUSED" };
+const AFTER: Record<Outcome, Answer> = { allowed: "ALLOW", watched: "ALLOW", passed: "ALLOW", failed: "REFUSED", blocked: "BLOCK", unanswered: "REFUSED" };
 
 /** A decision's outcome is known: what it changes, then the decision's record and trace, then the account's case. */
 async function settle(reviewed: Reviewed, outcome: Outcome, core: Core): Promise<Answer> {

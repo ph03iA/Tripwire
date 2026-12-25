@@ -67,7 +67,7 @@ export async function replayStream({ seed, events, labels, accounts }: Stream, m
     const profile = profileLookup(accounts, events);
     session = await sessionFor(meko, record.runId);
     store = await openStore();
-    engine = await openEngine({ store, signals: session.signals, trace: session.trace, profile, uaShare: browserShares(accounts), ai,
+    engine = await openEngine({ mode: "enforce", store, signals: session.signals, trace: session.trace, profile, uaShare: browserShares(accounts), ai,
       learning: learningIn(meko, session.trace, record.runId) });
     const world = worldAround(engine, label);
     for (const e of events) {

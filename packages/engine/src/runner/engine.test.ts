@@ -5,6 +5,7 @@ import { isRelevant, type SignalStore } from "../signals/local.js";
 import { openStore } from "../store/store.js";
 import type { RiskSignal, TripwireEvent } from "../types.js";
 import { CallerError, type Engine, type EngineParts, openEngine } from "./engine.js";
+import type { Mode } from "./modes.js";
 import { noTrace } from "./trace.js";
 
 const { accounts } = generate(42);
@@ -18,15 +19,17 @@ function sharedSignals(): SignalStore {
     sees: () => true, lookup: async () => [] };
 }
 
-/** An engine driven by hand: nothing answers a code until the test does. */
-async function withEngine(run: (engine: Engine) => Promise<void>, learning?: EngineParts["learning"]) {
+/** Engines driven by hand, all on one database: nothing answers a code until the test does. */
+async function withEngines(run: (open: (mode: Mode) => Promise<Engine>) => Promise<void>, learning?: EngineParts["learning"]) {
   const store = await openStore();
+  const signals = sharedSignals();
   try {
-    await run(await openEngine({ store, signals: sharedSignals(), trace: noTrace, profile: (id) => accounts.find((a) => a.id === id), uaShare: () => 0.5, learning }));
+    await run((mode) => openEngine({ mode, store, signals, trace: noTrace, profile: (id) => accounts.find((a) => a.id === id), uaShare: () => 0.5, learning }));
   } finally {
     await store.close();
   }
 }
+const withEngine = (run: (engine: Engine) => Promise<void>, learning?: EngineParts["learning"]) => withEngines(async (open) => run(await open("enforce")), learning);
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 3, 5, min)).toISOString();
 const from = (who: typeof acc, deviceId = who.knownDevices[0]!.id) =>
@@ -75,6 +78,9 @@ test("a code asked for at the door comes before the agents see the event, and an
   const { decisions, stepUps } = await engine.journal();
   assert.deepEqual(decisions.at(-1), { ...decisions.at(-1), eventId: "p2", action: "STEP_UP", outcome: "passed" });
   assert.deepEqual(stepUps.map((s) => s.id), ["p1-otp", "p2-otp"], "one code per event");
+  const charge = { ...payout("c1", 2, from(acc, "dev_new"), 50_000), type: "card_charge" } as TripwireEvent;
+  assert.equal(await engine.handle(charge), "ALLOW", "the owner's new phone needs one code, and is trusted from then on");
+  assert.equal(await engine.handle({ ...charge, id: "c2", deviceId: "dev_newer" } as TripwireEvent), "STEP_UP");
 }));
 
 test("each code is answered once, and an answer nobody waits for is an error", () => withEngine(async (engine) => {
@@ -108,7 +114,7 @@ test("P2: what the app does with an event it already asked about, at every stage
   const [p1, l1, l2, p2] = [payout("p1", 0, from(acc, "dev_thief")), login("l1", 1, from(other)), login("l2", 2, from(other, "dev_thief")), payout("p2", 3, from(acc, "dev_new"))];
   assert.equal(await engine.answerTo(p1), undefined);
   await engine.handle(p1);
-  const why = { risk: 0.76, rules: ["txn.payout-new-bank", "device.new-device", "policy.step-up"] };
+  const why = { action: "STEP_UP", risk: 0.76, rules: ["txn.payout-new-bank", "device.new-device", "policy.step-up"] };
   const reasoning = (await engine.answerTo(p1))!.reasoning!;
   assert.match(reasoning, /0\.76/);
   assert.deepEqual(await engine.answerTo(p1), { answer: "STEP_UP", ...why, reasoning }, "still waiting for its code");
@@ -117,9 +123,9 @@ test("P2: what the app does with an event it already asked about, at every stage
   await engine.handle(l2);
   await engine.handle(p2);
   assert.deepEqual(await engine.answerTo(p1), { answer: "REFUSED", ...why, reasoning });
-  assert.deepEqual(await engine.answerTo(l1), { answer: "ALLOW", rules: [] });
-  assert.deepEqual(await engine.answerTo(l2), { answer: "REFUSED", rules: ["lock.device"], reasoning: "this device was stopped at p1" });
-  assert.deepEqual(await engine.answerTo(p2), { answer: "STEP_UP", rules: ["lock.unverified-device"],
+  assert.deepEqual(await engine.answerTo(l1), { answer: "ALLOW", action: "ALLOW", rules: [] });
+  assert.deepEqual(await engine.answerTo(l2), { answer: "REFUSED", action: "BLOCK", rules: ["lock.device"], reasoning: "this device was stopped at p1" });
+  assert.deepEqual(await engine.answerTo(p2), { answer: "STEP_UP", action: "STEP_UP", rules: ["lock.unverified-device"],
     reasoning: "this account had a stop, and this device hasn't passed a code on it since: the stop was at p1" });
 }));
 
@@ -154,3 +160,78 @@ test("P3: a code nobody answers leaves its event refused, and says nothing about
   assert.deepEqual(decisions.map((d) => [d.eventId, d.outcome]), [["p1", "unanswered"], ["p2", "failed"]]);
   assert.deepEqual([denied.map((d) => d.eventId), stepUps.map((s) => s.id), cases!.map((c) => c.closedBy)], [["p3"], ["p2-otp"], ["p2"]]);
 }, { file: async () => "sha", approve: async () => ({}) }));
+
+const LEARNING = { file: async () => "sha", approve: async () => ({}) };
+/** A device two other customers used today: its payout on a third account is a BLOCK. */
+async function sharedByThree(engine: Engine, id: string) {
+  await engine.handle(login(`${id}_a`, 0, from(other, "dev_thief")));
+  await engine.handle(login(`${id}_b`, 1, from(third, "dev_thief")));
+  const event = payout(id, 2, from(acc, "dev_thief"));
+  return { event, answer: await engine.handle(event) };
+}
+const failedLogin = (id: string, min: number, who: ReturnType<typeof from>) => ({ ...login(id, min, who), success: false, failureReason: "bad_password" }) as TripwireEvent;
+
+test("P4: shadow mode stops nobody and asks for nothing, and the record says what Tripwire would have done", () => withEngines(async (open) => {
+  const engine = await open("shadow");
+  const { event, answer } = await sharedByThree(engine, "p1");
+  assert.equal(answer, "ALLOW");
+  const { reasoning, ...reply } = (await engine.answerTo(event))!;
+  assert.deepEqual(reply, { answer: "ALLOW", action: "BLOCK", risk: 0.928, rules: ["device.shared", "txn.payout-new-bank", "device.new-device", "policy.block"] });
+  assert.match(reasoning!, /^BLOCK: risk 0.93/);
+  await assert.rejects(engine.resolve("p1", false), CallerError, "no code was asked for");
+  assert.equal(await engine.handle(login("l1", 3, from(acc, "dev_thief"))), "ALLOW", "nor is its device locked");
+  const written = await engine.journal();
+  assert.deepEqual(written.decisions.map((d) => [d.eventId, d.action, d.outcome]), [["p1", "BLOCK", "watched"], ["l1", "BLOCK", "watched"]]);
+  assert.deepEqual([written.denied, written.stepUps, written.cases], [[], [], []]);
+  assert.equal(written.findings.some((f) => f.eventId === "l1" && f.ruleId === "device.new-device"), false, "the payout went through, so its device has been used");
+  await engine.lost("p1", at(60));
+  const { cases, boosts } = await engine.journal();
+  assert.deepEqual(cases!.map((c) => [c.closedBy, c.reason, c.status, c.standing]), [["p1", "money lost", "approved", "probation"]], "it still learns from what customers report");
+  assert.deepEqual(boosts, [], "but boosts nothing, since no code would ever undo it");
+}, LEARNING));
+
+test("P4: step-up mode asks for a code wherever Tripwire would block or refuse, and only a failed code stops anything", () => withEngines(async (open) => {
+  const engine = await open("step-up");
+  const { event, answer } = await sharedByThree(engine, "p1");
+  assert.equal(answer, "STEP_UP");
+  assert.deepEqual([(await engine.answerTo(event))!.action, (await engine.journal()).decisions], ["BLOCK", []]);
+  assert.equal(await engine.resolve("p1", false), "REFUSED");
+  assert.equal(await engine.handle(login("l1", 3, from(other, "dev_thief"))), "STEP_UP", "enforce mode would refuse its device from now on");
+  assert.deepEqual((await engine.journal()).cases!.map((c) => c.closedBy), ["p1"]);
+  assert.equal(await engine.resolve("l1", false), "REFUSED");
+  assert.equal(await engine.handle(failedLogin("l2", 4, from(other, "dev_thief"))), "ALLOW", "a failed login isn't asked for a code");
+  assert.equal(await engine.handle(login("l3", 5, from(third, "dev_thief"))), "STEP_UP");
+  assert.equal(await engine.resolve("l3", true), "ALLOW");
+  const next = login("l4", 6, from(third, "dev_thief"));
+  await engine.handle(next);
+  assert.ok(!(await engine.answerTo(next))!.rules.includes("lock.device"), "a passed code unlocks its device, and the agents judge it again");
+  const { decisions, denied, cases } = await engine.journal();
+  assert.deepEqual(decisions.slice(0, 1).map((d) => [d.eventId, d.action, d.outcome]), [["p1", "BLOCK", "failed"]]);
+  assert.deepEqual(denied.map((d) => [d.eventId, d.rule]), [["l1", "lock.device"]]);
+  assert.deepEqual(cases!.map((c) => c.closedBy), ["p1", "l1"], "a code failed at the door is a stop too");
+}, LEARNING));
+
+test("P4: no mode asks for a code on a failed login: that would let anyone's guesses text the owner", async () => {
+  for (const mode of ["shadow", "step-up", "enforce"] as const) {
+    await withEngines(async (open) => {
+      const engine = await open(mode);
+      const later = 4 * 24 * 60; // the device still counts as shared, but the signals on it have expired
+      await engine.handle(login("a", 0, from(other, "dev_shared")));
+      await engine.handle(login("b", 1, from(third, "dev_shared")));
+      assert.equal(await engine.handle(failedLogin("f", later, from(acc, "dev_shared"))), "ALLOW", mode);
+      assert.deepEqual((await engine.journal()).decisions.map((d) => [d.eventId, d.action, d.outcome]), [["f", "STEP_UP", "watched"]], mode);
+      for (let i = 0; i < 10; i++) await engine.handle(failedLogin(`g${i}`, later + 1, from(acc, "dev_guess")));
+      const last = (await engine.journal()).decisions.at(-1)!;
+      assert.deepEqual([last.action, last.outcome], ["BLOCK", mode === "enforce" ? "blocked" : "watched"], `${mode}: a burst of guesses still locks its device when it may`);
+    });
+  }
+});
+
+test("P4: a lock is kept while the mode is softer, and counts again when it isn't", () => withEngines(async (open) => {
+  const enforcing = await open("enforce");
+  await enforcing.handle(payout("p1", 0, from(acc, "dev_thief")));
+  await enforcing.resolve("p1", false);
+  assert.equal(await (await open("shadow")).handle(login("l1", 1, from(other, "dev_thief"))), "ALLOW");
+  assert.equal(await (await open("step-up")).handle(login("l2", 2, from(other, "dev_thief"))), "STEP_UP");
+  assert.equal(await (await open("enforce")).handle(login("l3", 3, from(other, "dev_thief"))), "REFUSED");
+}));

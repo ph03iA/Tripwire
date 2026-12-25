@@ -3,6 +3,7 @@ import { type ChildProcess, fork } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -17,7 +18,7 @@ import { browserShares, worldAround } from "../runner/replay.js";
 import { openStore } from "../store/store.js";
 import type { TripwireEvent } from "../types.js";
 import { openAccounts } from "./accounts.js";
-import { liveEngine, openService, type Service } from "./service.js";
+import { LateError, liveEngine, openService, type Service } from "./service.js";
 
 const { events, labels, accounts } = generate(42);
 /** The attacks and look-alikes only: few events, and nearly every case, loss and refusal. */
@@ -29,6 +30,8 @@ function folder(t: TestContext) {
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   return join(dir, "db");
 }
+
+const ENFORCE = { mode: "enforce" } as const; // what a replay does
 
 type Calls = Pick<Service, "account" | "handle" | "resolve" | "lost" | "journal">;
 
@@ -50,7 +53,7 @@ async function play(service: Calls, stream: TripwireEvent[]) {
 /** What an engine kept open writes for a stream. */
 async function unbroken(stream: TripwireEvent[]) {
   const store = await openStore();
-  const written = await play(await liveEngine(store), stream);
+  const written = await play(await liveEngine(store, ENFORCE), stream);
   await store.close();
   for (const [what, list] of Object.entries(written)) assert.ok(list.length > 0, `something of everything: ${what}`);
   return written;
@@ -109,8 +112,8 @@ test("P2: a process killed mid-stream and started again ends in the same decisio
 
 test("P2: nothing the engine decides on is only in its memory: opened again every third call, it writes the same as one kept open", async () => {
   const store = await openStore();
-  let [engine, calls] = [await liveEngine(store), 0];
-  const reopened = async () => (calls++ % 3 === 0 ? (engine = await liveEngine(store)) : engine);
+  let [engine, calls] = [await liveEngine(store, ENFORCE), 0];
+  const reopened = async () => (calls++ % 3 === 0 ? (engine = await liveEngine(store, ENFORCE)) : engine);
   const written = await play({ account: async (p) => (await reopened()).account(p), handle: async (e) => (await reopened()).handle(e), resolve: async (id, passed) => (await reopened()).resolve(id, passed),
     lost: async (id, at) => (await reopened()).lost(id, at), journal: async () => (await reopened()).journal() }, events);
   assert.deepEqual(written, await unbroken(events));
@@ -130,7 +133,7 @@ test("P2: a call whose database fails partway changes nothing, one saved just be
   const { query, exec } = PGlite.prototype;
   t.mock.method(PGlite.prototype, "query", function (this: PGlite, ...a: Parameters<typeof query>) { return unlessItFails(() => query.apply(this, a)); });
   t.mock.method(PGlite.prototype, "exec", function (this: PGlite, ...a: Parameters<typeof exec>) { return unlessItFails(() => exec.apply(this, a), a[0] === "commit"); });
-  const failing = await openService({ database: folder(t) });
+  const failing = await openService({ database: folder(t), ...ENFORCE });
   const again = async <T>(call: () => Promise<T>): Promise<T> => call().catch(() => again(call));
   const got = await play({ account: (p) => again(() => failing.account(p)), handle: (e) => again(() => failing.handle(e)), resolve: (id, passed) => again(() => failing.resolve(id, passed)),
     lost: (id, at) => again(() => failing.lost(id, at)), journal: () => again(() => failing.journal()) }, planted);
@@ -140,7 +143,7 @@ test("P2: a call whose database fails partway changes nothing, one saved just be
 });
 
 test("calls are handled in the order they came, and one that can't be right changes nothing for the others", async (t) => {
-  const service = await openService({ database: folder(t) });
+  const service = await openService({ database: folder(t), ...ENFORCE });
   const payment = events.find((e) => e.kind === "transaction")!;
   await assert.rejects(service.handle(payment), new CallerError(`${payment.accountId} isn't an account on record: send it first`));
   await service.account(accounts.find((a) => a.id === payment.accountId)!);
@@ -151,10 +154,34 @@ test("calls are handled in the order they came, and one that can't be right chan
   await assert.rejects(service.handle(payment), /shutting down/);
 });
 
+/** How long a caller waited to hear that there's no answer yet. */
+async function lateAfter(call: Promise<unknown>) {
+  const from = performance.now();
+  await assert.rejects(call, LateError);
+  return performance.now() - from;
+}
+
+test("P4: while the database hangs, every caller hears within the deadline; a call saved late counts once, and one whose turn came too late was dropped", async (t) => {
+  const service = await openService({ database: folder(t), ...ENFORCE });
+  const [first, second] = events.filter((e) => e.kind === "login" && e.success);
+  for (const id of [first!.accountId, second!.accountId]) await service.account(accounts.find((a) => a.id === id)!);
+  const [{ query }, hang] = [PGlite.prototype, Promise.withResolvers<void>()];
+  const hanging = t.mock.method(PGlite.prototype, "query", function (this: PGlite, ...a: Parameters<typeof query>) { return hang.promise.then(() => query.apply(this, a)); });
+  const waits = await Promise.all([service.handle(first!), service.handle(second!), service.resolve("evt_1", true), service.lost("evt_1", first!.ts), service.account(accounts[0]!)].map(lateAfter));
+  assert.ok(waits.every((ms) => ms < 1_000), `${waits.map(Math.round)}`);
+  hanging.mock.restore();
+  hang.resolve();
+  const another = (e: TripwireEvent) => ({ ...e, method: "otp" }) as TripwireEvent;
+  await assert.rejects(service.handle(another(first!)), new CallerError(`${first!.id} is already on record for another event`), "saved after all");
+  assert.equal((await service.handle(first!)).answer, "ALLOW");
+  assert.equal((await service.handle(another(second!))).answer, "ALLOW", "its ID was still free");
+  await service.close();
+});
+
 test("P3: a passed code lets its event through, whatever an attacker did on the account while the owner typed it in", async (t) => {
   const store = await openStore();
   t.after(() => store.close());
-  const service = await liveEngine(store);
+  const service = await liveEngine(store, ENFORCE);
   const [owner, other] = [accounts[0]!, accounts[1]!];
   for (const a of [owner, other]) await service.account(a);
   const from = (deviceId: string, second: number, what: object) => ({ id: `${deviceId}_${second}`, ts: new Date(Date.UTC(2026, 10, 3, 5, 0, second)).toISOString(),
@@ -207,12 +234,59 @@ test("P2: on a Postgres server, a stream ends as it does in a folder, a lost con
     const warnings: string[] = [];
     process.on("warning", (w) => warnings.push(w.message));
     const { database, disconnect } = await databaseOn(SERVER!, t);
-    const service = await openService({ database });
+    const service = await openService({ database, ...ENFORCE });
     await send(service, planted.slice(0, 50));
-    await assert.rejects(openService({ database }), /another Tripwire is using this database/);
+    await assert.rejects(openService({ database, ...ENFORCE }), /another Tripwire is using this database/);
     await disconnect();
     await assert.rejects(service.journal(), "the call that finds the connection gone fails, and the next one opens a new one");
     assert.deepEqual(await play(service, planted), expected, "what was sent twice counts once");
     await service.close();
     assert.deepEqual(warnings, [], "pg 8 warns about statements that overlap, and pg 9 will refuse them");
+  });
+
+/** Passes everything on to a server, until its connections freeze: they stay open, and nothing gets through. */
+async function freezable(t: TestContext, to: URL) {
+  const open = new Set<Socket>();
+  const proxy = createServer((near) => {
+    const far = connect(Number(to.port || 5432), to.hostname);
+    for (const [from, onto] of [[near, far], [far, near]] as const) {
+      open.add(from);
+      from.on("error", () => {}).on("close", () => onto.destroy()).pipe(onto);
+    }
+  });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  t.after(() => {
+    proxy.close();
+    for (const s of open) s.destroy();
+  });
+  const through = new URL(to);
+  [through.hostname, through.port] = ["127.0.0.1", String((proxy.address() as AddressInfo).port)];
+  return { url: through.href, freeze: () => open.forEach((s) => s.unpipe().pause()) };
+}
+
+test("P4: when a Postgres server stops answering without hanging up, callers hear within the deadline, and Tripwire connects again by itself",
+  { skip: SERVER ? false : "needs TEST_DATABASE_URL" }, async (t) => {
+    const { database } = await databaseOn(SERVER!, t);
+    const { url, freeze } = await freezable(t, new URL(database));
+    const service = await openService({ database: url, ...ENFORCE });
+    const [first, second] = events.filter((e) => e.kind === "login" && e.success);
+    for (const id of [first!.accountId, second!.accountId]) await service.account(accounts.find((a) => a.id === id)!);
+    const answer = await service.handle(first!);
+    freeze();
+    const from = performance.now();
+    const waits: number[] = [];
+    /** As an app would: the same event again, until there's an answer. */
+    const again = async (): Promise<unknown> => {
+      const asked = performance.now();
+      return service.handle(second!).catch((err) => {
+        assert.ok(!(err instanceof CallerError) && performance.now() - from < 30_000, err);
+        waits.push(performance.now() - asked);
+        return again();
+      });
+    };
+    await again();
+    assert.ok(waits.length > 5 && waits.every((ms) => ms < 1_000), `${waits.map(Math.round)}`);
+    assert.deepEqual(await service.handle(first!), answer, "it remembers what it knew before");
+    await service.close();
   });
