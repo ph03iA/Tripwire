@@ -29,9 +29,10 @@ export default defineConfig(
     rules: noGroundTruth(["**/runner/**"]),
   },
   {
-    // The engine and everything it runs. The replay calls it, and the commands and promote.ts work on a replay's record.
-    files: ["packages/engine/src/runner/**"],
-    ignores: ["replay", "cli", "approve-cli", "promote", "*.test"].map((name) => `packages/engine/src/runner/${name}.ts`),
+    // The engine, everything it runs, and the live service around it. The replay calls the engine, the commands and
+    // promote.ts work on a replay's record, and service.child.ts is what the service's test kills.
+    files: ["packages/engine/src/runner/**", "packages/engine/src/live/**"],
+    ignores: ["runner/replay", "runner/cli", "runner/approve-cli", "runner/promote", "live/service.child", "*/*.test"].map((name) => `packages/engine/src/${name}.ts`),
     rules: noGroundTruth(["**/replay*"]),
   },
   {

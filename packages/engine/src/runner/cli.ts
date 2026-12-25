@@ -26,7 +26,7 @@ import { connectMcp } from "../meko/mcp.js";
 import { findDatapack, type Rest, restClient } from "../meko/rest.js";
 import { formatMetrics } from "../metrics.js";
 import { SIGNALS_DATAPACK } from "../signals/meko.js";
-import { lockDatapack } from "./lock.js";
+import { lockDatapack } from "../store/lock.js";
 import { logUsage, overCeiling, overQuota, preflight, usageOf, usedSoFar, withHeadroom } from "./quota.js";
 import type { AiRun } from "./engine.js";
 import { type MekoRun, replayStream, type RunRecord, type Stream } from "./replay.js";

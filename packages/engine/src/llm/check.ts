@@ -6,7 +6,7 @@ import { checkReview, type Prompt, type Reading, reviewPrompt } from "../agents/
 import type { Agent } from "../agents/types.js";
 import { generate } from "../generator/generate.js";
 import { type Decider, localKnowledge } from "../runner/decider.js";
-import type { Decision } from "../runner/engine.js";
+import type { Decision } from "../runner/journal.js";
 import { browserShares, replayStream, type RunRecord, type Stream } from "../runner/replay.js";
 import { silentReviewer } from "../runner/review.js";
 import type { AccountProfile, AgentName, Label, RiskSignal, TripwireEvent } from "../types.js";

@@ -213,7 +213,7 @@ What each part covers, in which order, and what code can't give is in [the produ
 | ID | Requirement | Pri | Status |
 | --- | --- | --- | --- |
 | P1 | One engine with two callers: it answers one event at a time, and hears a one-time code's result or a reported loss when it comes. The replay plays the world around it (R3). An event waiting for its code hasn't happened yet, so it never counts as account history. | S | Done |
-| P2 | Events, signals, decisions, codes, locks and cases survive a restart, in Postgres. | S | To do |
+| P2 | Events, signals, decisions, codes, locks and cases survive a restart, in Postgres. Each call is saved before it's answered, and an event sent twice gets the same answer. | S | Done |
 | P3 | A live API: an event in, the answer and its reasons out; outcomes and customer profiles in. API keys, strict checks, the same answer for an event sent twice, and each account's events in order. | S | To do |
 | P4 | Fast, and safe when something fails: decisions come from a local copy of the signals, within a deadline; Meko gets hashed IDs, in the background; and shadow mode decides without acting. | S | To do |
 | P5 | Analysts sign in, as viewers or reviewers, and every approval is logged. | S | To do |

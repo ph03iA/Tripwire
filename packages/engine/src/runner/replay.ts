@@ -7,7 +7,8 @@ import { localSignals, type SignalStore } from "../signals/local.js";
 import { mekoSignals, type Retrieval } from "../signals/meko.js";
 import { openStore, type EventStore } from "../store/store.js";
 import type { AccountProfile, Label, TripwireEvent } from "../types.js";
-import { type AiRun, type Engine, type EngineParts, type Journal, openEngine } from "./engine.js";
+import { type AiRun, type Engine, type EngineParts, openEngine } from "./engine.js";
+import type { Journal } from "./journal.js";
 import { approvePattern } from "./promote.js";
 import { type Conversations, type KnowledgeDocuments, noTrace, openTrace, type Trace } from "./trace.js";
 
@@ -59,14 +60,15 @@ export async function replayStream({ seed, events, labels, accounts }: Stream, m
   const record = newRecord(seed, meko?.mode ?? "off", ai);
   let store: EventStore | undefined;
   let session: Session | undefined;
+  let engine: Engine | undefined;
   try {
     assertInTimeOrder(events);
     const label = labelLookup(labels, events);
     const profile = profileLookup(accounts, events);
     session = await sessionFor(meko, record.runId);
     store = await openStore();
-    const engine = openEngine({ store, signals: session.signals, trace: session.trace, profile, uaShare: browserShares(accounts), journal: record, ai,
-      learning: learningIn(meko, record.runId) });
+    engine = await openEngine({ store, signals: session.signals, trace: session.trace, profile, uaShare: browserShares(accounts), ai,
+      learning: learningIn(meko, session.trace, record.runId) });
     const world = worldAround(engine, label);
     for (const e of events) {
       await world.play(e);
@@ -74,9 +76,11 @@ export async function replayStream({ seed, events, labels, accounts }: Stream, m
     }
     await engine.finish();
     await world.reportLosses(Infinity); // the ones a customer reports after the stream ends
+    Object.assign(record, await engine.journal());
     record.metrics = scoreRun({ decisions: record.decisions, coded: codedIds(record), refused: refusedIds(record) }, events, labels);
   } catch (err) {
     fail(record, err);
+    await engine?.journal().then((written) => Object.assign(record, written), () => {}); // up to the event that failed, if the store still answers
   } finally {
     await auditInto(record, session);
     await store?.close().catch((err: unknown) => fail(record, err));
@@ -97,7 +101,7 @@ const otpPasses = (label: Label) => !label.attack;
  * The world around the engine (PRD R3), played from the labels, which nothing else in a run reads: it answers each
  * one-time code, and a takeover's payment that went through is reported lost a simulated day later, as a chargeback would.
  */
-function worldAround(engine: Engine, label: (id: string) => Label) {
+export function worldAround(engine: Pick<Engine, "handle" | "resolve" | "lost">, label: (id: string) => Label) {
   const lost: { id: string; reportedAt: number }[] = []; // in time order, until each is reported
   async function reportLosses(now: number) {
     while (lost.length > 0 && lost[0]!.reportedAt <= now) {
@@ -116,10 +120,10 @@ function worldAround(engine: Engine, label: (id: string) => Label) {
   };
 }
 
-/** A learning run (R5) promotes each approved pattern (L4) into its own patterns datapack. */
-function learningIn(meko: MekoRun | undefined, runId: string): EngineParts["learning"] {
+/** A learning run (R5) files its drafts in its own patterns datapack, promotes each approved pattern there (L4), and searches it. */
+function learningIn(meko: MekoRun | undefined, trace: Trace, runId: string): EngineParts["learning"] {
   if (!meko?.learning) return undefined;
-  return { progress: meko.progress, approve: (accountId, text) =>
+  return { file: trace.artifact, search: trace.patterns, progress: meko.progress, approve: (accountId, text) =>
     approvePattern(meko.mcp, { datapackId: meko.datapacks.patterns, runId, accountId, text, wait: meko.wait }) };
 }
 
@@ -133,7 +137,7 @@ function newRecord(seed: number, mode: RunRecord["meko"], ai: AiRun | undefined)
   const startedAt = new Date().toISOString(); // wall clock for the record only; decisions use event time
   const agents = ai ? "llm" : "rules";
   return { runId: `${seed}-${mode}${ai ? "-llm" : ""}-${startedAt.replace(/[:.]/g, "-")}`, seed, meko: mode, agents, status: "ok", startedAt,
-    finishedAt: startedAt, events: 0, findings: [], signals: [], decisions: [], denied: [], stepUps: [], ...(ai && { reviews: [] }) };
+    finishedAt: startedAt, events: 0, findings: [], signals: [], decisions: [], denied: [], stepUps: [] };
 }
 
 type Session = { trace: Trace; signals: SignalStore; finish(): Promise<{ kept: number; deleted: number } | undefined> };

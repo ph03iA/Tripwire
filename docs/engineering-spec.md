@@ -24,7 +24,7 @@ These apply to every PR. CI enforces the first two.
    - error handling that prevents data loss or wrong metrics
    - security
    - accessibility
-6. **The engine never sees ground truth.** The agents, the learning loop and the engine that runs them (`src/agents/`, `src/learning/`, `src/runner/`) may not import the generator, the replay, the metrics or the `Label` type (ESLint `no-restricted-imports`). In a run, only the replay (for OTP outcomes and reported losses) and `metrics.ts` read labels.
+6. **The engine never sees ground truth.** The agents, the learning loop, the engine that runs them and the live service around it (`src/agents/`, `src/learning/`, `src/runner/`, `src/live/`) may not import the generator, the replay, the metrics or the `Label` type (ESLint `no-restricted-imports`). In a run, only the replay (for OTP outcomes and reported losses) and `metrics.ts` read labels.
 7. **Deterministic by default:** same seed and mode, same decisions with `--agents rules`. With `--agents llm` the models' answers vary, so every model call is recorded (the run record and `runs/llm-usage.jsonl`), and each model decision keeps the rules' own answer beside it. No `Date.now()` or `Math.random()` in decision paths. Time comes from the event being replayed.
 
 ## 2. Module map
@@ -33,7 +33,9 @@ These apply to every PR. CI enforces the first two.
 packages/engine/src/
   types.ts                 events, labels, profiles, signals (shared by everything)
   generator/               seeded stream (done): world, scenarios, decoys, background, generate, CLI
-  store/store.ts           event store on PGlite: schema, insert, named history queries
+  store/db.ts schema.ts    the database (P2): PGlite in memory or in a folder, or a Postgres server; migrations, transactions, saved maps
+  store/store.ts           the events, and the named history queries
+  store/lock.ts            lock files: one live ON run per signals datapack, one Tripwire per database folder
   agents/
     types.ts               Agent, Rule, Finding, AgentContext
     login.ts device.ts txn.ts support.ts   one detection agent each: a list of rules
@@ -49,11 +51,13 @@ packages/engine/src/
   llm/check.ts check-cli.ts            npm run llm-check: the same calls to every candidate model, scored against the labels
   signals/local.ts         OFF mode: each agent's own signals, in process
   signals/meko.ts          ON mode: everyone's signals through Meko, one search per event
+  signals/stored.ts        a live service: everyone's signals, from its own database (P2)
   config.ts                env parsing and validation
   meko/mcp.ts rest.ts      Meko client; retry.ts holds the retry policy, spike.ts the week-1 checks
   meko/dry.ts              in-process stand-in for Meko: --meko dry, and the tests' Meko
   runner/engine.ts         one event in, its answer out (P1): the lock at the door, the agents, the decision; then a code's result or a reported loss
   runner/replay.ts         the world simulator around the engine: codes and losses from the labels, the run record
+  runner/journal.ts        what the engine writes down, in its database: findings, signals, decisions, refusals, artifacts (P2)
   runner/outcomes.ts       stops and locks
   runner/trace.ts          run, case and ledger conversations, quotes, trace turns, artifacts, the R8 audit
   runner/cases.ts          M3: a learning run's cases: when one closes, the analyst's draft, its artifacts, approval from evidence, each pattern's standing, pattern recall
@@ -63,37 +67,37 @@ packages/engine/src/
   runner/review.ts decider.ts analyst.ts   ask the models in order with hand-over, retry once, fall back to the rules (the analyst: to its template)
   runner/cli.ts            npm run replay
   metrics.ts               scoring against labels
+  live/service.ts          the engine as a service that outlives its process (P2)
   server/                  M4: the dashboard's API (Hono): the run records, and a person's review of a draft
 packages/dashboard/        M4–M5: React + Vite. model/ (pure view models, tested), figures/, pages/, ui/, styles/
 knowledge/                 risk-rules.md (generated), fraud playbooks, step-up policy
 ```
 
-Dependencies only point downward: `types` ← `store` ← `agents` ← `learning` ← `signals` ← `runner` ← `server`/CLIs.
+Dependencies only point downward: `types` ← `store` ← `agents` ← `learning` ← `signals` ← `runner` ← `live`, `server`/CLIs.
 
-## 3. Event store (D4)
+## 3. Event store (D4, P2)
 
-PGlite (Postgres compiled to WebAssembly) runs in process, so the store needs no install, no account and no network. Each run gets a fresh in-memory database.
-`shortcut: PGlite in memory, one run per database; switch openStore() to a pg Pool on Meko AMP once K5 confirms the Free plan has it.` The SQL is standard Postgres, so only `openStore()` changes. K5 found AMP on the Free plan, capped at 0.5 vCPU. The recommendation is still to stay on PGlite: OFF mode must make no Meko calls, and every history query would cross the network ([spikes](spikes.md)).
+Everything is in Postgres. `openDb(where)` opens it one of three ways, and the SQL is the same in all of them:
+
+| `where` | What it is | For |
+| --- | --- | --- |
+| nothing | PGlite (Postgres compiled to WebAssembly), in memory: no install, no account, no network | A replay: each run gets a fresh one |
+| a folder | PGlite, kept on disk. It survives a killed process, but maybe not a power cut, because PGlite never forces its writes to disk | A live service on a laptop |
+| a `postgres://` URL | A Postgres server, through `pg`. It has to be a direct connection: a pooler that shares sessions would lose the lock below | Real data |
+
+- **Migrations.** `store/schema.ts` holds the tables as numbered migrations, each applied once, in its own transaction. A released one is never edited. A database that a newer Tripwire has changed is refused.
+- **One Tripwire per database,** held by a lock file beside the folder or an advisory lock on the server, since each keeps part of the state in memory too.
+- **Not on Meko AMP.** K5 found it on the Free plan, capped at 0.5 vCPU, but OFF mode must make no Meko calls, and every history query would cross the network ([spikes](spikes.md)).
 
 **No future data, by construction:** for each event, the runner first runs the agents against the store, *then* inserts the event. A query can therefore only ever see strictly earlier events. A test replays a stream and checks that no query result references an event at or after the one being processed.
 
-```sql
-create table events (
-  seq integer primary key,          -- replay order
-  id text unique not null,
-  ts timestamptz not null,
-  account_id text not null,
-  kind text not null,
-  success boolean, channel text,    -- login / password_reset / account_change / support_contact
-  device_id text, ip text, user_agent text, city text, country text,
-  type text, amount_minor integer, payee_id text, payee_is_new boolean, merchant_id text,
-  body jsonb not null               -- the full event, for anything not in a column
-);
-create index on events (account_id, ts);
-create index on events (device_id, ts);
-```
+| Tables | What they hold |
+| --- | --- |
+| `events` | Every stored event in replay order: the columns agents query, whether it's `refused`, what the agents found on it, and the full event in `body` |
+| `signals`, `decisions`, `denials`, `artifacts` | What the engine wrote down (`runner/journal.ts`), in order |
+| `locked_devices`, `locked_accounts`, `verified_devices`, `waiting_codes`, `codes`, `losses`, `cases`, `pattern_matches`, `boosts` | What the engine also keeps in memory (`SavedMap`): loaded when it opens, and saved by each call that changes it |
 
-Amounts fit in `integer`: the largest planted payment is ₹2,00,000, which is 2 × 10⁷ paise. Counts are cast to `int` in SQL, so they come back as JS numbers.
+`pg` returns a `bigint` as a string, so no query returns an amount as it is, and counts are cast to `int`.
 
 The history queries are named functions, so agents never write SQL:
 
@@ -106,6 +110,8 @@ The history queries are named functions, so agents never write SQL:
 | `otherAccountsOnDevice(device, account, since)` | device: shared device |
 | `smallCharges(account, since)`: count and distinct merchants under ₹50 | txn: card testing |
 | `medianAmount(account)`: median and count of earlier transactions | txn: amount anomaly |
+| `nearby(event)`: every account's events in the hour up to it, and all of its own account's | learning: what a closed case is measured on |
+| `upTo(event)`: every account's events in the 30 days up to it | learning: what a new pattern would have matched |
 
 An event stopped by its own decision (a BLOCK or a failed step-up), or still waiting for its code, stays stored as an attempt, marked `refused`. The queries that ask what happened skip it: `lastActivity`, `deviceSeenOnAccount`, `medianAmount` and `resetSince`. The queries that count attempts keep it: `failedLogins`, `smallCharges` and `otherAccountsOnDevice`. Otherwise a refused payout from Bangkok would become the owner's last location.
 
@@ -193,6 +199,8 @@ type Engine = {
   resolve(eventId: string, passed: boolean): Promise<Answer>;   // its one-time code was answered: what the app does with the event now
   lost(eventId: string, at: string): Promise<void>;             // the customer reported a payment that went through as money lost
   finish(): Promise<void>;                                      // no more events: the models' last batches are reviewed
+  answerTo(eventId: string): Promise<Answer | undefined>;       // what the app does now with an event already handled
+  journal(): Promise<Journal>;                                  // everything written down so far
 };
 ```
 
@@ -201,12 +209,20 @@ type Engine = {
 2. Run each agent's pipeline, insert the event, then write its signals.
 3. If it triggers a decision (C1), run the decision agent. A BLOCK stops. A STEP-UP waits for its code, unless the event passed one at the door: that one answers it.
 
-Other events may come between a STEP_UP and its `resolve`. The code's answer is stored as a `step_up_result` event (`<event id>-otp`, at the event's own time). At the door, a pass verifies the device and the event goes on to step 2, and a failure stops and refuses it; a recovery code's answer also goes to the BLOCK's decision (`recovery`) and to its case. On a decision, the answer completes the decision's record and its trace turn, and a failure stops. Until then the event is marked `refused` in the store (§3): it hasn't happened yet, so it can't make its device or its payment part of the account's history. Resolving an event that waits for no code is an error.
+Other events may come between a STEP_UP and its `resolve`. The code's answer is stored as a `step_up_result` event (`<event id>-otp`, at the event's own time). At the door, a pass verifies the device and the event goes on to step 2, and a failure stops and refuses it; a recovery code's answer also goes to the BLOCK's decision (`recovery`) and to its case. On a decision, the answer completes the decision's record and its trace turn, and a failure stops. Until then the event is marked `refused` in the store (§3): it hasn't happened yet, so it can't make its device or its payment part of the account's history.
+
+A caller that got no answer may ask again: the same code answer returns the recorded result, and a loss counts once. A different answer, one that nobody waits for, or a loss on an event that isn't on record is a `CallerError`, and changes nothing.
+
+**Restarts (P2, `live/service.ts`).** Each call is one database transaction, which also saves what the call changed in the engine's memory. An event is therefore handled in full or not at all, and an engine opened on the same database carries on from the last call that was saved. `openService` runs the engine that way:
+- Calls are handled one at a time, in the order they came, and an event sent twice gets its recorded answer.
+- When a call fails, the service drops its engine, and the next call opens a new one from the database, as a restart would.
+- It learns on its own, without Meko. Its decisions weigh the signals in its database: of those that count (72 hours, the same account, device, IP or payee), each rule's strongest 100 on the account and 100 elsewhere.
+- It runs the rules alone. The AI agents' batches live only in memory, so a restart would lose them.
 
 **Failure policy:**
 - **Input is validated before anything is scored.** Timestamps must parse and never go backwards; equal times keep their input order. Every account needs a profile, and every event a label (the runner answers step-ups from them).
 - **Results are published only after the event is stored.** An event's findings and signals are staged, the event is stored, and only then do they reach the record and the signal store. A failed insert therefore leaves nothing from that event behind.
-- **Any error stops the run.** That includes opening or closing the store. A record with `status: "failed"` and the first error is still written.
+- **Any error stops the run** (a live service carries on, as above). That includes opening or closing the store. A record with `status: "failed"` and the first error is still written.
 - **No silent fallback.** A run never falls back from ON to OFF, because that would corrupt the comparison.
 
 `--meko off` makes no Meko calls. `--meko dry` runs the ON pipeline against `meko/dry.ts` and reports the calls a live run would make. `--meko on` runs that dry pass first, then the quota guard, then the live run, and appends what it sent to `runs/quota.jsonl`. An ON run prints one progress line per simulated day: a logger module wasn't needed.
@@ -315,18 +331,21 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 | --- | --- | --- |
 | Unit | Each rule, positive and negative, against a PGlite store seeded with a few events | `agents/*.test.ts` |
 | Unit | Store queries, including the no-future-data property | `store/store.test.ts` |
+| Unit | The database: a transaction is all or nothing, what a folder keeps, one Tripwire at a time, a newer version refused | `store/db.test.ts`, `store/lock.test.ts` |
 | Unit | `noisyOr`, routing, risk-rules rendering matches the committed file, the step-up policy states the code's thresholds | `agents/agents.test.ts`, `knowledge/render.test.ts` |
 | Unit | Decision triggers, policy, caps, tie-breaking, reasoning; metrics from refusals | `agents/decision.test.ts`, `metrics.test.ts` |
 | Unit | Locks: who is refused, who gets a code, and what a passed or failed one changes | `runner/outcomes.test.ts` |
 | Unit | The engine driven by hand: a code answered after other events, an event that hasn't happened until its code is passed, one answer per code | `runner/engine.test.ts` |
-| Unit | The agents, the learning loop and the engine can't import ground truth | `lint.test.ts` |
+| Integration | The live service ends as an unbroken one does when it's killed mid-stream, when its database fails at any statement, when its engine is reopened every third call, and on a Postgres server that drops the connection | `live/service.test.ts` |
+| Unit | The agents, the learning loop, the engine and the live service can't import ground truth | `lint.test.ts` |
 | Unit | Learning: what a case measures, what a pattern matches, who approves it, what proves, retires or rejects it, and a rule's boost and its undoing | `learning/*.test.ts`, `runner/cases.test.ts`, `runner/boosts.test.ts` |
 | Integration | OFF replay of seed 42: completes, writes the planted scenarios' expected signals, stops each chain where the design's OFF column expects; locks and step-ups on a hand-built stream | `runner/replay.test.ts` |
 | Generator | Determinism, size, chains, no attack-only values, traveler fixture, CLI | `generator/generate.test.ts` (done) |
+| Unit | Which signals a live service's decision sees, and that weak ones can't bury a strong one | `signals/stored.test.ts` |
 | ON mode | The ON store, trace recovery after a lost answer, the R8 audit, the ledger, the quota guard, and a dry replay of seed 42, all against the stand-in | `signals/meko.test.ts`, `runner/trace.test.ts`, `runner/quota.test.ts`, `runner/replay.test.ts` |
 | Live | ON mode against real Meko is run by hand (`--meko on`), never in tests or CI: it needs the key and spends quota. | |
 
-Tests run with `node:test` through `tsx --test`; there is no test framework dependency.
+Tests run with `node:test` through `tsx --test`; there is no test framework dependency. The Postgres server test runs when `TEST_DATABASE_URL` names a server where it may create databases, as in CI, and is skipped otherwise.
 
 ## 8. CI and quality gates
 
@@ -334,7 +353,7 @@ GitHub Actions on every push to `main` and every PR, Node 22 and 24:
 1. `npm ci`
 2. `npm run lint`: ESLint, with complexity ≤ 10 and the agent import boundary
 3. `npm run typecheck`
-4. `npm test`
+4. `npm test`, with a Postgres 18 server for the live service's test
 5. The committed `data/` matches `npm run generate` (`git diff --exit-code`). `knowledge/risk-rules.md` is checked by a unit test.
 
 TypeScript stays on 6.0.x until typescript-eslint supports 7 (it needs the TypeScript JavaScript API, which 7.0 dropped). Node 20 reached end of life in April 2026, so the floor is Node 22 (`engines`).

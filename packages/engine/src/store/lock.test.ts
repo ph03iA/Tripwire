@@ -18,4 +18,7 @@ test("one live ON run per signals datapack: a second one is refused until the fi
   writeFileSync(join(dir, "tripwire-on-dp1.lock"), JSON.stringify({ pid: 2_147_483_646, label: "crashed", since: "2026-11-26T00:00:00Z" }));
   const takeover = lockDatapack("dp1", "seed 42", dir); // a crashed run's lock doesn't block forever
   takeover();
+
+  writeFileSync(join(dir, "tripwire-on-dp1.lock"), JSON.stringify({ pid: process.pid, label: "last start", since: "2026-11-26T00:00:00Z" }));
+  assert.doesNotThrow(() => lockDatapack("dp1", "seed 42", dir)(), "left by a container's last start, whose process had the same ID");
 });

@@ -15,7 +15,7 @@ type Row = { id: string; conversation_id?: string };
  * most three promotions. The conversation's ID comes from the run and the account, so approving again finds it: a
  * pattern already promoted there is left as it is, and one added but not promoted is promoted rather than added twice.
  */
-export async function approvePattern(mcp: Mcp, o: { datapackId: string; runId: string; accountId: string; text: string; wait?: Wait }): Promise<Approval> {
+export async function approvePattern(mcp: Mcp, o: { datapackId: string; runId: string; accountId: string; text: string; wait?: Wait }): Promise<Required<Approval>> {
   const { datapackId, runId, accountId, wait = sleep } = o;
   const approvalConversation = await openConversation(mcp, datapackId, sessionId(runId, `approval:${accountId}`), `approval of case ${accountId}, run ${runId}`,
     ANALYST);
