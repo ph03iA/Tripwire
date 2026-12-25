@@ -20,12 +20,19 @@ export const count = (n: number, word: string, plural = `${word}s`) => `${fmtCou
 export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export const ACTION_LABEL: Record<Action, string> = { ALLOW: "ALLOW", STEP_UP: "STEP-UP", BLOCK: "BLOCK" };
-export const MODE_LABEL: Record<RunSummary["meko"], string> = { off: "OFF", dry: "DRY", on: "LIVE" };
+export const MODE_LABEL: Record<RunSummary["meko"], string> = { off: "MEKO OFF", dry: "SIMULATED", on: "LIVE" };
+const RUN_MODE: Record<RunSummary["meko"], string> = { off: "Meko off", dry: "Meko on, simulated", on: "Meko on, live" };
+/** What each kind of run is, in a sentence for someone new to the project. */
+export const MODE_NOTE: Record<RunSummary["meko"], string> = {
+  off: "Meko is off in this run: the baseline, each agent alone",
+  dry: "Meko on, simulated: the whole Meko pipeline against a local stand-in, so it spends no quota",
+  on: "Meko on, live: every Meko call went to the real account",
+};
 
-/** How the run picker names a run: "DRY · learning · rules · Dec 5 21:07". */
+/** How the run picker names a run: "Meko on, simulated · learns · rule agents · Dec 5 21:07". A run with Meko off can't learn, so it doesn't say. */
 export const runLabel = (r: Pick<RunSummary, "meko" | "learning" | "agents" | "startedAt" | "status">) =>
-  [MODE_LABEL[r.meko], r.learning ? "learning" : "no learning", r.agents === "llm" ? "AI agents" : "rules", `${fmtDate(r.startedAt)} ${fmtClock(r.startedAt)}`,
-    ...(r.status === "failed" ? ["failed"] : [])].join(" · ");
+  [RUN_MODE[r.meko], ...(r.meko === "off" ? [] : [r.learning ? "learns" : "no learning"]), r.agents === "llm" ? "AI agents" : "rule agents",
+    `${fmtDate(r.startedAt)} ${fmtClock(r.startedAt)}`, ...(r.status === "failed" ? ["failed"] : [])].join(" · ");
 export const AGENT_LABEL: Record<AgentName, string> = { login: "Login", device: "Device", txn: "Transaction", support: "Support" };
 export const AGENTS: AgentName[] = ["login", "device", "txn", "support"];
 

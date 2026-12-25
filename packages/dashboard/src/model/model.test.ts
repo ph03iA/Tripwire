@@ -13,7 +13,7 @@ import { decisionAnatomy, POLICY_TEXT, riskSegments, splitQuote, traceUrl } from
 import { chains } from "./chains";
 import { agentScores, chapters, feedRows, newestAlert, rowOf, ticks } from "./feed";
 import { field } from "./field";
-import { detailLabel, fmtDate, fmtInr, fmtTime, kindLabel } from "./format";
+import { detailLabel, fmtDate, fmtInr, fmtTime, kindLabel, runLabel } from "./format";
 import { chainDiff, chainPairs, COSTS, difference, latency, MEASURES, mekoUse, offBaseline, pairOf, percentile, sidesOf } from "./metrics";
 import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, runFacts, STEP_UP_AT } from "./overview";
 import { patternBook, reviewable } from "./patterns";
@@ -281,4 +281,11 @@ test("U5: latency percentiles, and what went through Meko: by tool, per decision
   assert.ok(u.matched >= 1, "s1's pattern matched s5's login");
   const none = mekoUse(offRun);
   assert.deepEqual([none.memories, none.searches, none.calls, none.audit, none.perDecision.searches], [0, 0, [], undefined, 0]);
+});
+
+test("the run picker names a run in plain words, and a run with Meko off doesn't say it learns", () => {
+  const run = { learning: true, agents: "rules", startedAt: "2026-12-05T21:07:51Z", status: "ok" } as const;
+  assert.equal(runLabel({ ...run, meko: "dry" }), "Meko on, simulated · learns · rule agents · Dec 5 21:07");
+  assert.equal(runLabel({ ...run, meko: "on", learning: false, agents: "llm" }), "Meko on, live · no learning · AI agents · Dec 5 21:07");
+  assert.equal(runLabel({ ...run, meko: "off", status: "failed" }), "Meko off · rule agents · Dec 5 21:07 · failed");
 });
