@@ -1,4 +1,4 @@
-import type { TripwireEvent } from "../types.js";
+import type { Geo, TripwireEvent } from "../types.js";
 import { type Db, openDb } from "./db.js";
 
 /** Event fields copied into their own columns, in insert order. Anything else stays in `body`. */
@@ -6,7 +6,7 @@ const COLUMNS = ["success", "channel", "deviceId", "ip", "userAgent", "type", "a
 const INSERT = `insert into events (id, ts, account_id, kind, success, channel, device_id, ip, user_agent, type,
   amount_minor, payee_id, payee_is_new, merchant_id, city, country, findings, body) values (${Array.from({ length: 18 }, (_, i) => `$${i + 1}`)})`;
 
-export type LastActivity = { ts: Date; city: string; country: string };
+export type LastActivity = { ts: Date; geo: Geo };
 
 /**
  * Read-only questions agents ask about earlier events. The store never holds an event that hasn't been replayed yet.
@@ -69,11 +69,11 @@ export async function openStore(where?: string): Promise<EventStore> {
       `select count(*)::int as n from events where account_id = $1 and kind = 'login' and success = false and ts >= $2`,
       [accountId, since])).n,
 
-    // Failed attempts (failed logins, declined payments) don't place the user anywhere, so they don't count as activity.
+    // Failed attempts (failed logins, declined payments) don't place the user anywhere, so they don't count as activity. By time, since a live event can come late.
     lastActivity: async (accountId) => (await db.query<LastActivity>(
-      `select ts, city, country from events where account_id = $1 and city is not null and not refused
+      `select ts, body->'geo' as geo from events where account_id = $1 and city is not null and not refused
          and not (kind = 'login' and success = false) and (body->>'status') is distinct from 'declined'
-         order by seq desc limit 1`, [accountId]))[0] ?? null,
+         order by ts desc, seq desc limit 1`, [accountId]))[0] ?? null,
 
     resetSince: (accountId, since, channel) => exists(
       `select 1 from events where account_id = $1 and kind = 'password_reset' and ts >= $2 and not refused and ($3::text is null or channel = $3)`,

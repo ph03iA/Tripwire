@@ -37,9 +37,9 @@ const impossibleTravel: Rule = {
     if (!successfulLogin(e)) return null;
     const last = await history.lastActivity(e.accountId);
     if (!last) return null;
-    const kmh = speedKmh(last.city, e.geo.city, Date.parse(e.ts) - last.ts.getTime());
+    const kmh = speedKmh(last.geo, e.geo, Date.parse(e.ts) - last.ts.getTime());
     if (kmh === null || kmh <= 900) return null;
-    return { score: 0.7, evidence: `${last.city} to ${e.geo.city} would need ${Math.round(kmh)} km/h` };
+    return { score: 0.7, evidence: `${last.geo.city} to ${e.geo.city} would need ${Math.round(kmh)} km/h` };
   },
 };
 

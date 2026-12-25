@@ -1,28 +1,48 @@
-import { CallerError, type Engine, type EngineParts, openEngine } from "../runner/engine.js";
+import { CallerError, type Engine, openEngine, type Reply } from "../runner/engine.js";
 import { openJournal } from "../runner/journal.js";
 import { noTrace } from "../runner/trace.js";
 import { storedSignals } from "../signals/stored.js";
-import { oneAtATime } from "../store/db.js";
+import { oneAtATime, transaction } from "../store/db.js";
 import { type EventStore, openStore } from "../store/store.js";
+import type { AccountProfile, TripwireEvent } from "../types.js";
+import { openAccounts } from "./accounts.js";
 
-export type ServiceOptions = Pick<EngineParts, "profile" | "uaShare"> & {
-  database: string; // a folder, or a postgres:// URL (store/db.ts)
-  progress?: (line: string) => void;
+type Progress = (line: string) => void;
+/** `database` is a folder, or a postgres:// URL (store/db.ts). */
+export type ServiceOptions = { database: string; progress?: Progress };
+export type Service = Pick<Engine, "resolve" | "lost" | "expire" | "journal"> & {
+  /** A customer the app has, or what changed about one. Their events are refused until the service knows them. */
+  account(profile: AccountProfile): Promise<void>;
+  /** One event's answer, and why. The same event again gets what's on record. */
+  handle(e: TripwireEvent): Promise<Reply>;
+  close(): Promise<void>;
 };
-export type Service = Pick<Engine, "handle" | "resolve" | "lost" | "journal"> & { close(): Promise<void> };
 
 /** The engine as a service runs it: on its own, without Meko. Drafts are filed in the database, and code looks for an approved pattern. */
-export const engineOn = (store: EventStore, { profile, uaShare, progress }: Omit<ServiceOptions, "database">): Promise<Engine> =>
-  openEngine({ store, signals: storedSignals(store.db), trace: noTrace, profile, uaShare,
+export async function liveEngine(store: EventStore, progress?: Progress): Promise<Omit<Service, "close">> {
+  const { put, ...known } = await openAccounts(store.db);
+  const engine = await openEngine({ store, signals: storedSignals(store.db), trace: noTrace, ...known,
     learning: { file: openJournal(store.db).artifact, approve: async () => ({}), progress } });
+  return {
+    ...engine,
+    account: (profile) => transaction(store.db, () => put(profile)),
+    async handle(e) {
+      if (!known.profile(e.accountId)) throw new CallerError(`${e.accountId} isn't an account on record: send it first`);
+      const before = await engine.answerTo(e);
+      if (before) return before;
+      await engine.handle(e);
+      return (await engine.answerTo(e))!;
+    },
+  };
+}
 
 /**
  * Tripwire as a service that outlives its process (PRD P2). Calls are handled one at a time, in the order they came, and
  * each is saved before it's answered: a process killed at any moment and started again carries on from the last one saved.
  * A caller that got no answer sends its call again, and one that was already handled gets the recorded answer.
  */
-export async function openService({ database, ...known }: ServiceOptions): Promise<Service> {
-  type Running = { engine: Engine; close(): Promise<void> };
+export async function openService({ database, progress }: ServiceOptions): Promise<Service> {
+  type Running = Awaited<ReturnType<typeof liveEngine>> & { close(): Promise<void> };
   let running: Running | undefined = await start();
   let closed = false;
   const inTurn = oneAtATime();
@@ -30,7 +50,7 @@ export async function openService({ database, ...known }: ServiceOptions): Promi
   async function start(): Promise<Running> {
     const store = await openStore(database);
     try {
-      return { engine: await engineOn(store, known), close: store.close };
+      return { ...(await liveEngine(store, progress)), close: store.close };
     } catch (err) {
       await store.close();
       throw err;
@@ -38,23 +58,25 @@ export async function openService({ database, ...known }: ServiceOptions): Promi
   }
 
   /** After a failure the engine may be out of step with its database, so the next call gets a new one, as after a restart. */
-  const call = <T>(ask: (engine: Engine) => Promise<T>) => inTurn(async () => {
+  const call = <T>(ask: (engine: Running) => Promise<T>) => inTurn(async () => {
     if (closed) throw new Error("Tripwire is shutting down");
-    const { engine, close } = (running ??= await start());
+    const engine = (running ??= await start());
     try {
       return await ask(engine);
     } catch (err) {
       if (err instanceof CallerError) throw err;
       running = undefined;
-      await close().catch(() => {});
+      await engine.close().catch(() => {});
       throw err;
     }
   });
 
   return {
-    handle: (e) => call(async (engine) => (await engine.answerTo(e.id)) ?? engine.handle(e)),
+    account: (profile) => call((engine) => engine.account(profile)),
+    handle: (e) => call((engine) => engine.handle(e)),
     resolve: (eventId, passed) => call((engine) => engine.resolve(eventId, passed)),
     lost: (eventId, at) => call((engine) => engine.lost(eventId, at)),
+    expire: (minutes) => call((engine) => engine.expire(minutes)),
     journal: () => call((engine) => engine.journal()),
     close: () => inTurn(async () => {
       closed = true;

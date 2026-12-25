@@ -39,7 +39,7 @@ packages/engine/src/
   agents/
     types.ts               Agent, Rule, Finding, AgentContext
     login.ts device.ts txn.ts support.ts   one detection agent each: a list of rules
-    geo.ts                 city coordinates for impossible travel
+    geo.ts                 distances for impossible travel: an event's own coordinates, or a few cities'
     index.ts               AGENTS, ownerOf(), detect(), noisyOr()
   knowledge/render.ts      renders knowledge/risk-rules.md from the agents' rules
   knowledge/upload.ts      uploads knowledge/ into tripwire-patterns; npm run upload-knowledge
@@ -68,6 +68,8 @@ packages/engine/src/
   runner/cli.ts            npm run replay
   metrics.ts               scoring against labels
   live/service.ts          the engine as a service that outlives its process (P2)
+  live/accounts.ts         the customers a service knows, and how rare a browser string is among their devices (P3)
+  live/input.ts app.ts serve.ts   the live API (P3): strict checks, Hono routes, npm run live
   server/                  M4: the dashboard's API (Hono): the run records, and a person's review of a draft
 packages/dashboard/        M4–M5: React + Vite. model/ (pure view models, tested), figures/, pages/, ui/, styles/
 knowledge/                 risk-rules.md (generated), fraud playbooks, step-up policy
@@ -94,7 +96,8 @@ Everything is in Postgres. `openDb(where)` opens it one of three ways, and the S
 | Tables | What they hold |
 | --- | --- |
 | `events` | Every stored event in replay order: the columns agents query, whether it's `refused`, what the agents found on it, and the full event in `body` |
-| `signals`, `decisions`, `denials`, `artifacts` | What the engine wrote down (`runner/journal.ts`), in order |
+| `signals`, `decisions`, `denials`, `artifacts` | What the engine wrote down (`runner/journal.ts`), in order. A denial holds the refused event too, since that's stored nowhere else |
+| `accounts` | The customers a live service knows (`live/accounts.ts`), as their app last described them |
 | `locked_devices`, `locked_accounts`, `verified_devices`, `waiting_codes`, `codes`, `losses`, `cases`, `pattern_matches`, `boosts` | What the engine also keeps in memory (`SavedMap`): loaded when it opens, and saved by each call that changes it |
 
 `pg` returns a `bigint` as a string, so no query returns an amount as it is, and counts are cast to `int`.
@@ -104,7 +107,7 @@ The history queries are named functions, so agents never write SQL:
 | Query | Used by |
 | --- | --- |
 | `failedLogins(account, since)` | login: failure burst, failures then success |
-| `lastActivity(account)`: the last successful client event's time and city | login: impossible travel |
+| `lastActivity(account)`: the time and place of the latest successful client event, by its own time | login: impossible travel |
 | `resetSince(account, since, channel?)` | login: after support reset; device: new after reset |
 | `deviceSeenOnAccount(account, device)` | device: new device |
 | `otherAccountsOnDevice(device, account, since)` | device: shared device |
@@ -162,7 +165,7 @@ Starting values, tuned on seed 42 only. The code is the source of truth: `knowle
 | support | `support.sensitive-change` | sensitive_change | an email, phone, payout-method or 2FA change | 0.4 |
 | support | `support.change-after-new-device` (context) | sensitive_change | a sensitive change within 60 min after a recalled `new_device` signal from a successful login on the account (signals carry their `eventKind`) | 0.6 |
 
-Impossible travel compares successful activity only: failed attempts come from rotating proxies and don't place the user anywhere. Cities missing from `agents/geo.ts` produce no finding (`shortcut:` comment in code).
+Impossible travel compares successful activity only: failed attempts come from rotating proxies and don't place the user anywhere. A live event brings its place's coordinates (`geo.lat`, `geo.lon`). Without them, only the generator's nine cities have a distance (`shortcut:` comment in `agents/geo.ts`), and any other produces no finding. Places less than 100 km apart count as one, since an IP address says no more than that, and an event that arrives late is measured by the time between the two, whichever came first.
 
 ## 5. Runner (R1, R4, R6)
 
@@ -190,16 +193,18 @@ replayStream({ seed, events, labels, accounts }): Promise<RunRecord>  // the sam
    ```
    `runId` = `<seed>-<mode>-<ISO time>`. Records go to `runs/<runId>.json` (git-ignored; demo runs get committed in M6).
 
-**The engine (P1, `runner/engine.ts`).** The replay is one caller; a live service will be another. Everything the engine decides on comes through these calls, and it never reads a label or the clock (decision latency is only reported).
+**The engine (P1, `runner/engine.ts`).** The replay is one caller, and a live service is the other. Everything the engine decides on comes through these calls. It never reads a label, and only `expire` reads a clock, the database's (decision latency is only reported).
 
 ```ts
 type Answer = "ALLOW" | "STEP_UP" | "BLOCK" | "REFUSED";
+type Reply = { answer: Answer; risk?: number; rules: string[]; reasoning?: string };
 type Engine = {
   handle(e: TripwireEvent): Promise<Answer>;                    // one event, in time order
   resolve(eventId: string, passed: boolean): Promise<Answer>;   // its one-time code was answered: what the app does with the event now
   lost(eventId: string, at: string): Promise<void>;             // the customer reported a payment that went through as money lost
   finish(): Promise<void>;                                      // no more events: the models' last batches are reviewed
-  answerTo(eventId: string): Promise<Answer | undefined>;       // what the app does now with an event already handled
+  answerTo(e: TripwireEvent): Promise<Reply | undefined>;       // what the app does now with an event already handled, and why
+  expire(minutes: number): Promise<void>;                       // codes nobody answered in that time: their events stay refused
   journal(): Promise<Journal>;                                  // everything written down so far
 };
 ```
@@ -211,13 +216,26 @@ type Engine = {
 
 Other events may come between a STEP_UP and its `resolve`. The code's answer is stored as a `step_up_result` event (`<event id>-otp`, at the event's own time). At the door, a pass verifies the device and the event goes on to step 2, and a failure stops and refuses it; a recovery code's answer also goes to the BLOCK's decision (`recovery`) and to its case. On a decision, the answer completes the decision's record and its trace turn, and a failure stops. Until then the event is marked `refused` in the store (§3): it hasn't happened yet, so it can't make its device or its payment part of the account's history.
 
-A caller that got no answer may ask again: the same code answer returns the recorded result, and a loss counts once. A different answer, one that nobody waits for, or a loss on an event that isn't on record is a `CallerError`, and changes nothing.
+A caller that got no answer may ask again: the same code answer returns the recorded result, and a loss counts once. These are a `CallerError`, and change nothing:
+- a different answer to a code, or one that nobody waits for;
+- a loss on anything but a payment that went through;
+- an event whose ID is already on record for another one. Only its time may differ. Otherwise, whoever picks the IDs could replay a small allowed payment's ID for a large one.
+
+A code nobody answers in time (`expire`) leaves its event refused. Its decision goes on record as `unanswered`, or its refusal at the door is written down. Nothing is locked and no case closes, because silence says nothing about who holds the phone. A replay answers every code at once, so it never happens there.
 
 **Restarts (P2, `live/service.ts`).** Each call is one database transaction, which also saves what the call changed in the engine's memory. An event is therefore handled in full or not at all, and an engine opened on the same database carries on from the last call that was saved. `openService` runs the engine that way:
 - Calls are handled one at a time, in the order they came, and an event sent twice gets its recorded answer.
+- It knows only the customers it was told about (`account`), and an event on any other account is a `CallerError`.
 - When a call fails, the service drops its engine, and the next call opens a new one from the database, as a restart would.
 - It learns on its own, without Meko. Its decisions weigh the signals in its database: of those that count (72 hours, the same account, device, IP or payee), each rule's strongest 100 on the account and 100 elsewhere.
 - It runs the rules alone. The AI agents' batches live only in memory, so a restart would lose them.
+
+**The live API (P3, `live/app.ts`).** `npm run live` serves `openService` over HTTP on 127.0.0.1:8788. [The live API](live-api.md) is the guide for whoever calls it; a test sends its example and expects the replies it shows. What the guide doesn't say:
+- **Checks come in this order:** the API key, the body's size (256 KB), JSON, then every field (`live/input.ts`). A message names the field at fault, and never what was in it.
+- **IDs are only ever IDs** (`[A-Za-z0-9][\w.:-]{0,63}`), so free text can't hide in one, and none can be mistaken for two where the engine joins them with a space or a slash.
+- **Keys** are compared by hash, in constant time.
+- **A `CallerError` is a 409.** Any other failure is a 503, for which the service has already dropped its engine: the caller sends the request again. The log names the route and the error, and never a path, since that can hold a customer's ID.
+- **Codes** older than 30 minutes are expired once a minute.
 
 **Failure policy:**
 - **Input is validated before anything is scored.** Timestamps must parse and never go backwards; equal times keep their input order. Every account needs a profile, and every event a label (the runner answers step-ups from them).
@@ -237,6 +255,10 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
   - `MEKO_API_URL`, default `https://api.mekodata.ai/api/v1`
 
   A missing or malformed value fails at startup with a message naming the variable, never its value. Both URLs must be https. The key is never logged.
+
+  `npm run live` (P3) reads two more:
+  - `TRIPWIRE_API_KEYS`: required, comma-separated, each at least 32 characters
+  - `DATABASE_URL`: a `postgres://` URL, or a folder relative to the repo root. Default `live-db`
 
   The working datapacks have fixed names (`tripwire-signals`, `tripwire-patterns`) and are looked up by name with `GET /datapacks?name=…`, so no datapack IDs need configuring.
 - **Meko client (M0):**
@@ -335,8 +357,10 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 | Unit | `noisyOr`, routing, risk-rules rendering matches the committed file, the step-up policy states the code's thresholds | `agents/agents.test.ts`, `knowledge/render.test.ts` |
 | Unit | Decision triggers, policy, caps, tie-breaking, reasoning; metrics from refusals | `agents/decision.test.ts`, `metrics.test.ts` |
 | Unit | Locks: who is refused, who gets a code, and what a passed or failed one changes | `runner/outcomes.test.ts` |
-| Unit | The engine driven by hand: a code answered after other events, an event that hasn't happened until its code is passed, one answer per code | `runner/engine.test.ts` |
+| Unit | The engine driven by hand: a code answered after other events, an event that hasn't happened until its code is passed, one answer per code, a code nobody answers, an ID used for two events | `runner/engine.test.ts` |
 | Integration | The live service ends as an unbroken one does when it's killed mid-stream, when its database fails at any statement, when its engine is reopened every third call, and on a Postgres server that drops the connection | `live/service.test.ts` |
+| Unit | What the live API takes and refuses, and that no message repeats what was sent | `live/input.test.ts` |
+| Integration | Seed 42 over HTTP, every call sent twice at once, gets a dry learning replay's decisions; keys, statuses, and the guide's example | `live/app.test.ts` |
 | Unit | The agents, the learning loop, the engine and the live service can't import ground truth | `lint.test.ts` |
 | Unit | Learning: what a case measures, what a pattern matches, who approves it, what proves, retires or rejects it, and a rule's boost and its undoing | `learning/*.test.ts`, `runner/cases.test.ts`, `runner/boosts.test.ts` |
 | Integration | OFF replay of seed 42: completes, writes the planted scenarios' expected signals, stops each chain where the design's OFF column expects; locks and step-ups on a hand-built stream | `runner/replay.test.ts` |

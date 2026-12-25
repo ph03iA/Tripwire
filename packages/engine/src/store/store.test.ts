@@ -28,14 +28,16 @@ test("history queries answer from inserted events only", async () => {
     assert.equal(await store.failedLogins("acc_1", at(0)), 2);
     assert.equal(await store.failedLogins("acc_1", at(1)), 1);
     // The last successful activity is the reset at minute 6 in Pune; the support call has no device location.
-    assert.deepEqual(await store.lastActivity("acc_1"), { ts: new Date(at(6)), city: "Pune", country: "IN" });
+    assert.deepEqual(await store.lastActivity("acc_1"), { ts: new Date(at(6)), geo: { country: "IN", city: "Pune" } });
     assert.equal(await store.lastActivity("acc_9"), null);
     // A declined payment elsewhere doesn't move the customer: Delhi survives a later decline in Mumbai.
     const acc3 = { accountId: "acc_3", ...client, deviceId: "dev_c" };
     await store.insert({ ...base("d1", 10), ...acc3, geo: { country: "IN", city: "Delhi" }, kind: "login", success: true, method: "password" });
     await store.insert({ ...base("d2", 11), ...acc3, geo: { country: "IN", city: "Mumbai" }, kind: "transaction", type: "card_charge",
       amountMinor: 200, currency: "INR", merchantId: "m9", status: "declined" });
-    assert.equal((await store.lastActivity("acc_3"))?.city, "Delhi");
+    assert.equal((await store.lastActivity("acc_3"))?.geo.city, "Delhi");
+    await store.insert({ ...base("d3", 5), ...acc3, geo: { country: "IN", city: "Pune" }, kind: "login", success: true, method: "password" });
+    assert.equal((await store.lastActivity("acc_3"))?.geo.city, "Delhi", "a login from before it, heard of late, isn't the last one");
     assert.equal(await store.resetSince("acc_1", at(6)), true);
     assert.equal(await store.resetSince("acc_1", at(6), "support"), true);
     assert.equal(await store.resetSince("acc_1", at(7)), false);
@@ -109,7 +111,7 @@ test("a refused event stays an attempt, but never counts as something that happe
       status: "approved" });
     await store.insert({ ...base("r4", 12), ...bangkok, kind: "password_reset", channel: "support" });
     for (const id of ["r2", "r3", "r4"]) await store.setRefused(id, true);
-    assert.equal((await store.lastActivity("acc_1"))?.city, "Mumbai", "the refused payout didn't move the customer");
+    assert.equal((await store.lastActivity("acc_1"))?.geo.city, "Mumbai", "the refused payout didn't move the customer");
     assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_x"), false, "the refused device never got in");
     assert.equal(await store.deviceFirstUsed("acc_1", "dev_x"), null);
     assert.deepEqual(await store.medianAmount("acc_1"), { median: null, count: 0 }, "nothing was paid");

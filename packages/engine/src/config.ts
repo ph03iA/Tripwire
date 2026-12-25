@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The repo-root .env, git-ignored. */
@@ -31,6 +32,23 @@ export function llmKey(keyVar: string, env: Record<string, string | undefined> =
   const key = env[keyVar]?.trim();
   if (!key) throw new ConfigError(`${keyVar} is missing: add it to .env`);
   return key;
+}
+
+/** What `npm run live` needs (PRD P3): the keys its callers send, and its database: a postgres:// URL, or a folder in the repo. */
+export const liveConfig = (env: Record<string, string | undefined> = loadEnv()) => ({ keys: apiKeys(env.TRIPWIRE_API_KEYS), database: databaseAt(env.DATABASE_URL) });
+
+function apiKeys(list = ""): string[] {
+  const keys = list.split(",").map((key) => key.trim()).filter(Boolean);
+  if (keys.length === 0) throw new ConfigError(`TRIPWIRE_API_KEYS is missing: add one to .env, made with node -p "require('crypto').randomBytes(32).toString('hex')"`);
+  if (!keys.every((key) => /^\S{32,}$/.test(key))) throw new ConfigError("every key in TRIPWIRE_API_KEYS needs at least 32 characters, and no spaces");
+  return keys;
+}
+
+function databaseAt(where = ""): string {
+  const database = where.trim() || "live-db";
+  if (/^postgres(ql)?:\/\//.test(database)) return database;
+  if (database.includes("://")) throw new ConfigError("DATABASE_URL must be a postgres:// URL, or a folder");
+  return resolve(dirname(ENV_FILE), database);
 }
 
 function loadEnv(): Record<string, string | undefined> {

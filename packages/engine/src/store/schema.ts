@@ -52,4 +52,9 @@ create table artifacts ( -- case drafts and reports: every version, by its hash
   account_id text not null, filename text not null, content_type text not null, sha256 text not null, body text not null
 );
 ${SAVED.map((table) => `create table ${table} (n bigint generated always as identity, id text primary key, body json not null);`).join("\n")}`,
+
+  // The live API (PRD P3): the customers it knows, the events refused at the door in full, and when each code was asked for.
+  `create table accounts (n bigint generated always as identity, id text primary key, body json not null);
+alter table denials add column event json;
+alter table waiting_codes add column asked_at timestamptz not null default now();`,
 ];

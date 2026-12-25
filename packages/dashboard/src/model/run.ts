@@ -55,7 +55,7 @@ export function groupBy<T, K>(items: T[], key: (item: T) => K): Map<K, T[]> {
 /** Whether the event never went through: refused after a stop, blocked, or stopped at its step-up (as the metrics count it). */
 export const isRefused = (run: RunIndex, eventId: string) => {
   const outcome = run.decision.get(eventId)?.outcome;
-  return run.denial.has(eventId) || outcome === "blocked" || outcome === "failed";
+  return run.denial.has(eventId) || outcome === "blocked" || outcome === "failed" || outcome === "unanswered";
 };
 
 /** How many events happened at or before `t`. */

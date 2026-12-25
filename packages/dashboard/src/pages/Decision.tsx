@@ -14,7 +14,8 @@ type Ctx = { run: RunIndex; a: Anatomy; to: To };
 type Mode = RunRecord["meko"];
 
 const TRIGGER: Record<Decision["trigger"], string> = { sensitive: "a sensitive event", signal: "a strong signal on it" };
-const OUTCOME: Record<Outcome, string> = { allowed: "allowed", passed: "code passed: allowed", failed: "code failed: stopped", blocked: "blocked: stopped" };
+const OUTCOME: Record<Outcome, string> = { allowed: "allowed", passed: "code passed: allowed", failed: "code failed: stopped", blocked: "blocked: stopped",
+  unanswered: "nobody answered the code: refused" };
 const TOOL: Record<Retrieval["tool"], string> = { memory_search: "memory", knowledgebase_search: "knowledge base" };
 const TRACE_NOTE: Record<Exclude<Mode, "off">, string> = {
   dry: "A dry run writes nothing to Meko: this ID is its in-process stand-in.",
