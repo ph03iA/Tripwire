@@ -4,6 +4,7 @@ import { hasClient } from "../agents/types.js";
 import type { RiskSignal, TripwireEvent } from "../types.js";
 import { templateAnalyst } from "./analyst.js";
 import { type Approve, type Case, caseTracker, type FileArtifact, reviewCase } from "./cases.js";
+import type { LogLine } from "./journal.js";
 
 const client = { ip: "27.55.1.1", geo: { country: "IN", city: "Mumbai" }, deviceId: "dev_x", userAgent: "ua" };
 const at = (min: number) => new Date(Date.UTC(2026, 10, 5, 10, min)).toISOString();
@@ -26,6 +27,7 @@ function tracker({ codes = {}, share = 0.5 }: { codes?: Record<string, boolean>;
   const searched: string[] = []; // each pattern search: its event, the agent, and the quoted value it asked for
   const returned: string[] = []; // the memory IDs every pattern search returns
   const missed: string[][] = []; // each reported loss, then its account's events in the hour up to it
+  const logged: LogLine[] = [];
   const file: FileArtifact = async (_account, filename) => {
     filed.push(filename);
     return `hash-${filed.length}`;
@@ -50,9 +52,10 @@ function tracker({ codes = {}, share = 0.5 }: { codes?: Record<string, boolean>;
     known: { share: (userAgent) => (userAgent === "common" ? 0.5 : share), device: () => false },
     cases,
     matches: new Map(),
+    log: async (line) => void logged.push(line),
   });
   const t = { ...tracked, stored: (e: TripwireEvent) => void seen.push(e), get cases() { return [...cases.values()]; } };
-  return { t, filed, approved, searched, returned, missed, codes, deps: { approve, file } };
+  return { t, filed, approved, searched, returned, missed, logged, codes, deps: { approve, file } };
 }
 
 test("a stop on a failed login closes no case; a failed code at the door closes one, with the refused event last in it", async () => {
@@ -169,6 +172,69 @@ test("L6: a match whose code fails proves the pattern; one its owner passes reti
   assert.deepEqual([k.standing, k.provenBy, k.retiredBy, t.counts(signal)], ["retired", "m1", "m3", false]);
   assert.equal(filed.at(-1), "case-acc_1-draft.json");
   assert.equal(await match("m4", 40, false), undefined, "a retired pattern matches nothing");
+});
+
+const asha = { by: "asha", at: at(50), reason: "called the customer" };
+
+test("P5: whatever changes a pattern is in the log, with who did it and why, Tripwire's own work included", async () => {
+  const { t, returned, codes, logged } = tracker({ codes: { l1: false }, share: 0.001 });
+  await stopped(t, login);
+  returned.push("mem-1");
+  for (const [id, passed] of [["m1", false], ["m2", false], ["m3", true]] as const) {
+    const e = loginOn(id, `acc_${id}`, 10);
+    await t.recall(e);
+    codes[id] = passed;
+    await through(t, e);
+  }
+  await stopped(t, payout("p2", "acc_2", 30));
+  codes["r2"] = true;
+  await t.recovered("p2", payout("r2", "acc_2", 35));
+  const by = "Tripwire";
+  assert.deepEqual(logged, [
+    { by, did: "approved", accountId: "acc_1", eventId: "l1", reason: "from evidence: code failed at l1" },
+    { by, did: "proved", accountId: "acc_1", eventId: "m1", reason: "the code at m1 was failed" },
+    { by, did: "retired", accountId: "acc_1", eventId: "m3", reason: "the code at m3 was passed" },
+    { by, did: "rejected", accountId: "acc_2", eventId: "p2", reason: "the owner passed a recovery code at r2, so the block was a mistake" },
+  ]);
+});
+
+test("P5: a person reviews a waiting draft once, and takes a pattern out of use for good", async () => {
+  const { t, returned, codes, logged } = tracker({ share: 0.001 });
+  assert.deepEqual([await t.review("acc_1", { ...asha, approve: true }), await t.retire("acc_1", asha)], [false, false], "there's no case");
+  await stopped(t, login);
+  const k = t.cases[0]!;
+  assert.equal(await t.retire("acc_1", asha), false, "a draft isn't in use yet");
+  assert.equal(await t.review("acc_1", { ...asha, approve: true }), true);
+  assert.deepEqual([k.status, k.standing, k.review!.by, k.review!.reason], ["approved", "proven", "asha", asha.reason]);
+  assert.equal(await t.review("acc_1", { ...asha, approve: false }), false, "reviewed already");
+
+  returned.push("mem-1");
+  const waiting = loginOn("m1", "acc_m1", 10);
+  assert.ok(await t.recall(waiting));
+  k.standing = "probation";
+  assert.equal(await t.retire("acc_1", { ...asha, reason: "too broad" }), true);
+  assert.equal(await t.retire("acc_1", asha), false, "retired already");
+  codes["m1"] = false;
+  await through(t, waiting);
+  assert.deepEqual([k.standing, k.provenBy, k.retiredBy], ["retired", undefined, undefined], "a code that fails later doesn't bring it back");
+  assert.equal(await t.recall(loginOn("m2", "acc_m2", 20)), undefined);
+  assert.deepEqual(logged.map((l) => [l.by, l.did, l.accountId, l.eventId, l.reason]),
+    [["asha", "approved", "acc_1", "l1", asha.reason], ["asha", "retired", "acc_1", "l1", "too broad"]]);
+});
+
+test("P5: a customer who failed their code and passes the one a reviewer gives them retires the pattern it approved", async () => {
+  const { t, codes, logged } = tracker({ codes: { l1: false }, share: 0.001 });
+  await stopped(t, login);
+  const k = t.cases[0]!;
+  codes["r1"] = false;
+  await t.recovered("l1", { ...login, id: "r1", ts: at(9) });
+  assert.equal(k.standing, "probation", "failed again");
+  codes["r2"] = true;
+  await t.recovered("l1", { ...login, id: "r2", ts: at(12) });
+  await t.recovered("l1", { ...login, id: "r2", ts: at(12) });
+  assert.deepEqual([k.status, k.standing, k.retiredBy], ["approved", "retired", "l1"]);
+  assert.deepEqual(logged.map((l) => [l.did, l.reason]),
+    [["approved", "from evidence: code failed at l1"], ["retired", "the owner passed a recovery code at r2, so the stop was a mistake"]]);
 });
 
 test("L3: a failed recovery code doesn't approve a pattern that would have matched an owner's login", async () => {

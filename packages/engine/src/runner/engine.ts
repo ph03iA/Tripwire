@@ -12,7 +12,7 @@ import type { EventStore } from "../store/store.js";
 import type { AgentName, RiskSignal, StepUpResultEvent, TripwireEvent } from "../types.js";
 import { type Analyst, templateAnalyst } from "./analyst.js";
 import { type Boost, type Boosts, noBoosts, ruleBoosts } from "./boosts.js";
-import { type Approve, type Case, type Cases, caseTracker, type FileArtifact, noCases, type SearchPatterns } from "./cases.js";
+import { type Approve, type Case, type Cases, caseTracker, type FileArtifact, noCases, type SearchPatterns, type Word } from "./cases.js";
 import type { Decider } from "./decider.js";
 import { type Decision, type Journal, type JournalStore, openJournal, type Outcome, type RunFinding } from "./journal.js";
 import { inMode, type Mode } from "./modes.js";
@@ -44,6 +44,11 @@ export type Answer = Action | "REFUSED";
  * rules behind that, then the lock or policy that decided. An event with nothing to review has none.
  */
 export type Reply = { answer: Answer; action: Action; risk?: number; rules: string[]; reasoning?: string };
+/**
+ * What a person can do (P5): approve or reject the draft of an account's case (L3), take its approved pattern out of use
+ * (L6), or reopen the lock on a device that failed its code, so it gets one more when it comes back (R2).
+ */
+export type Act = Word & ({ do: "approve" | "reject" | "retire"; accountId: string } | { do: "reopen"; deviceId: string });
 
 /**
  * Tripwire, for whoever runs it: the replay plays the world around it (PRD R3), and a live service passes on what really
@@ -60,6 +65,8 @@ export type Engine = {
   resolve(eventId: string, passed: boolean): Promise<Answer>;
   /** At `at`, the customer reported a payment that went through as money lost (L1, L7). It counts once, however often it's reported. */
   lost(eventId: string, at: string): Promise<void>;
+  /** A person's word on a case or a lock, with its line in the log (P5). An error when there's nothing left to do it to. */
+  act(a: Act): Promise<void>;
   /** No more events are coming: every batch still waiting is reviewed, so every event an agent saw gets its model's review. */
   finish(): Promise<void>;
   /** What the app does now with an event the engine has already handled, and why; nothing for one it hasn't. An ID that's on record for another event is an error. */
@@ -112,6 +119,7 @@ export async function openEngine(parts: EngineParts): Promise<Engine> {
     handle: (e) => call(() => handle(e, core)),
     resolve: (eventId, passed) => call(() => resolve(eventId, passed, core)),
     lost: (eventId, at) => call(() => lost(eventId, at, core)),
+    act: (a) => call(() => act(a, core)),
     finish: () => call(() => flushBatches(core)),
     answerTo: (e) => answerTo(e, core),
     expire: (minutes) => call(() => expire(minutes, core)),
@@ -130,7 +138,7 @@ function learningFrom({ learning, mode, store, profile, uaShare, ai }: EnginePar
   const known = { share: uaShare, device: (acc: string, dev: string) => profile(acc)?.knownDevices.some((d) => d.id === dev) === true };
   const boosts = mode === "shadow" ? noBoosts : ruleBoosts(state.boosts, learning.progress);
   const cases = caseTracker({ ...learning, analyst: ai?.analyst ?? templateAnalyst, known, past: store, verified, cases: state.cases, matches: state.matches,
-    code: (id) => state.codes.get(id), missed: async (e, events, at) => boosts.add(e.id, at, await journal.signalsOn(events)) });
+    code: (id) => state.codes.get(id), missed: async (e, events, at) => boosts.add(e.id, at, await journal.signalsOn(events)), log: journal.log });
   return { cases, boosts };
 }
 
@@ -176,6 +184,20 @@ async function lost(eventId: string, at: string, core: Core) {
   core.state.losses.set(eventId, at);
 }
 
+async function act(a: Act, core: Core): Promise<void> {
+  const word: Word = { by: a.by, at: a.at, reason: a.reason };
+  if (a.do === "reopen") return reopen(a.deviceId, word, core);
+  const done = a.do === "retire" ? await core.cases.retire(a.accountId, word) : await core.cases.review(a.accountId, { ...word, approve: a.do === "approve" });
+  if (!done) throw new CallerError(`${a.accountId} has no ${a.do === "retire" ? "pattern in use" : "draft waiting for a review"}`);
+}
+
+/** A person can't unlock a device, only let it try again: whoever talks them into it still needs the account's phone. */
+async function reopen(deviceId: string, { by, reason }: Word, core: Core) {
+  const lock = core.locks.reopen(deviceId);
+  if (!lock) throw new CallerError(`${deviceId} has no failed code to try again: it isn't stopped, or it gets a code anyway when it comes back`);
+  await core.journal.log({ by, did: "reopened", accountId: lock.accountId, eventId: lock.stopEventId, deviceId, reason });
+}
+
 /** Whether money left on it: a payment the bank approved and Tripwire didn't stop. */
 const wentThrough = ({ e, reply }: OnRecord) => e.kind === "transaction" && e.status === "approved" && reply.answer === "ALLOW";
 
@@ -203,7 +225,7 @@ const lockedBy = ({ rule, stopEventId }: Denial) => ({ action: LOCKS[rule].actio
 /** What each lock at the door calls for, and why. */
 const LOCKS: Record<Denial["rule"], { action: Action; why: string }> = {
   "lock.device": { action: "BLOCK", why: "this device was stopped at" },
-  "lock.recovery": { action: "STEP_UP", why: "this device was blocked on this account, and gets one code to clear it: the block was at" },
+  "lock.recovery": { action: "STEP_UP", why: "this device was stopped on this account, and gets one code to clear it: the stop was at" },
   "lock.unverified-device": { action: "STEP_UP", why: "this account had a stop, and this device hasn't passed a code on it since: the stop was at" },
 };
 
@@ -221,14 +243,14 @@ async function expire(minutes: number, core: Core) {
 async function atTheDoor(e: TripwireEvent, denial: Denial, passed: boolean, core: Core): Promise<Answer> {
   await core.trace.ledger(e.ts, ledgerLine(e, `STEP-UP by ${denial.rule} after ${denial.stopEventId}: code ${passed ? "passed" : "failed"}`));
   if (!passed) core.locks.stop(e, "failed");
-  if (denial.rule === "lock.recovery") await answerBlock(denial.stopEventId, e, passed, core);
+  if (denial.rule === "lock.recovery") await answerStop(denial.stopEventId, e, passed, core);
   return passed ? letIn(e, core) : refuse(e, denial, true, core);
 }
 
-/** A recovery code says whether an earlier BLOCK was right, to its decision and to the case it closed. */
-async function answerBlock(blockedId: string, e: TripwireEvent, passed: boolean, core: Core) {
-  await core.journal.recovered(blockedId, { eventId: e.id, passed });
-  await core.cases.recovered(blockedId, e);
+/** A recovery code says whether the stop before it was right, to its decision and to the case it closed. */
+async function answerStop(stopId: string, e: TripwireEvent, passed: boolean, core: Core) {
+  await core.journal.recovered(stopId, { eventId: e.id, passed });
+  await core.cases.recovered(stopId, e);
 }
 
 /** Refused at the door, so no agent sees the event and it isn't stored with the others. */
