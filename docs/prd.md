@@ -266,7 +266,7 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 - for each of the 9 chains, the step where it was stopped and how many steps early, ON and OFF
 - decision latency (p50/p95)
 - Meko calls and context returned per decision
-- match quality bands
+- recall: how many of the earlier signals each decision's memory search found. Meko's match quality bands come only with `context_search`, which Tripwire doesn't call.
 
 ## 9. Non-functional requirements
 
