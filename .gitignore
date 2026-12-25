@@ -5,3 +5,4 @@ dist/
 handoff/
 runs/
 live-db*
+*.dump
