@@ -1,6 +1,6 @@
 # Taking Tripwire to production
 
-**Status:** approved on 2026-12-25, and all six parts are built. Their branches stay unmerged until the live batch has run.
+**Status:** approved on 2026-12-25, and all six parts are built. Their branches stayed unmerged until the live batch had run, the same day.
 
 It changed the PRD, which listed "production deployment or scale" as a non-goal. The parts are requirements P1–P6 there.
 

@@ -208,7 +208,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 
 ### Production
 
-What each part covers, in which order, and what code can't give is in [the production plan](production-plan.md). The parts stay on their own branches until the live batch has run, so the held-out results come from frozen code, and the submission wins any clash.
+What each part covers, in which order, and what code can't give is in [the production plan](production-plan.md). The parts stayed on their own branches until the live batch had run (2026-12-25), so the held-out results come from frozen code. The submission wins any clash.
 
 | ID | Requirement | Pri | Status |
 | --- | --- | --- | --- |
