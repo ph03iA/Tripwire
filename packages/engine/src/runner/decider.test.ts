@@ -13,7 +13,7 @@ const signal = (eventId: string, ruleId: string): RiskSignal => ({ agent: "login
   eventKind: "login", ts: e.ts, entities: { deviceId: "dev_new" }, evidence: "x" });
 const own = signal("evt_9", "device.new-device");
 const elsewhere = { ...signal("evt_3", "device.shared"), accountId: "acc_2" };
-const input = { event: e, signals: [own], profile: undefined };
+const input = { event: e, signals: [own], profile: undefined, deviceFirstUsed: null };
 const knowledge = { policy: "policy", playbooks: [] };
 const models = DECISION_MODELS.map(modelNamed);
 const usage = { input: 100, cached: 0, output: 10, total: 110 };

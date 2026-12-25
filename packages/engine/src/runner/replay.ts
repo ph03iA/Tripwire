@@ -3,7 +3,7 @@ import { agentBatch, type AgentBatch, type Closer } from "../agents/batch.js";
 import { guarded, keyOf } from "../agents/judgment.js";
 import { AGENTS, agentsFor, detect, OWNER, toSignals } from "../agents/index.js";
 import { aiSignals, type ReviewInput, reviewPrompt } from "../agents/review.js";
-import type { Agent, AgentContext, Finding } from "../agents/types.js";
+import { type Agent, type AgentContext, type Finding, hasClient } from "../agents/types.js";
 import { generate } from "../generator/generate.js";
 import type { Mcp } from "../meko/mcp.js";
 import type { TokenUsage } from "../llm/client.js";
@@ -382,7 +382,8 @@ async function judge(e: TripwireEvent, owner: AgentName, signals: Weighed[], w: 
   if (!w.ai?.decider) return rules;
   const base: How = { rules: { action: rules.verdict.action, risk: rules.verdict.risk } };
   if (signals.length === 0) return { ...rules, how: { ...base, decidedBy: "rules", guardrails: ["no evidence: allowed without a model call"] } };
-  const r = await w.ai.decider({ event: e, signals, profile }, async (entity) => weigh(await w.signals.lookup(owner, e, entity), w));
+  const deviceFirstUsed = hasClient(e) ? await w.ctx.history.deviceFirstUsed(e.accountId, e.deviceId) : null;
+  const r = await w.ai.decider({ event: e, signals, profile, deviceFirstUsed }, async (entity) => weigh(await w.signals.lookup(owner, e, entity), w));
   const asked: How = { ...base, modelCalls: r.calls, ...(r.tokens && { tokens: r.tokens }), ...(r.needMore && { needMore: r.needMore }) };
   if (!r.judgment) return { ...rules, how: { ...asked, decidedBy: "rules", guardrails: [r.fallback ?? "no judgment"] } };
   const verdict = guarded(r.judgment, e, r.signals, profile, passedAt);

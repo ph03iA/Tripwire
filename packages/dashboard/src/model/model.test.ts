@@ -87,7 +87,8 @@ test("U3, L7: s5's login gets a code on a pattern_match whose pattern came from 
 test("U3: a BLOCK says what its device's recovery code proved, once the device came back (R2)", () => {
   const notes = record.decisions.filter((d) => d.action === "BLOCK").map((d) => [d.accountId, recoveryNote(d)]);
   assert.deepEqual(notes, [["acc_0081", "failed at evt_000797: the block was right"], ["acc_0066", undefined]]);
-  assert.equal(recoveryNote({ ...record.decisions[0]!, recovery: { eventId: "evt_1", passed: true } }), "passed at evt_1: the block was a mistake");
+  const block = record.decisions.find((d) => d.action === "BLOCK")!;
+  assert.equal(recoveryNote({ ...block, recovery: { eventId: "evt_1", passed: true } }), "passed at evt_1: the block was a mistake");
 });
 
 test("U3: every decision's signals run end to end from 0 to its risk", () => {

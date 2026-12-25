@@ -38,6 +38,8 @@ export type History = {
   resetSince(accountId: string, since: string, channel?: "support"): Promise<boolean>;
   /** Whether the device was used on the account. A failed login doesn't count: it doesn't show the device got in. */
   deviceSeenOnAccount(accountId: string, deviceId: string): Promise<boolean>;
+  /** When the device was first used on the account, by the same measure, or null if it never was. */
+  deviceFirstUsed(accountId: string, deviceId: string): Promise<Date | null>;
   otherAccountsOnDevice(deviceId: string, accountId: string, since: string): Promise<number>;
   smallCharges(accountId: string, since: string): Promise<{ count: number; merchants: string[] }>;
   medianAmount(accountId: string): Promise<{ median: number | null; count: number }>;
@@ -79,6 +81,10 @@ export async function openStore(): Promise<EventStore> {
     deviceSeenOnAccount: (accountId, deviceId) => exists(
       `select 1 from events where account_id = $1 and device_id = $2 and not refused and not (kind = 'login' and success = false)`,
       [accountId, deviceId]),
+
+    deviceFirstUsed: async (accountId, deviceId) => (await one<{ ts: Date | null }>(
+      `select min(ts) as ts from events where account_id = $1 and device_id = $2 and not refused and not (kind = 'login' and success = false)`,
+      [accountId, deviceId])).ts,
 
     otherAccountsOnDevice: async (deviceId, accountId, since) => (await one<{ n: number }>(
       `select count(distinct account_id)::int as n from events where device_id = $1 and account_id <> $2 and ts >= $3`,
