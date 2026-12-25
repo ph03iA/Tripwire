@@ -40,7 +40,7 @@ test("L4: a pattern added but not promoted is promoted on the next approval, not
   assert.deepEqual([refused.dry.calls.get("memory_add"), refused.dry.promoted.has(approved.memoryId), refused.dry.memories.size], [1, true, 0]);
 });
 
-test("L4: a memory_add whose answer was lost is found in its conversation, never sent twice; one that never landed stops the approval", async () => {
+test("L4: a memory_add whose answer was lost is found in its conversation, not sent twice; a missing one is sent again, and after 3 the approval stops", async () => {
   let adds = 0;
   const lost = withTools({ memory_add: async (args, dry) => {
     adds++;
@@ -50,8 +50,15 @@ test("L4: a memory_add whose answer was lost is found in its conversation, never
   const approved = await approvePattern(lost.mcp, pattern);
   assert.deepEqual([adds, lost.dry.promoted.has(approved.memoryId)], [1, true]);
 
+  const missing = withTools({ memory_add: async (args, dry) => {
+    if (++adds === 2) throw new UnknownOutcomeError("memory_add", new Error("socket hang up"));
+    return dry.call("memory_add", args, "write-once");
+  } });
+  const again = await approvePattern(missing.mcp, pattern);
+  assert.deepEqual([adds, [...missing.dry.promoted.keys()]], [3, [again.memoryId]]);
+
   const never = withTools({ memory_add: async () => { throw new UnknownOutcomeError("memory_add", new Error("socket hang up")); } });
-  await assert.rejects(approvePattern(never.mcp, pattern), /isn't in Meko/);
+  await assert.rejects(approvePattern(never.mcp, pattern), /sent 3 times, and it isn't in Meko/);
   assert.equal(never.dry.calls.get("memory_promote"), undefined);
 });
 

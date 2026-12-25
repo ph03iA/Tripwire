@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BLOCK_AT as ENGINE_BLOCK_AT, CAP_REASON, FLOOR_REASON, STEP_UP_AT as ENGINE_STEP_UP_AT } from "../../../engine/src/agents/decision";
 import { generate } from "../../../engine/src/generator/generate";
+import { HELD_OUT as ENGINE_HELD_OUT } from "../../../engine/src/evaluation/results";
 import { dryDocuments, dryMeko } from "../../../engine/src/meko/dry";
 import { replayStream } from "../../../engine/src/runner/replay";
 import { defaultRun, reviewCase } from "../data";
@@ -13,7 +14,7 @@ import { decisionAnatomy, POLICY_TEXT, recoveryNote, riskSegments, splitQuote, t
 import { chains } from "./chains";
 import { agentScores, chapters, feedRows, newestAlert, rowOf, ticks } from "./feed";
 import { field } from "./field";
-import { detailLabel, fmtDate, fmtInr, fmtTime, kindLabel } from "./format";
+import { detailLabel, fmtDate, fmtInr, fmtTime, HELD_OUT, kindLabel, runLabel } from "./format";
 import { chainDiff, chainPairs, COSTS, difference, latency, MEASURES, mekoUse, offBaseline, pairOf, percentile, sidesOf } from "./metrics";
 import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, runFacts, STEP_UP_AT } from "./overview";
 import { approver, onEvidence, patternBook, reviewable, standingOf } from "./patterns";
@@ -86,8 +87,9 @@ test("U3, L7: s5's login gets a code on a pattern_match whose pattern came from 
 
 test("U3: a BLOCK says what its device's recovery code proved, once the device came back (R2)", () => {
   const notes = record.decisions.filter((d) => d.action === "BLOCK").map((d) => [d.accountId, recoveryNote(d)]);
-  assert.deepEqual(notes, [["acc_0081", "failed at evt_000797: the block was right"], ["acc_0066", undefined], ["acc_0113", undefined],
-    ["acc_0129", "passed at evt_001951: the block was a mistake"]]);
+  assert.deepEqual(notes, [["acc_0081", "failed at evt_000797: the block was right"], ["acc_0066", undefined]]);
+  const block = record.decisions.find((d) => d.action === "BLOCK")!;
+  assert.equal(recoveryNote({ ...block, recovery: { eventId: "evt_1", passed: true } }), "passed at evt_1: the block was a mistake");
 });
 
 test("U3: every decision's signals run end to end from 0 to its risk", () => {
@@ -215,6 +217,9 @@ test("the run a bare link opens: the newest finished learning run, else the newe
   assert.equal(defaultRun([r("c", "failed", true), r("b", "ok", false)])?.runId, "b");
   assert.equal(defaultRun([r("c", "failed", true)])?.runId, "c");
   assert.equal(defaultRun([]), undefined);
+  const heldOut = { ...r("d", "ok", true), seed: 105 };
+  assert.equal(defaultRun([heldOut, r("a", "ok", false)])?.runId, "a", "a held-out stream's run is for the results");
+  assert.equal(defaultRun([heldOut])?.runId, "d");
 });
 
 test("the hero's field: every cell inside the grid and one per place, a wire where each chain was stopped, and s5's login drawn as a stop", () => {
@@ -298,4 +303,13 @@ test("U5: latency percentiles, and what went through Meko: by tool, per decision
   assert.ok(u.matched >= 1, "s1's pattern matched s5's login");
   const none = mekoUse(offRun);
   assert.deepEqual([none.memories, none.searches, none.calls, none.audit, none.perDecision.searches], [0, 0, [], undefined, 0]);
+});
+
+test("the run picker names a run in plain words, and a run with Meko off doesn't say it learns; only a held-out stream's says which", () => {
+  assert.deepEqual(HELD_OUT, ENGINE_HELD_OUT);
+  const run = { seed: 42, learning: true, agents: "rules", startedAt: "2026-12-05T21:07:51Z", status: "ok" } as const;
+  assert.equal(runLabel({ ...run, meko: "dry" }), "Meko on, simulated · learns · rule agents · Dec 5 21:07");
+  assert.equal(runLabel({ ...run, meko: "on", seed: 101 }), "Stream 101 · Meko on, live · learns · rule agents · Dec 5 21:07");
+  assert.equal(runLabel({ ...run, meko: "on", learning: false, agents: "llm" }), "Meko on, live · no learning · AI agents · Dec 5 21:07");
+  assert.equal(runLabel({ ...run, meko: "off", status: "failed" }), "Meko off · rule agents · Dec 5 21:07 · failed");
 });

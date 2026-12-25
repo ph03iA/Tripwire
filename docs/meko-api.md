@@ -62,7 +62,7 @@ The upgrade kept the count: the page still showed the 1,001 memory searches, 195
 | Artifacts | 5 MB each, expire 30 days after last access |
 | REST rate | 60 req/min per key (burst 10, `Retry-After: 60`), 10 req/s per IP (burst 20) |
 | AMP compute | 0.5 vCPU (K5) |
-| Monthly reset date | Not documented and not on the Usage page; ask on Discord (K8). **Not the 1st:** on 2026-12-02 the November count was still running. It stood at 990 memory searches; a run's first 10 were accepted and the 11th got `free_tier_limit_reached`. Nor did the upgrade on 2026-12-05 reset it. On 2026-12-06 the owner learned that no new quota comes before the hackathon ends, so the quota guard counts every call it has logged. |
+| Monthly reset date | **The 1st (UTC), on the Standard tier.** On 2026-12-11 the Usage page said that searches, memory adds, turns and tokens count per calendar month and reset on January 1; it showed 0 of 5,000 memory searches used. Datapacks and storage don't reset. On the Free plan it wasn't the 1st: on 2026-12-02 the November count was still running, and the search after the 1,000th got `free_tier_limit_reached` (K8). The quota guard counts every call it has ever logged, which is stricter. |
 
 A 2,000-event run can't call Meko for every event. Agents score events locally, and only risk signals, non-trivial decisions and patterns reach Meko. Each run is also recorded to `runs/*.json`, so dashboard replays and metrics don't spend quota.
 
@@ -78,6 +78,8 @@ Found by the [week-1 checks](spikes.md) on 2026-11-23, beyond what the docs say:
 - **Promoted memories leave the private store and can't be deleted through the API.** `memory_delete_by_id` answers `memory_is_promoted`, and they aren't knowledge-base files. An owner can delete one on the datapack's Collective Memory page in the portal (K7).
 - **A search shows in the trace of the datapack it ran in.** Searches tagged with a case's `conversation_id` appear in Observe under a trace with that ID, but each in its own datapack's view (K11).
 - **`conversation_add_message` answers `{ status: "accepted", message_id, conversation_id }`**, and a repeat with the same `seed` answers the same `message_id` (K10). The runner takes that as the turn's receipt.
+- **Two tool errors are temporary:** `lookup_failed` and `langfuse_unavailable` mean Meko's tracing service failed for a moment, and its release notes (v1.0.2, v1.0.7) say to retry. On 2026-12-25 a `lookup_failed` from `conversation_add_message` stopped a live run after 881 events, because the client took it as a refusal.
+- **A `memory_add` whose answer is lost may never arrive.** On 2026-12-25 one ended a live run on its fourth simulated day. The run's timing fits the client's 10 s timeout, and the closing audit, a minute later, didn't list the memory. Now the client looks for it, and sends it again if it's missing.
 - **A 32-hex `session_id` becomes the conversation ID unchanged**, and `conversation_get` on an unknown ID answers `not_found` (K10).
 - **Traces include Meko's own LLM work.** Each `conversation_add_message` trace shows the memory extraction's OpenAI spans and an estimated cost. Tripwire makes none of those calls.
 - **Conversation turns are mined for memories.** Within about 30 s, Meko saves one memory from a turn's user input, under the conversation's agent ID and tagged with the conversation. Nothing came from `output` or `reasoning` (K6).

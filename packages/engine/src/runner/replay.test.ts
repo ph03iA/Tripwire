@@ -262,11 +262,9 @@ test("ON (dry), learning: a failed code or a reported loss approves a case's pat
   const label = new Map(labels.map((l) => [l.eventId, l]));
   const withStatus = (status: string) => record.cases!.filter((c) => c.status === status).map((c) => label.get(c.closedBy)?.chainId ?? "legit");
   assert.deepEqual(withStatus("approved"), ["s1", "s2", "s4-2", "s4-1", "s5"]);
-  assert.deepEqual(withStatus("draft"), ["s3", "legit"], "a BLOCK alone confirms nothing, and neither device came back");
-  assert.deepEqual(withStatus("rejected"), ["legit"]);
-  const [recovered, returned] = [record.cases!.find((c) => c.accountId === "acc_0129")!, victimEvents("s2", 3)[0]!];
-  assert.equal(recovered.review!.reason, "the owner passed a recovery code at evt_001951, so the block was a mistake");
-  assert.deepEqual(record.decisions.find((d) => d.eventId === recovered.closedBy)!.recovery, { eventId: "evt_001951", passed: true });
+  assert.deepEqual(withStatus("draft"), ["s3"], "a BLOCK alone confirms nothing, and its device never came back");
+  assert.deepEqual(withStatus("rejected"), []);
+  const returned = victimEvents("s2", 3)[0]!;
   for (const c of record.cases!.filter((x) => x.status === "approved")) {
     const [s2, code] = [label.get(c.closedBy)?.chainId === "s2", c.reason === "money lost" ? "loss reported for" : "code failed at"];
     assert.deepEqual([c.review!.at, c.review!.by], [s2 ? events.find((e) => e.id === returned)!.ts : c.closedAt, "Tripwire"]);
@@ -287,6 +285,12 @@ test("ON (dry), learning: a failed code or a reported loss approves a case's pat
   }
   const s5Login = events.find((e) => e.id === victimEvents("s5", 2)[0])!;
   assert.ok(approved[0]!.review!.at < s5Login.ts, "s1's pattern is promoted before s5's login");
+});
+
+test("C2: the two customers seed 42 would block on their own phones get a code instead, which they pass", async () => {
+  const capped = (await onDry()).decisions.filter((d) => d.rulesApplied.at(-1) === "policy.known-device-cap");
+  assert.deepEqual(capped.slice(0, 2).map((d) => [d.accountId, d.outcome]), [["acc_0113", "passed"], ["acc_0129", "passed"]]);
+  assert.ok(capped.every((d) => d.outcome === "passed"), "no attacker is on a device in the profile");
 });
 
 test("ON (dry), learning: s5 is stopped at its login by a code it fails, on a match of s1's pattern, which that proves; no other login matches (A6, L6)", async () => {

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Mcp } from "../meko/mcp.js";
-import { findAfterUnknown, UnknownOutcomeError, type Wait } from "../meko/retry.js";
+import { sendOrFind, UnknownOutcomeError, type Wait } from "../meko/retry.js";
 import { receiptId } from "../signals/meko.js";
 import { type Approval, reviewCase, type ReviewVerdict } from "./cases.js";
 import type { RunRecord } from "./replay.js";
@@ -23,8 +23,8 @@ export async function approvePattern(mcp: Mcp, o: { datapackId: string; runId: s
   const memoryIn = async (promoted: boolean) => (await listed(mcp, where, promoted)).find((r) => sameId(r.conversation_id, approvalConversation))?.id;
   const done = await memoryIn(true);
   if (done) return { memoryId: done, approvalConversation };
-  const memoryId = (await memoryIn(false)) ?? (await mcp.call("memory_add", { ...where, agent_id: ANALYST, text: o.text }, "write-once")
-    .then(receiptId, (err) => findAfterUnknown(err, () => memoryIn(false), `memory_add for the pattern of case ${accountId}`, wait)));
+  const send = async () => receiptId(await mcp.call("memory_add", { ...where, agent_id: ANALYST, text: o.text }, "write-once"));
+  const memoryId = (await memoryIn(false)) ?? (await sendOrFind(send, () => memoryIn(false), `memory_add for the pattern of case ${accountId}`, wait));
   for (const ms of PROMOTE_AFTER_MS) {
     await wait(ms);
     await mcp.call("memory_promote", { ...where, agent_id: ANALYST, memory_ids: [memoryId] }, "write-once").catch(unlessUnknown);

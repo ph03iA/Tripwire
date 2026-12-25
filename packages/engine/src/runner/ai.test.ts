@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isKnownDevice } from "../agents/decision.js";
 import { AGENTS, OWNER } from "../agents/index.js";
 import type { ReviewInput } from "../agents/review.js";
 import { generate } from "../generator/generate.js";
@@ -108,10 +109,16 @@ const allowAll: Decider = async (input) => ({ judgment: { action: "ALLOW", risk:
 
 test("AI decisions: the model decides wherever there is evidence, no evidence means no call, and the record keeps the rules' answer", async () => {
   let calls = 0;
-  const counting: Decider = async (input, lookup) => (calls++, allowAll(input, lookup));
+  const ages: number[] = []; // hours since a device outside the profile was first used
+  const counting: Decider = async (input, lookup) => {
+    calls++;
+    if (input.deviceFirstUsed && !isKnownDevice(input.event, input.profile)) ages.push((Date.parse(input.event.ts) - input.deviceFirstUsed.getTime()) / 3_600_000);
+    return allowAll(input, lookup);
+  };
   const run = await replayStream(stream, undefined, { reviewer: silentReviewer, decider: counting });
   const byModel = run.decisions.filter((d) => d.decidedBy === "scripted");
   assert.equal(calls, byModel.length);
+  assert.ok(ages.every((h) => h > 0) && ages.some((h) => h < 1) && ages.some((h) => h > 72), "it's told a device's first use, an hour or days ago, never this event's own");
   assert.ok(run.decisions.every((d) => d.decidedBy === "scripted" || d.guardrails?.[0] === "no evidence: allowed without a model call"));
   const floored = byModel.filter((d) => d.rules!.action === "BLOCK");
   assert.ok(floored.length > 0 && floored.every((d) => d.action === "STEP_UP" && d.rulesApplied.at(-1) === "policy.block-floor"
