@@ -13,8 +13,8 @@ import type { Quote } from "./trace.js";
 
 export type RunFinding = Finding & { agent: AgentName; eventId: string };
 
-/** What became of a reviewed event: allowed, through or stopped at its step-up, or blocked. */
-export type Outcome = "allowed" | "passed" | "failed" | "blocked";
+/** What became of a reviewed event: allowed, through or stopped at its step-up, blocked, or refused because nobody answered its code. */
+export type Outcome = "allowed" | "passed" | "failed" | "blocked" | "unanswered";
 
 /** One decision and why (PRD C3). OFF mode has no quotes, retrievals or trace. */
 export type Decision = {
@@ -72,8 +72,10 @@ export function openJournal(db: Db) {
       }
     },
     signalsOn: (events: TripwireEvent[]) => bodies<RiskSignal>("signals where event_id = any($1) order by n", [events.map((e) => e.id)]),
-    denied: async (d: Denial) => void (await db.query("insert into denials (event_id, account_id, body) values ($1, $2, $3)", [d.eventId, d.accountId, JSON.stringify(d)])),
-    denial: async (eventId: string) => (await bodies<Denial>("denials where event_id = $1", [eventId]))[0],
+    /** With the event itself, which is stored nowhere else. */
+    denied: async (d: Denial, e: TripwireEvent) => void (await db.query("insert into denials (event_id, account_id, body, event) values ($1, $2, $3, $4)",
+      [d.eventId, d.accountId, JSON.stringify(d), JSON.stringify(e)])),
+    denial: async (eventId: string) => (await db.query<{ denial: Denial; e: TripwireEvent }>("select body as denial, event as e from denials where event_id = $1", [eventId]))[0],
     decided: async (d: Decision) => void (await db.query("insert into decisions (event_id, account_id, ts, action, outcome, body) values ($1, $2, $3, $4, $5, $6)",
       [d.eventId, d.accountId, d.ts, d.action, d.outcome, JSON.stringify(d)])),
     decision,

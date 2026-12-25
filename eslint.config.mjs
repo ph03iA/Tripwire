@@ -13,7 +13,7 @@ const noGroundTruth = (group) => ({
 });
 
 export default defineConfig(
-  { ignores: ["**/node_modules/**", "data/**", "runs/**", "handoff/**", "**/dist/**"] },
+  { ignores: ["**/node_modules/**", "data/**", "runs/**", "live-db/**", "handoff/**", "**/dist/**"] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {
@@ -29,10 +29,10 @@ export default defineConfig(
     rules: noGroundTruth(["**/runner/**"]),
   },
   {
-    // The engine, everything it runs, and the live service around it. The replay calls the engine, the commands and
-    // promote.ts work on a replay's record, and service.child.ts is what the service's test kills.
+    // The engine, everything it runs, and the live service around it. The replay calls the engine, and the commands and
+    // promote.ts work on a replay's record.
     files: ["packages/engine/src/runner/**", "packages/engine/src/live/**"],
-    ignores: ["runner/replay", "runner/cli", "runner/approve-cli", "runner/promote", "live/service.child", "*/*.test"].map((name) => `packages/engine/src/${name}.ts`),
+    ignores: ["runner/replay", "runner/cli", "runner/approve-cli", "runner/promote", "*/*.test"].map((name) => `packages/engine/src/${name}.ts`),
     rules: noGroundTruth(["**/replay*"]),
   },
   {

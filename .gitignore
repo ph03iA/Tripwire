@@ -4,3 +4,4 @@ dist/
 *.log
 handoff/
 runs/
+live-db*

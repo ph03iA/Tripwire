@@ -1,6 +1,6 @@
 # Taking Tripwire to production
 
-**Status:** approved on 2026-12-25. Parts 1 and 2 are built; the others aren't yet.
+**Status:** approved on 2026-12-25. Parts 1 to 3 are built; the others aren't yet.
 
 It changed the PRD, which listed "production deployment or scale" as a non-goal. The parts are requirements P1–P6 there.
 
@@ -27,19 +27,22 @@ One PR each, in this order.
 **1. One engine, two callers.** *Built.* The engine ([engine.ts](../packages/engine/src/runner/engine.ts)) answers one event at a time: `handle(event)` says ALLOW, STEP-UP, BLOCK or refused. It hears what happened next through `resolve(event, passed)`, a code's result, and `lost(event, when)`, a loss the customer reported. The replay is now a caller that plays the world from the labels, and a lint rule keeps labels out of the engine.
 - *Done when:* seeds 42 and 101–105 give exactly the same decisions as before, OFF and dry. They do: their whole run records are the same, with and without learning, and with scripted models in place of the AI ones.
 - *Fixed on the way:* a payment waiting for its code was stored as if it had gone through. A replay answers every code at once, so it never mattered there. Live, a thief could have ignored the code, waited three days for the signals to expire, and paid from a device that by then looked familiar. A ₹20,000 payout got through that way in a test, and now gets a code again.
-- *Left for part 3:* a code nobody answers. Its event stays held back, but its decision gets an outcome and a trace turn only when the code expires.
+- *Settled in part 3:* a code nobody answers. Its event stays held back, and its decision gets an outcome only when the code expires.
 
 **2. State that survives a restart.** *Built.* Events, signals, decisions, codes, locks and cases go into Postgres tables with migrations ([schema.ts](../packages/engine/src/store/schema.ts)). On a laptop that's PGlite in a folder. In production it's a Postgres server, by its URL. This adds one dependency, `pg`. Each call is one transaction, saved before it's answered, so an event is handled in full or not at all ([service.ts](../packages/engine/src/live/service.ts)).
 - *Done when:* killing the process mid-stream and restarting it ends in the same decisions as an unbroken run. It does. Seeds 42 and 101–105 were each killed 14 times on PGlite in a folder and 8 times on a Postgres 18 server. Every decision, signal, code, refusal and case came out the same as in an unbroken run, and the same as in a dry learning replay.
 - *Limits:* one process per database, connected directly rather than through a pooler. PGlite in a folder survives a killed process, but maybe not a power cut, so real data belongs on a server.
 
-**3. The live API.** `npm run live` serves:
+**3. The live API.** *Built.* `npm run live` serves ([guide](live-api.md)):
 - `POST /v1/events`: one event in, the answer and its reasons out;
 - `POST /v1/outcomes`: a code's result, a chargeback, or a customer's fraud report;
 - `PUT /v1/accounts/:id`: a customer's known devices, payees and home.
 
 Every request needs an API key and passes a strict check: IDs must look like IDs, so no free text hides in them. An event sent twice gets the same answer. Events on one account or device are handled in order.
-- *Done when:* seed 42 sent over HTTP gives the same decisions as `npm run replay`, duplicates included.
+- *Done when:* seed 42 sent over HTTP gives the same decisions as `npm run replay`, duplicates included. It does: seeds 42 and 101–105, with every request sent twice at once, gave the findings, codes, refusals, decisions and cases of a dry learning replay. So did `npm run live` itself, killed 12 times on seed 42 (a folder) and 8 times on seed 103 (Postgres 18), with a client that only sends again.
+- *Speed on a laptop, one request at a time:* an answer took 4 ms at the median and 12 ms at p95 on a folder, and 2 ms and 4 ms on Postgres.
+- *Settled on the way:* an event's ID can't be used again for another event, a loss counts only on a payment that went through, a code nobody answers expires after 30 minutes, and travel is measured from an event's own coordinates.
+- *Limits:* it doesn't have the modes, deadlines or sign-in of parts 4 and 5, so it isn't ready to guard real customers. Every customer's profile is held in memory, which is fine up to about 200,000. A customer's "this login wasn't me" isn't taken yet, only a lost payment.
 
 **4. Fast, and safe when something fails.**
 - **Decide from the local copy.** Signals are saved in Postgres and shared with Meko in the background. A decision waits for Meko only up to a deadline (800 ms), then answers with what it has and says so.

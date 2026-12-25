@@ -1,0 +1,69 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
+import { routePath } from "hono/route";
+import { CallerError } from "../runner/engine.js";
+import { accountFrom, eventFrom, InputError, type OutcomeReport, outcomeFrom } from "./input.js";
+import type { Service } from "./service.js";
+
+export type LiveDeps = {
+  service: Service;
+  keys: string[]; // any of them opens the API, so one can be replaced without a gap
+  log: (line: string) => void;
+  now?: () => Date;
+};
+
+const MAX_BODY_KB = 256; // room for an account's longest lists
+
+/**
+ * The live API (PRD P3): a customer's profile in, an event in and its answer out, and what happened next. A 4xx is the
+ * caller's mistake and changed nothing. On a 503 the caller sends the same request again: if the first one was saved
+ * after all, it counts once.
+ */
+export function liveApp({ service, keys, log, now = () => new Date() }: LiveDeps): Hono {
+  const app = new Hono();
+  app.use(withKey(keys), bodyLimit({ maxSize: MAX_BODY_KB * 1024, onError: (c) => c.json({ error: `send at most ${MAX_BODY_KB} KB` }, 413) }));
+  app.put("/v1/accounts/:id", async (c) => {
+    const profile = accountFrom(c.req.param("id"), await bodyOf(c));
+    await service.account(profile);
+    return c.json({ accountId: profile.id });
+  });
+  app.post("/v1/events", async (c) => {
+    const e = eventFrom(await bodyOf(c), now());
+    return c.json({ eventId: e.id, ...(await service.handle(e)) });
+  });
+  app.post("/v1/outcomes", async (c) => {
+    const report = outcomeFrom(await bodyOf(c));
+    return c.json({ eventId: report.eventId, ...(await passOn(report, now(), service)) });
+  });
+  app.notFound((c) => c.json({ error: "no such route" }, 404));
+  app.onError((err, c) => {
+    if (err instanceof InputError) return c.json({ error: err.message }, 400);
+    if (err instanceof CallerError) return c.json({ error: err.message }, 409);
+    log(`${c.req.method} ${routePath(c, -1)} failed: ${err.message}`); // the route, since a path can hold a customer's ID
+    return c.json({ error: "not handled: send it again" }, 503, { "retry-after": "1" });
+  });
+  return app;
+}
+
+/** A code's result changes what the app does with the event; a loss is only heard. */
+async function passOn({ eventId, outcome }: OutcomeReport, now: Date, service: Service) {
+  if (outcome !== "lost") return { answer: await service.resolve(eventId, outcome === "code_passed") };
+  await service.lost(eventId, now.toISOString());
+  return {};
+}
+
+/** Compared by hash, in constant time, so neither a key nor its length leaks through how long a wrong one takes. */
+function withKey(keys: string[]): MiddlewareHandler {
+  const hash = (key: string) => createHash("sha256").update(key).digest();
+  const known = keys.map(hash);
+  return async (c, next) => {
+    const given = hash(/^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "");
+    if (known.filter((key) => timingSafeEqual(key, given)).length === 0) return c.json({ error: "send an API key: Authorization: Bearer <key>" }, 401);
+    await next();
+  };
+}
+
+const bodyOf = (c: Context): Promise<unknown> => c.req.json().catch(() => {
+  throw new InputError("the body must be JSON");
+});

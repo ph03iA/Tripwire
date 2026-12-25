@@ -14,6 +14,7 @@
     "replay": "npm run replay -w @tripwire/engine --",
     "approve": "npm run approve -w @tripwire/engine --",
     "serve": "npm run serve -w @tripwire/engine",
+    "live": "npm run live -w @tripwire/engine",
     "dashboard": "npm run dev -w @tripwire/dashboard",
     "build": "npm run build -w @tripwire/dashboard",
     "build:demo": "npm run build -w @tripwire/dashboard -- --mode demo && npm run export-demo -w @tripwire/engine",

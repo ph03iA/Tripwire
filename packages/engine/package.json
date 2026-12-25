@@ -13,6 +13,7 @@
     "test": "tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "serve": "tsx src/server/serve.ts",
+    "live": "tsx src/live/serve.ts",
     "export-demo": "tsx src/server/export-cli.ts",
     "results": "tsx src/evaluation/results-cli.ts"
   },

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { type Action, boostsBehind, decide, policyRule, type Trigger, triggerOf, type Verdict, type Weighed } from "../agents/decision.js";
 import { agentBatch, type AgentBatch, type Closer } from "../agents/batch.js";
 import { guarded, keyOf } from "../agents/judgment.js";
@@ -36,6 +37,8 @@ export class CallerError extends Error {}
 
 /** What the app does with an event now. On a STEP_UP it sends a one-time code to the account's registered phone, and `resolve` hears how that went. */
 export type Answer = Action | "REFUSED";
+/** The answer to an event, and why: the rules behind it, then the lock or policy that decided. An event with nothing to review has none. */
+export type Reply = { answer: Answer; risk?: number; rules: string[]; reasoning?: string };
 
 /**
  * Tripwire, for whoever runs it: the replay plays the world around it (PRD R3), and a live service passes on what really
@@ -54,8 +57,13 @@ export type Engine = {
   lost(eventId: string, at: string): Promise<void>;
   /** No more events are coming: every batch still waiting is reviewed, so every event an agent saw gets its model's review. */
   finish(): Promise<void>;
-  /** What the app does now with an event the engine has already handled; nothing for one it hasn't. */
-  answerTo(eventId: string): Promise<Answer | undefined>;
+  /** What the app does now with an event the engine has already handled, and why; nothing for one it hasn't. An ID that's on record for another event is an error. */
+  answerTo(e: TripwireEvent): Promise<Reply | undefined>;
+  /**
+   * One-time codes asked for at least this many minutes ago can't be answered any more, and their events stay refused.
+   * Silence says nothing about who holds the phone, so it stops nobody.
+   */
+  expire(minutes: number): Promise<void>;
   /** Everything written down so far. */
   journal(): Promise<Journal>;
 };
@@ -100,7 +108,8 @@ export async function openEngine(parts: EngineParts): Promise<Engine> {
     resolve: (eventId, passed) => call(() => resolve(eventId, passed, core)),
     lost: (eventId, at) => call(() => lost(eventId, at, core)),
     finish: () => call(() => flushBatches(core)),
-    answerTo: (eventId) => answerTo(eventId, core),
+    answerTo: (e) => answerTo(e, core),
+    expire: (minutes) => call(() => expire(minutes, core)),
     journal: async () => ({ ...(await journal.read()), ...(parts.ai && { reviews: core.reviews }),
       ...(parts.learning && { cases: [...state.cases.values()], boosts: [...state.boosts.values()] }) }),
   };
@@ -131,11 +140,16 @@ async function handle(e: TripwireEvent, core: Core): Promise<Answer> {
 /** A code's answer goes to whoever asked for it: the lock at the door, or the event's decision. */
 async function resolve(eventId: string, passed: boolean, core: Core): Promise<Answer> {
   const waiting = core.state.waiting.get(eventId);
-  if (!waiting && core.state.codes.get(eventId) === passed) return (await answerTo(eventId, core))!;
-  if (!waiting) throw new CallerError(`no one-time code is waiting for an answer on ${eventId}`);
+  if (!waiting) return answeredBefore(eventId, passed, core);
   core.state.waiting.delete(eventId);
   await answered(waiting.e, passed, core);
   return "denial" in waiting ? atTheDoor(waiting.e, waiting.denial, passed, core) : settle(waiting, passed ? "passed" : "failed", core);
+}
+
+/** The same answer to a code again gets what's on record. Any other answer nobody waits for is an error. */
+async function answeredBefore(eventId: string, passed: boolean, core: Core): Promise<Answer> {
+  if (core.state.codes.get(eventId) !== passed) throw new CallerError(`no one-time code is waiting for an answer on ${eventId}`);
+  return (await onRecord(eventId, core))!.reply.answer;
 }
 
 /** A one-time code's answer, on record. A pass verifies the device on the account (R2). */
@@ -148,19 +162,50 @@ async function answered(e: TripwireEvent, passed: boolean, core: Core) {
 
 async function lost(eventId: string, at: string, core: Core) {
   if (core.state.losses.has(eventId)) return;
-  const [e] = await core.store.events([eventId]);
-  if (!e) throw new CallerError(`a loss was reported for ${eventId}, which isn't an event on record`);
-  await core.cases.lost(e, at);
+  const found = await onRecord(eventId, core);
+  if (!found || !wentThrough(found)) throw new CallerError(`a loss was reported for ${eventId}, which isn't a payment that went through`);
+  await core.cases.lost(found.e, at);
   core.state.losses.set(eventId, at);
 }
 
-async function answerTo(eventId: string, core: Core): Promise<Answer | undefined> {
-  if (core.state.waiting.has(eventId)) return "STEP_UP";
-  const decision = await core.journal.decision(eventId);
-  if (decision) return AFTER[decision.outcome];
-  if (await core.journal.denial(eventId)) return "REFUSED";
-  const [stored] = await core.store.events([eventId]);
-  return stored && "ALLOW"; // nothing about it needed a decision
+/** Whether money left on it: a payment the bank approved and Tripwire didn't stop. */
+const wentThrough = ({ e, reply }: OnRecord) => e.kind === "transaction" && e.status === "approved" && reply.answer === "ALLOW";
+
+async function answerTo(e: TripwireEvent, core: Core): Promise<Reply | undefined> {
+  const found = await onRecord(e.id, core);
+  if (found && !isDeepStrictEqual({ ...found.e, ts: e.ts }, e)) throw new CallerError(`${e.id} is already on record for another event`);
+  return found?.reply; // only its time may differ: an app that sends it again may stamp it again
+}
+
+type OnRecord = { e: TripwireEvent; reply: Reply };
+/** An event as it's on record, wherever it got to: waiting for its code, refused at the door, or stored. */
+async function onRecord(eventId: string, { state, journal, store }: Core): Promise<OnRecord | undefined> {
+  const waiting = state.waiting.get(eventId);
+  if (waiting) return { e: waiting.e, reply: { answer: "STEP_UP", ...("denial" in waiting ? lockedBy(waiting.denial) : decidedBy(waiting.decision)) } };
+  const refused = await journal.denial(eventId);
+  if (refused) return { e: refused.e, reply: { answer: "REFUSED", ...lockedBy(refused.denial) } };
+  const [e] = await store.events([eventId]);
+  return e && { e, reply: afterwards(await journal.decision(eventId)) };
+}
+
+/** A stored event's reply: its decision's outcome, or an ALLOW when nothing about it needed one. */
+const afterwards = (d: Decision | undefined): Reply => (d ? { answer: AFTER[d.outcome], ...decidedBy(d) } : { answer: "ALLOW", rules: [] });
+const decidedBy = ({ risk, rulesApplied, reasoning }: Reviewed["decision"]) => ({ risk, rules: rulesApplied, reasoning });
+const lockedBy = ({ rule, stopEventId }: Denial) => ({ rules: [rule], reasoning: `${LOCKED[rule]} ${stopEventId}` });
+const LOCKED: Record<Denial["rule"], string> = {
+  "lock.device": "this device was stopped at",
+  "lock.recovery": "this device was blocked on this account, and gets one code to clear it: the block was at",
+  "lock.unverified-device": "this account had a stop, and this device hasn't passed a code on it since: the stop was at",
+};
+
+async function expire(minutes: number, core: Core) {
+  const late = await core.store.db.query<{ id: string }>("select id from waiting_codes where asked_at <= now() - $1 * interval '1 minute' order by n", [minutes]);
+  for (const { id } of late) {
+    const waiting = core.state.waiting.get(id)!;
+    core.state.waiting.delete(id);
+    if ("denial" in waiting) await turnedAway(waiting.e, waiting.denial, core);
+    else await decided(waiting, "unanswered", core);
+  }
 }
 
 /** The code a lock asked for: the owner passes, and the event goes on. An attacker fails, which is a stop, and the event is refused. */
@@ -177,10 +222,14 @@ async function answerBlock(blockedId: string, e: TripwireEvent, passed: boolean,
   await core.cases.recovered(blockedId, e);
 }
 
-/** Refused at the door, so no agent sees the event and it isn't stored. */
-async function refuse(e: TripwireEvent, denial: Denial, core: Core): Promise<Answer> {
-  await core.journal.denied(denial);
+/** Refused at the door, so no agent sees the event and it isn't stored with the others. */
+async function turnedAway(e: TripwireEvent, denial: Denial, core: Core) {
+  await core.journal.denied(denial, e);
   await core.trace.ledger(e.ts, ledgerLine(e, `REFUSED by ${denial.rule} after ${denial.stopEventId}`));
+}
+
+async function refuse(e: TripwireEvent, denial: Denial, core: Core): Promise<Answer> {
+  await turnedAway(e, denial, core);
   await core.cases.settled(e, denial.rule !== "lock.device"); // otherwise it failed its code at the door, which is a stop
   return "REFUSED";
 }
@@ -307,19 +356,25 @@ function outcomeNow({ eventId, action }: Reviewed["decision"], { codes }: State)
 }
 
 /** What the app does with a decided event. */
-const AFTER: Record<Outcome, Answer> = { allowed: "ALLOW", passed: "ALLOW", failed: "REFUSED", blocked: "BLOCK" };
+const AFTER: Record<Outcome, Answer> = { allowed: "ALLOW", passed: "ALLOW", failed: "REFUSED", blocked: "BLOCK", unanswered: "REFUSED" };
 
 /** A decision's outcome is known: what it changes, then the decision's record and trace, then the account's case. */
-async function settle({ e, decision, used, undoes }: Reviewed, outcome: Outcome, core: Core): Promise<Answer> {
+async function settle(reviewed: Reviewed, outcome: Outcome, core: Core): Promise<Answer> {
+  const { e, undoes } = reviewed;
   const stopped = outcome === "blocked" || outcome === "failed";
   if (stopped) core.locks.stop(e, outcome);
   if (outcome !== "allowed") await core.store.setRefused(e.id, stopped); // a stopped event never went through
   if (outcome === "passed") core.boosts.undo(undoes, e.id);
+  await decided(reviewed, outcome, core);
+  await core.cases.settled(e, stopped);
+  return AFTER[outcome];
+}
+
+/** A decision goes on record once its outcome is known. */
+async function decided({ e, decision, used }: Reviewed, outcome: Outcome, core: Core) {
   const settled: Decision = { ...decision, outcome };
   await core.journal.decided(settled);
   await writeDown(e, settled, used, core.trace);
-  await core.cases.settled(e, stopped);
-  return AFTER[outcome];
 }
 
 /** A STEP-UP or BLOCK gets its own trace turn (C4), and an ALLOW a line in the day's ledger (C5). */

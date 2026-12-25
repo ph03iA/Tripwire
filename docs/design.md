@@ -80,7 +80,7 @@ Three files per seed, written by `npm run generate`:
 ```ts
 // Full definitions: packages/engine/src/types.ts
 type Base = { id: string; ts: string; accountId: string };           // "evt_000123", ISO-8601 UTC, "acc_0042"
-type Client = { ip: string; geo: { country: string; city: string }; deviceId: string; userAgent: string };
+type Client = { ip: string; geo: { country: string; city: string }; deviceId: string; userAgent: string };  // a live event's geo may add lat and lon
 
 type TripwireEvent = Base & (
   | Client & { kind: "login"; success: boolean; method: "password" | "otp"; failureReason?: "bad_password" | "locked" }
@@ -150,7 +150,7 @@ type Decision = {
   retrievals: Retrieval[];                          // every Meko search made for this event
   reasoning: string;      // the plain-English "why", also sent to Meko: a template over the fields above, or in llm mode the model's own
   conversationId?: string;
-  outcome: "allowed" | "passed" | "failed" | "blocked";
+  outcome: "allowed" | "passed" | "failed" | "blocked" | "unanswered";  // unanswered: only live, when a code expires
   recovery?: { eventId: string; passed: boolean }; // a BLOCK's, once its device came back and answered its recovery code
   latencyMs: number;
   // llm mode only

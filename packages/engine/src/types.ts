@@ -1,4 +1,5 @@
-export type Geo = { country: string; city: string };
+/** A place. A live event brings its coordinates, from the app's IP lookup; without them, distances are only known between a few cities. */
+export type Geo = { country: string; city: string; lat?: number; lon?: number };
 
 /** Where an event came from. Phone support calls have no client, so they carry caller fields instead. */
 export type Client = { ip: string; geo: Geo; deviceId: string; userAgent: string };
