@@ -1,5 +1,5 @@
 # Tripwire's live API and the analysts' desk (PRD P6). How to run them is in docs/running.md.
-FROM node:24-slim AS build
+FROM node:26-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/engine/package.json packages/engine/
@@ -8,7 +8,7 @@ RUN npm ci
 COPY packages packages
 RUN npm run build && npm run build -w @tripwire/engine
 
-FROM node:24-slim
+FROM node:26-slim
 ENV NODE_ENV=production
 WORKDIR /app
 COPY package.json package-lock.json ./
