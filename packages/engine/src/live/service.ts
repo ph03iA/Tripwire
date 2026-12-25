@@ -7,16 +7,19 @@ import { oneAtATime, transaction } from "../store/db.js";
 import { type EventStore, openStore } from "../store/store.js";
 import type { AccountProfile, TripwireEvent } from "../types.js";
 import { openAccounts } from "./accounts.js";
+import { type Desk, openDesk } from "./desk.js";
 import { openOutbox, type Outbox } from "./share.js";
 
 type EngineOptions = { mode: Mode; progress?: (line: string) => void };
 /** `database` is a folder, or a postgres:// URL (store/db.ts). */
 export type ServiceOptions = EngineOptions & { database: string };
-export type Service = Pick<Engine, "resolve" | "lost" | "expire" | "journal"> & Outbox & {
+export type Service = Pick<Engine, "resolve" | "lost" | "act" | "expire" | "journal"> & Outbox & {
   /** A customer the app has, or what changed about one. Their events are refused until the service knows them. */
   account(profile: AccountProfile): Promise<void>;
   /** One event's answer, and why. The same event again gets what's on record. */
   handle(e: TripwireEvent): Promise<Reply>;
+  /** What an analyst looks at (P5). It takes its turn like an event, so it always sees whole calls. */
+  read<T>(ask: (desk: Desk) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 };
 
@@ -34,9 +37,11 @@ export async function liveEngine(store: EventStore, { mode, progress }: EngineOp
   const { put, ...known } = await openAccounts(store.db);
   const engine = await openEngine({ mode, store, signals: storedSignals(store.db), trace: noTrace, ...known,
     learning: { file: openJournal(store.db).artifact, approve: async () => ({}), progress } });
+  const desk = openDesk(store.db);
   return {
     ...engine,
     ...openOutbox(store.db),
+    read: (ask) => ask(desk),
     account: (profile) => transaction(store.db, () => put(profile)),
     async handle(e) {
       if (!known.profile(e.accountId)) throw new CallerError(`${e.accountId} isn't an account on record: send it first`);
@@ -97,6 +102,8 @@ export async function openService({ database, ...options }: ServiceOptions): Pro
     handle: (e) => inTime((engine) => engine.handle(e)),
     resolve: (eventId, passed) => inTime((engine) => engine.resolve(eventId, passed)),
     lost: (eventId, at) => inTime((engine) => engine.lost(eventId, at)),
+    act: (a) => call((engine) => engine.act(a)),
+    read: (ask) => call((engine) => engine.read(ask)),
     expire: (minutes) => call((engine) => engine.expire(minutes)),
     journal: () => call((engine) => engine.journal()),
     unshared: (now) => call((engine) => engine.unshared(now)),

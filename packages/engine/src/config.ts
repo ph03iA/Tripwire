@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type Analyst, analystIn } from "./live/analysts.js";
 import { type Mode, MODES } from "./runner/modes.js";
 
 /** The repo-root .env, git-ignored. */
@@ -35,9 +36,9 @@ export function llmKey(keyVar: string, env: Record<string, string | undefined> =
   return key;
 }
 
-/** What `npm run live` needs (PRD P3, P4): the keys its callers send, its database (a postgres:// URL, or a folder in the repo), its mode, and Meko if it's on. */
+/** What `npm run live` needs (PRD P3–P5): the keys its callers send, its database (a postgres:// URL, or a folder in the repo), its mode, Meko if it's on, and who may sign in. */
 export const liveConfig = (env: Record<string, string | undefined> = loadEnv()) =>
-  ({ keys: apiKeys(env.TRIPWIRE_API_KEYS), database: databaseAt(env.DATABASE_URL), mode: modeNamed(env.TRIPWIRE_MODE), meko: sharingWith(env) });
+  ({ keys: apiKeys(env.TRIPWIRE_API_KEYS), database: databaseAt(env.DATABASE_URL), mode: modeNamed(env.TRIPWIRE_MODE), meko: sharingWith(env), analysts: analystsIn(env.TRIPWIRE_ANALYSTS) });
 
 const MAKE_KEY = `node -p "require('crypto').randomBytes(32).toString('hex')"`;
 const isLongEnough = (key: string) => /^\S{32,}$/.test(key);
@@ -60,8 +61,21 @@ function modeNamed(name = ""): Mode {
   return known;
 }
 
+const listed = (list: string) => list.split(",").map((entry) => entry.trim()).filter(Boolean);
+
+/** Without any, there's no desk. */
+function analystsIn(list = ""): Analyst[] {
+  const analysts = listed(list).map((entry) => {
+    const analyst = analystIn(entry);
+    if (!analyst) throw new ConfigError("every entry in TRIPWIRE_ANALYSTS must be as npm run analyst -- <name> <viewer|reviewer> prints it");
+    return analyst;
+  });
+  if (new Set(analysts.map((a) => a.name)).size < analysts.length) throw new ConfigError("TRIPWIRE_ANALYSTS has two entries for the same name");
+  return analysts;
+}
+
 function apiKeys(list = ""): string[] {
-  const keys = list.split(",").map((key) => key.trim()).filter(Boolean);
+  const keys = listed(list);
   if (keys.length === 0) throw new ConfigError(`TRIPWIRE_API_KEYS is missing: add one to .env, made with ${MAKE_KEY}`);
   if (!keys.every(isLongEnough)) throw new ConfigError("every key in TRIPWIRE_API_KEYS needs at least 32 characters, and no spaces");
   return keys;
