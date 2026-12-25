@@ -1,4 +1,4 @@
-import { hasClient } from "../agents/types.js";
+import { hasClient, isGuarded } from "../agents/types.js";
 import type { AccountProfile, Label, TripwireEvent } from "../types.js";
 
 /**
@@ -13,9 +13,6 @@ export type DenyRule = "lock.device" | "lock.recovery" | "lock.unverified-device
  * `lock.recovery` and `lock.unverified-device` it failed its code first.
  */
 export type Denial = { eventId: string; accountId: string; rule: DenyRule; stopEventId: string };
-
-/** The events a stop guards on its account: payments and credential changes (R2). */
-export const isGuarded = (e: TripwireEvent) => e.kind === "transaction" || e.kind === "account_change" || e.kind === "password_reset";
 
 /** The stop that locked a device. A BLOCK leaves it open whether it was right, until a code answers. */
 type Lock = { stopEventId: string; accountId: string; answered: boolean };

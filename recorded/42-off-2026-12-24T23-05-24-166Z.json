@@ -1,11 +1,11 @@
 {
- "runId": "42-off-2026-12-05T21-07-47-325Z",
+ "runId": "42-off-2026-12-24T23-05-24-166Z",
  "seed": 42,
  "meko": "off",
  "agents": "rules",
  "status": "ok",
- "startedAt": "2026-12-05T21:07:47.325Z",
- "finishedAt": "2026-12-05T21:07:49.914Z",
+ "startedAt": "2026-12-24T23:05:24.166Z",
+ "finishedAt": "2026-12-24T23:05:27.710Z",
  "events": 1999,
  "findings": [
   {
@@ -10183,5 +10183,6 @@
   "legitBlocks": 0,
   "legitStepUps": 15,
   "legitRefused": 0
- }
+ },
+ "commit": "368e453"
 }

@@ -5,7 +5,7 @@ import { PATTERNS_DATAPACK } from "../knowledge/upload.js";
 import type { Mcp } from "../meko/mcp.js";
 import { classify, type Wait } from "../meko/retry.js";
 import { isPage, type Retrieval, SIGNALS_DATAPACK } from "../signals/meko.js";
-import type { TripwireEvent } from "../types.js";
+import type { AgentName, TripwireEvent } from "../types.js";
 
 export type Quote = { documentId: string; text: string };
 /** The uploaded knowledge documents a quote may come from (C3): the step-up policy, and the fraud playbooks. */
@@ -24,7 +24,6 @@ const LEDGER_PART_CHARS = 12_000; // K10 stored a 13,149-character turn whole
 const QUOTE_CHARS = 400;
 const KB_LIMIT = 5; // room for the required document among other hits
 const PATTERN_LIMIT = 10; // room for the patterns among the 7 uploaded documents
-const DEVICE = "tripwire:device";
 export const PROBE_QUERY = "approved attack pattern learned from a closed case"; // R5: a learned pattern ranks for this
 const DELETE_ROUNDS = 20;
 // R8: a turn's user input is mined for a memory, so it is fixed and says nothing; the details go in output and reasoning.
@@ -46,7 +45,7 @@ export type Trace = {
   quotes(e: TripwireEvent, v: Verdict): Promise<Quoted>;
   flagged(turn: TraceTurn, accountId: string): Promise<void>;
   artifact(accountId: string, filename: string, contentType: string, text: string): Promise<string>; // filed in the patterns datapack under the case; its SHA-256
-  patterns(e: TripwireEvent, query: string): Promise<Retrieval>; // A6: the device agent's search for approved patterns; the caller marks the one it used
+  patterns(agent: AgentName, e: TripwireEvent, query: string): Promise<Retrieval>; // A6: an agent's search for approved patterns; the caller marks the one it used
   ledger(ts: string, line: string): Promise<void>;
   finish(trusted: Set<string>): Promise<{ kept: number; deleted: number }>;
   conversations(): Conversations;
@@ -64,7 +63,7 @@ export const noTrace: Trace = {
   quotes: async () => ({ quotes: [], missing: [] }),
   flagged: async () => {},
   artifact: async () => "",
-  patterns: async (e, query) => ({ eventId: e.id, agent: "", tool: "knowledgebase_search", datapack: "", conversationId: "", query, returnedIds: [], usedIds: [] }),
+  patterns: async (_agent, e, query) => ({ eventId: e.id, agent: "", tool: "knowledgebase_search", datapack: "", conversationId: "", query, returnedIds: [], usedIds: [] }),
   ledger: async () => {},
   finish: async () => ({ kept: 0, deleted: 0 }),
   conversations: () => ({ run: "", ledger: "", cases: {} }),
@@ -252,12 +251,12 @@ export async function openTrace(o: TraceOptions): Promise<Trace> {
     artifact: async (accountId, filename, contentType, text) =>
       putArtifact(mcp, { datapackId: datapacks.patterns, conversationId: await caseFor(accountId), filename, contentType, text }),
     /** A6: filed under the case. It returns the memory IDs of the hits from memory, the learned patterns (K3); documents aren't patterns. */
-    async patterns(e, query) {
-      const conversationId = await caseFor(e.accountId);
-      const out = await mcp.call("knowledgebase_search", { datapack_id: datapacks.patterns, conversation_id: conversationId, agent_id: DEVICE, query,
+    async patterns(agent, e, query) {
+      const [conversationId, agentId] = [await caseFor(e.accountId), `tripwire:${agent}`];
+      const out = await mcp.call("knowledgebase_search", { datapack_id: datapacks.patterns, conversation_id: conversationId, agent_id: agentId, query,
         limit: PATTERN_LIMIT }, "read");
       const returnedIds = kbHits(out).flatMap((h) => (h.metadata_filters?.source === "memory" && h.metadata_filters.memory_id ? [h.metadata_filters.memory_id] : []));
-      const r: Retrieval = { eventId: e.id, agent: DEVICE, tool: "knowledgebase_search", datapack: patternsName, conversationId, query, returnedIds, usedIds: [] };
+      const r: Retrieval = { eventId: e.id, agent: agentId, tool: "knowledgebase_search", datapack: patternsName, conversationId, query, returnedIds, usedIds: [] };
       retrievals.push(r);
       return r;
     },

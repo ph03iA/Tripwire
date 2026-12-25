@@ -1,5 +1,5 @@
 import type { AccountProfile, RiskSignal, TripwireEvent } from "../types.js";
-import { type Action, CAP_REASON, capAction, decide, FLOOR_REASON, type Verdict } from "./decision.js";
+import { type Action, boostNote, CAP_REASON, capAction, decide, FLOOR_REASON, type Verdict, type Weighed } from "./decision.js";
 import { describe, type Prompt } from "./review.js";
 
 /**
@@ -8,7 +8,7 @@ import { describe, type Prompt } from "./review.js";
  * judgment stays inside the policy. It never sees labels (PRD R3).
  */
 export type Judgment = { action: Action; risk: number; cites: string[]; reasoning: string; needMore: string };
-export type JudgmentInput = { event: TripwireEvent; signals: RiskSignal[]; profile: AccountProfile | undefined; asked?: { entity: string } };
+export type JudgmentInput = { event: TripwireEvent; signals: Weighed[]; profile: AccountProfile | undefined; asked?: { entity: string } };
 /** The policy and playbooks, the same documents uploaded to the knowledge base. */
 export type Knowledge = { policy: string; playbooks: string[] };
 
@@ -29,7 +29,7 @@ export function judgmentPrompt({ event, signals, profile, asked }: JudgmentInput
     knowledge.policy,
     ...knowledge.playbooks,
   ].join("\n");
-  const lines = signals.map((s) => `${keyOf(s)} | ${s.agent} | ${s.type} | ${s.score} | ${s.ts}: ${s.evidence}`);
+  const lines = signals.map((s) => `${keyOf(s)} | ${s.agent} | ${s.type} | ${s.score}${boostNote(s)} | ${s.ts}: ${s.evidence}`);
   const found = asked ? [`You asked shared memory for ${asked.entity}; what it found is among the signals above.`] : [];
   const user = [`Event: ${describe(event)}`, accountLine(event, profile), `Signals (key | agent | type | score | when: evidence):\n${lines.join("\n")}`, ...found].join("\n");
   const schema = {
@@ -88,12 +88,12 @@ export function namesEntity(entity: string): ((s: RiskSignal) => boolean) | unde
 
 /**
  * The guardrails code applies to a valid judgment, the same caps the rules obey (`capAction`): no BLOCK on travel
- * alone on the owner's device, on the models' signals alone, on a pattern still on probation or on signals a code has
- * answered, and no STEP-UP that leans on weak ones. The verdict uses the cited signals, the model's risk and its
- * reasoning. Under them is a floor: what the rules alone would block is never allowed. It gets a code, on the rules'
- * signals and risk.
+ * alone on the owner's device, on the models' signals alone, on a boost after a loss, on a pattern still on probation or
+ * on signals a code has answered, and no STEP-UP that leans on weak ones. The verdict uses the cited signals, the
+ * model's risk and its reasoning. Under them is a floor: what the rules alone would block is never allowed. It gets a
+ * code, on the rules' signals and risk.
  */
-export function guarded(j: Judgment, e: TripwireEvent, signals: RiskSignal[], profile: AccountProfile | undefined, passedAt?: string): Verdict {
+export function guarded(j: Judgment, e: TripwireEvent, signals: Weighed[], profile: AccountProfile | undefined, passedAt?: string): Verdict {
   const used = j.cites.map((key) => signals.find((s) => keyOf(s) === key)!);
   const { action, cap } = capAction(j.action, e, signals, used, profile, passedAt);
   const rules = decide(e, signals, profile, passedAt);

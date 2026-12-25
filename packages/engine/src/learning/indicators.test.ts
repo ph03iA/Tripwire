@@ -4,7 +4,7 @@ import { generate } from "../generator/generate.js";
 import { RARE_UA } from "../generator/world.js";
 import { browserShares } from "../runner/replay.js";
 import type { TripwireEvent } from "../types.js";
-import { type Known, matchesLogin, measureCase, measuredKeys, type Pattern, wouldHaveMatched } from "./indicators.js";
+import { type Known, matchesLogin, matchesPayee, matchesSequence, measureCase, measuredKeys, type Pattern, wouldHaveMatched } from "./indicators.js";
 
 // Seed 42's real stream: s1 and s5 are one attacker, and three customers own a desktop with the same rare browser string.
 const stream = generate(42);
@@ -51,4 +51,41 @@ test("closed at its login instead, s1's case has a new device too, and that patt
   const p: Pattern = { keys: ["browser", "spray", "newDevice"], indicators: i };
   assert.ok(matchesLogin(p, s5Login, upTo(s5Login), known));
   assert.equal(matchesLogin(p, victimStep("s5", 1), upTo(s5Login), known), false, "a failed login never matches");
+});
+
+test("a payee pattern matches a payment to a payee that was new to its case, and is new to this account too", () => {
+  const p: Pattern = { keys: ["payees"], indicators: { payees: [{ id: "bnk_mule", isNew: true }, { id: "bnk_rent", isNew: false }], sequence: [] } };
+  const pay = (payeeId: string, payeeIsNew: boolean) => ({ kind: "transaction", type: "transfer", payeeId, payeeIsNew }) as TripwireEvent;
+  assert.ok(matchesPayee(p, pay("bnk_mule", true)));
+  assert.equal(matchesPayee(p, pay("bnk_mule", false)), false, "this account has paid it before");
+  assert.equal(matchesPayee(p, pay("bnk_rent", true)), false, "the victim's own landlord");
+  assert.equal(matchesPayee({ ...p, keys: ["sequence"] }, pay("bnk_mule", true)), false, "the analyst didn't pick payees");
+});
+
+test("a sequence pattern matches the payment or credential change that completes its steps, in order, within the hour", () => {
+  const step = (id: string, min: number, body: object) =>
+    ({ id, ts: new Date(Date.UTC(2026, 10, 5, 10, min)).toISOString(), accountId: "acc_x", deviceId: "dev_x", userAgent: "ua", ...body }) as TripwireEvent;
+  const [login, email] = [step("a", 0, { kind: "login", success: true }), step("b", 5, { kind: "account_change", field: "email" })];
+  const [charge, out] = [step("c", 6, { kind: "transaction", type: "card_charge" }), step("d", 7, { kind: "transaction", type: "payout" })];
+  const pattern = (...keys: Pattern["keys"]): Pattern =>
+    ({ keys: ["sequence", ...keys], indicators: { browser: { userAgent: "ua", share: 0.001 }, newDevice: true, payees: [], sequence: ["login", "email change", "payout"] } });
+  const nowhere: Known = { share: () => 0.001, device: () => false };
+  const matches = (seen: TripwireEvent[], e = out, p = pattern(), where = nowhere) => matchesSequence(p, e, seen, where);
+  assert.ok(matches([login, email, charge]), "other events may come between");
+  assert.equal(matches([login, charge]), false, "a step is missing");
+  assert.equal(matches([email, { ...login, ts: charge.ts }]), false, "out of order");
+  assert.equal(matches([login, { ...email, accountId: "acc_y" } as TripwireEvent]), false, "another account's step");
+  assert.equal(matches([login, email], { ...out, ts: "2026-11-05T11:01:00.000Z" }), false, "the login is over an hour old");
+  assert.equal(matches([login, email], charge), false, "not its last step");
+  assert.ok(matches([login, email], out, pattern("browser")));
+  assert.equal(matches([login, email], { ...out, userAgent: "another" } as TripwireEvent, pattern("browser")), false);
+  assert.ok(matches([{ ...login, deviceId: "dev_home" } as TripwireEvent, { ...email, deviceId: "dev_home" } as TripwireEvent], out, pattern("newDevice")));
+  assert.equal(matches([login, email], out, pattern("newDevice")), false, "the device was already used on the account");
+});
+
+test("what a pattern would have matched before its case counts payments and sequences as well as logins", () => {
+  const ring = stream.events.filter((e) => e.kind === "transaction" && label.get(e.id)?.chainId?.startsWith("s4-"));
+  const closing = ring.at(-1)!;
+  const p: Pattern = { keys: ["payees"], indicators: measureCase(closing, upTo(closing), known) };
+  assert.deepEqual(wouldHaveMatched(p, closing, upTo(closing), known), ring.slice(0, -1).map((e) => e.id), "the ring's four earlier payments to the same account");
 });

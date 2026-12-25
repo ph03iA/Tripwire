@@ -1,16 +1,18 @@
 import type { Case, Decision, Retrieval, RunRecord, TripwireEvent } from "../engine";
+import { isPatternSearch } from "./anatomy";
 import { sentence } from "./format";
 import { decoysOf, type Decoys } from "./repeat";
 import type { RunIndex } from "./run";
 
-/** A login an approved pattern matched (A6), and what was decided on it. */
+/** An event an approved pattern matched (A6), and what was decided on it. */
 export type PatternUse = { event: TripwireEvent; decision?: Decision };
-/** An approved pattern at work in the run (U4): how often the device agent's search returned it, and the logins it matched. */
+/** An approved pattern at work in the run (U4): how often the agents' searches returned it, and the events it matched. */
 export type LearnedPattern = { case: Case; memoryId: string; returned: number; matches: PatternUse[]; decoys?: Decoys };
-/** A learning run's cases as a person reviews them (L3): the drafts waiting, the library, and the rejected drafts. */
-export type PatternBook = { drafts: Case[]; approved: LearnedPattern[]; rejected: Case[]; searches: number };
+/** A rule boosted after a reported loss (L7), with the account that lost the money. */
+export type BoostedRule = NonNullable<RunRecord["boosts"]>[number] & { accountId: string };
+/** What a learning run learned, as a person reviews it (L3): the drafts waiting, the library, the rejected drafts, and the boosted rules. */
+export type PatternBook = { drafts: Case[]; approved: LearnedPattern[]; rejected: Case[]; searches: number; boosts?: BoostedRule[] };
 
-const DEVICE = "tripwire:device"; // the only agent that searches the patterns, at a login from a rare browser (A6)
 const pct = (share: number) => `${(share * 100).toFixed(1)}%`;
 
 // The case's indicators as the approver reads them (learning/analyst.ts factLines), shortened to chips.
@@ -26,13 +28,13 @@ export const approver = (k: Case) => sentence(k.review?.by ?? "a person");
 /** The outcome Tripwire approved a pattern on (L3), to follow "approved". A person's approval has none: their reason is their own. */
 export const onEvidence = (k: Case) => (k.review?.by === "Tripwire" && k.review.reason ? `, ${k.review.reason}` : "");
 
-/** Where an approved pattern stands (L6), and the login that settled it. None in a record from before patterns had a standing. */
+/** Where an approved pattern stands (L6), and the event that settled it. None in a record from before patterns had a standing. */
 export function standingOf(k: Case): { word: string; note: string; eventId?: string } | undefined {
   if (!k.standing) return undefined;
   const says = {
     probation: { word: "On probation", note: "a match asks for a code, and can't block until one fails it" },
-    proven: { word: "Proven", note: k.provenBy ? "a login it matched failed the code, so its matches block" : "a person approved it, so its matches block" },
-    retired: { word: "Retired", note: "the owner of a login it matched passed the code, so it matches nothing now" },
+    proven: { word: "Proven", note: k.provenBy ? "an event it matched failed the code, so its matches block" : "a person approved it, so its matches block" },
+    retired: { word: "Retired", note: "a customer it matched passed the code, so it matches nothing now" },
   }[k.standing];
   const eventId = k.retiredBy ?? k.provenBy;
   return { ...says, ...(eventId ? { eventId } : {}) };
@@ -42,13 +44,14 @@ export function standingOf(k: Case): { word: string; note: string; eventId?: str
 export function patternBook(run: RunIndex): PatternBook | undefined {
   const cases = run.record.cases;
   if (!run.record.learning || !cases) return undefined;
-  const searches = (run.record.retrievals ?? []).filter((r) => r.agent === DEVICE);
+  const searches = (run.record.retrievals ?? []).filter(isPatternSearch);
   const by = (status: Case["status"]) => cases.filter((k) => k.status === status);
   return {
     drafts: by("draft"),
     approved: by("approved").flatMap((k) => (k.review?.memoryId ? [learned(run, k, k.review.memoryId, searches)] : [])),
     rejected: by("rejected"),
     searches: searches.length,
+    boosts: run.record.boosts?.map((b) => ({ ...b, accountId: run.event.get(b.lossId)!.accountId })), // none in a record from before L7
   };
 }
 
@@ -57,7 +60,7 @@ function learned(run: RunIndex, k: Case, memoryId: string, searches: Retrieval[]
     const event = run.event.get(r.eventId);
     return event ? [{ event, decision: run.decision.get(r.eventId) }] : [];
   });
-  const decoys = k.keys.includes("browser") ? decoysOf(run, k) : undefined; // only a browser pattern can come back to a customer's browser
+  const decoys = decoysOf(run, k);
   return { case: k, memoryId, returned: searches.filter((r) => r.returnedIds.includes(memoryId)).length, matches, ...(decoys ? { decoys } : {}) };
 }
 

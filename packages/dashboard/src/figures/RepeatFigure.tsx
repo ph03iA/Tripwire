@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { RunSummary } from "../engine";
 import { chains } from "../model/chains";
-import { fmtTime } from "../model/format";
+import { fmtTime, kindLabel } from "../model/format";
 import { approver, INDICATOR, onEvidence } from "../model/patterns";
 import type { RepeatStory } from "../model/repeat";
 import type { RunIndex } from "../model/run";
@@ -12,7 +12,7 @@ const DAY = 86_400_000;
 
 type BeatProps = { run: RunIndex; story: RepeatStory; to: (page: Page) => string };
 
-/** FIG 3 (A6): s1's case is written up and approved, and its pattern stops the attacker's return at the login. */
+/** FIG 3 (A6): a case is written up and approved, and its pattern stops the attacker's return on another account. */
 export function RepeatFigure({ run, runs, story }: { run: RunIndex; runs: RunSummary[]; story?: RepeatStory }) {
   if (!story) return <NoStory run={run} runs={runs} />;
   const p: BeatProps = { run, story, to: (page) => href({ runId: run.record.runId, page }) };
@@ -63,7 +63,7 @@ function Recalled({ story: { source: k, match }, to }: BeatProps) {
   const days = k.review && Math.floor((Date.parse(match.event.ts) - Date.parse(k.review.at)) / DAY);
   return (
     <Beat n={4} title="Recalled" when={match.event.ts}>
-      <p>{days === undefined ? "Later" : `${days} day${days === 1 ? "" : "s"} later`}, a login on <a className="link mono" href={to({ name: "account", accountId: match.event.accountId })}>{match.event.accountId}</a> matches it.</p>
+      <p>{days === undefined ? "Later" : `${days} day${days === 1 ? "" : "s"} later`}, the {kindLabel(match.event)} on <a className="link mono" href={to({ name: "account", accountId: match.event.accountId })}>{match.event.accountId}</a> matches it.</p>
       <p className="beat__quote mono">{match.signal.evidence}</p>
     </Beat>
   );
@@ -73,10 +73,11 @@ function Recalled({ story: { source: k, match }, to }: BeatProps) {
 function StoppedAgain({ run, story: { match }, to }: BeatProps) {
   const chain = chains(run).find((c) => c.stopEventId === match.event.id);
   const decision = to({ name: "decision", eventId: match.event.id });
+  const at = `at the ${kindLabel(match.event)}`;
   return (
     <Beat n={5} title={match.decision?.action === "STEP_UP" ? "Code failed" : "Blocked"} when={match.event.ts} last>
       {match.decision && <a className="beat__mark" href={decision}><Mark kind={match.decision.action} risk={match.decision.risk} /></a>}
-      <p>{chain?.result.prevented ? `Chain ${chain.chainId} stops at phase ${chain.result.stoppedAt} of ${chain.result.takeoverPhase}, at the login.` : "At the login."}</p>
+      <p>{chain?.result.prevented ? `Chain ${chain.chainId} stops at phase ${chain.result.stoppedAt} of ${chain.result.takeoverPhase}, ${at}.` : `Stopped ${at}.`}</p>
       <a className="beat__open" href={decision}>Take it apart <span aria-hidden="true">↗</span></a>
     </Beat>
   );
@@ -107,7 +108,7 @@ function Decoys({ decoys: d }: { decoys: NonNullable<RepeatStory["decoys"]> }) {
 /** A run without a recalled pattern: why, and where to see one. */
 function NoStory({ run, runs }: { run: RunIndex; runs: RunSummary[] }) {
   if (run.record.learning) {
-    return <p className="card card--dashed empty">No approved pattern matched a later login in this run.</p>;
+    return <p className="card card--dashed empty">No approved pattern matched a later event in this run.</p>;
   }
   const learning = runs.find((r) => r.learning && r.status === "ok");
   return (

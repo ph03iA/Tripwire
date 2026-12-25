@@ -1,6 +1,6 @@
-import { type Action, decide, policyRule, triggerOf, type Trigger, type Verdict } from "../agents/decision.js";
+import { type Action, boostsBehind, decide, policyRule, triggerOf, type Trigger, type Verdict, type Weighed } from "../agents/decision.js";
 import { agentBatch, type AgentBatch, type Closer } from "../agents/batch.js";
-import { guarded } from "../agents/judgment.js";
+import { guarded, keyOf } from "../agents/judgment.js";
 import { AGENTS, agentsFor, detect, OWNER, toSignals } from "../agents/index.js";
 import { aiSignals, type ReviewInput, reviewPrompt } from "../agents/review.js";
 import type { Agent, AgentContext, Finding } from "../agents/types.js";
@@ -14,6 +14,7 @@ import { mekoSignals, type Retrieval } from "../signals/meko.js";
 import { openStore, type EventStore } from "../store/store.js";
 import type { AccountProfile, AgentName, Label, RiskSignal, StepUpResultEvent, TripwireEvent } from "../types.js";
 import { type Analyst, templateAnalyst } from "./analyst.js";
+import { type Boost, type Boosts, noBoosts, ruleBoosts } from "./boosts.js";
 import { type Case, type Cases, caseTracker, noCases } from "./cases.js";
 import { type Denial, type Locks, locks, otpPasses } from "./outcomes.js";
 import type { Decider } from "./decider.js";
@@ -36,6 +37,7 @@ export type Decision = {
   risk: number;
   capped: boolean;
   signalsUsed: string[]; // "<eventId>/<ruleId>" of the strongest signal of each type
+  boosted?: Record<string, number>; // those of a rule a loss had boosted (L7), with the score they were weighed at
   rulesApplied: string[]; // the rules behind those signals, then the policy rule
   reasoning: string;
   quotes: Quote[]; // the playbook and policy passages, on a STEP-UP or BLOCK (C3)
@@ -74,6 +76,7 @@ export type RunRecord = {
   conversations?: Conversations;
   learning?: { datapack: string; datapackId: string }; // a learning run's own patterns datapack (R5)
   cases?: Case[]; // a learning run's closed cases: each one's draft, its review, and its artifacts' hashes (L1–L4)
+  boosts?: Boost[]; // a learning run's rules boosted after a loss, and the passed code that undid each boost (L7)
   retrievals?: Retrieval[]; // every Meko search of the run, including those for events without a decision (C5)
   mekoCalls?: Record<string, number>; // attempts by tool, retries included, for the quota ledger (R7)
   reviews?: Review[]; // llm mode: every batch the agents' models reviewed, who answered, and what it added
@@ -103,6 +106,7 @@ type World = {
   locks: Locks;
   trace: Trace;
   cases: Cases;
+  boosts: Boosts;
   label(id: string): Label;
   record: RunRecord;
   seq: number;
@@ -161,22 +165,26 @@ type Parts = { store: EventStore; session: Session; profile: AgentContext["profi
 
 /** In llm mode each detection agent gets an empty batch for its model to review. */
 function newWorld({ store, session, profile, label, record, uaShare }: Parts, ai: AiRun | undefined): World {
-  return { ctx: { history: store, profile, uaShare }, signals: session.signals, store, locks: locks(profile), trace: session.trace, cases: noCases, label,
-    record, seq: 0, ...(ai && { ai: { ...ai, batches: new Map(AGENTS.map((a) => [a.name, agentBatch()])), uaShare } }) };
+  return { ctx: { history: store, profile, uaShare }, signals: session.signals, store, locks: locks(profile), trace: session.trace, cases: noCases,
+    boosts: noBoosts, label, record, seq: 0, ...(ai && { ai: { ...ai, batches: new Map(AGENTS.map((a) => [a.name, agentBatch()])), uaShare } }) };
 }
 
 /**
  * A learning run (R5) closes cases, and the analyst drafts each one's pattern into the run's patterns datapack (L1, L2).
- * An approved pattern is promoted there (L3, L4).
+ * An approved pattern is promoted there (L3, L4). A reported loss also boosts the rules that saw it coming (L7).
  */
 function casesFor(w: World, meko: MekoRun | undefined, ai: AiRun | undefined): Cases {
   if (!meko?.learning) return noCases;
   const known = { share: w.ctx.uaShare, device: (acc: string, dev: string) => w.ctx.profile(acc)?.knownDevices.some((d) => d.id === dev) === true };
   const approve = (accountId: string, text: string) =>
     approvePattern(meko.mcp, { datapackId: meko.datapacks.patterns, runId: w.record.runId, accountId, text, wait: meko.wait });
+  const boosts = ruleBoosts(meko.progress);
+  const signalsOn = (events: TripwireEvent[]) => w.record.signals.filter((s) => events.some((e) => e.id === s.eventId));
   const tracker = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: w.trace.artifact, approve, search: w.trace.patterns, known,
-    code: (id) => codeAnswer(w.record, id), reportsLoss: (e) => w.label(e.id).takeoverStep === true, progress: meko.progress });
-  w.record.cases = tracker.cases;
+    code: (id) => codeAnswer(w.record, id), reportsLoss: (e) => w.label(e.id).takeoverStep === true,
+    missed: (e, events, at) => boosts.add(e.id, at, signalsOn(events)), progress: meko.progress });
+  w.boosts = boosts;
+  Object.assign(w.record, { cases: tracker.cases, boosts: boosts.boosts });
   return tracker;
 }
 
@@ -260,12 +268,12 @@ async function detectAll(e: TripwireEvent, ctx: AgentContext, signals: SignalSto
   return staged;
 }
 
-/** A6: in a learning run, the device agent's match of a pattern the run approved, shared like any of its signals. */
+/** A6: in a learning run, an agent's match of a pattern the run approved, shared like any of its signals. */
 async function addPatternMatch(e: TripwireEvent, staged: Staged, cases: Cases) {
   const found = await cases.recall(e);
   if (!found) return;
-  staged.findings.push({ ...found, agent: "device", eventId: e.id });
-  staged.signals.push(...toSignals("device", e, [found]));
+  staged.findings.push({ ...found, eventId: e.id });
+  staged.signals.push(...toSignals(found.agent, e, [found]));
 }
 
 async function publish(staged: Staged, signals: SignalStore, record: RunRecord) {
@@ -295,7 +303,7 @@ async function decisionContext(e: TripwireEvent, onEvent: RiskSignal[], w: World
   const owner = OWNER[e.kind];
   const visible = owner ? onEvent.filter((s) => w.signals.sees(owner, s)) : [];
   if (!owner || !triggerOf(e, visible)) return { withEvidence: false, recalled: [] };
-  const recalled = await w.signals.forDecision(owner, e);
+  const recalled = (await w.signals.forDecision(owner, e)).filter(w.cases.counts);
   return { withEvidence: visible.length + recalled.length > 0, recalled };
 }
 
@@ -331,12 +339,13 @@ async function review(e: TripwireEvent, onEvent: RiskSignal[], w: World, batchAd
     return undefined;
   }
   const t0 = performance.now();
-  const { verdict, how } = await judge(e, owner, await decisionSignals(e, owner, visible, batchAdded, w), w);
+  const { verdict, how, weighed } = await judge(e, owner, await decisionSignals(e, owner, visible, batchAdded, w), w);
   const { quotes, missing } = verdict.action === "ALLOW" ? { quotes: [], missing: [] } : await w.trace.quotes(e, verdict);
   const latencyMs = Math.round(performance.now() - t0);
   const outcome = await settle(e, verdict.action, w);
+  if (outcome === "passed") w.boosts.undo(boostsBehind(verdict, e, weighed, w.ctx.profile(e.accountId)), e.id);
   const decision: Decision = { eventId: e.id, accountId: e.accountId, ts: e.ts, trigger, action: verdict.action, risk: verdict.risk,
-    capped: verdict.capped, signalsUsed: verdict.used.map((s) => `${s.eventId}/${s.ruleId}`), rulesApplied: rulesOf(verdict),
+    capped: verdict.capped, signalsUsed: verdict.used.map(keyOf), ...boostedIn(verdict), rulesApplied: rulesOf(verdict),
     reasoning: verdict.reasoning, quotes, ...(missing.length ? { missingQuotes: missing } : {}), retrievals: w.trace.retrievalsFor(e.id),
     conversationId: w.trace.caseOf(e.accountId), outcome, latencyMs, ...how };
   w.record.decisions.push(decision);
@@ -352,25 +361,36 @@ async function review(e: TripwireEvent, onEvent: RiskSignal[], w: World, batchAd
 /** The model that decided, for the trace turn's plan; nothing when the rules did. */
 const weighedBy = (how: How) => (how.decidedBy && how.decidedBy !== "rules" ? { weighedBy: how.decidedBy } : {});
 
+/** For the record: the boosted signals behind a verdict, with the scores they were weighed at (L7). */
+function boostedIn(v: Verdict): Pick<Decision, "boosted"> {
+  const boosted = v.used.filter((s) => s.base !== undefined);
+  return boosted.length ? { boosted: Object.fromEntries(boosted.map((s) => [keyOf(s), s.score])) } : {};
+}
+
 type How = Pick<Decision, "decidedBy" | "rules" | "guardrails" | "needMore" | "modelCalls" | "tokens">;
+/** A verdict, how it came about, and every signal it was made on. */
+type Judged = { verdict: Verdict; how: How; weighed: Weighed[] };
 
 /**
  * Rules mode: the rules decide (C2). llm mode: the decision agent's model decides within the guardrails, and the
  * rules decide when there's no evidence to weigh or no model gave a valid answer. Either way the record keeps the
  * rules' own decision beside it.
  */
-async function judge(e: TripwireEvent, owner: AgentName, signals: RiskSignal[], w: World): Promise<{ verdict: Verdict; how: How }> {
+async function judge(e: TripwireEvent, owner: AgentName, signals: Weighed[], w: World): Promise<Judged> {
   const [profile, passedAt] = [w.ctx.profile(e.accountId), w.locks.passedAt(e)];
-  const rules = decide(e, signals, profile, passedAt);
-  if (!w.ai?.decider) return { verdict: rules, how: {} };
-  const base: How = { rules: { action: rules.action, risk: rules.risk } };
-  if (signals.length === 0) return { verdict: rules, how: { ...base, decidedBy: "rules", guardrails: ["no evidence: allowed without a model call"] } };
-  const r = await w.ai.decider({ event: e, signals, profile }, (entity) => w.signals.lookup(owner, e, entity));
+  const rules: Judged = { verdict: decide(e, signals, profile, passedAt), how: {}, weighed: signals };
+  if (!w.ai?.decider) return rules;
+  const base: How = { rules: { action: rules.verdict.action, risk: rules.verdict.risk } };
+  if (signals.length === 0) return { ...rules, how: { ...base, decidedBy: "rules", guardrails: ["no evidence: allowed without a model call"] } };
+  const r = await w.ai.decider({ event: e, signals, profile }, async (entity) => weigh(await w.signals.lookup(owner, e, entity), w));
   const asked: How = { ...base, modelCalls: r.calls, ...(r.tokens && { tokens: r.tokens }), ...(r.needMore && { needMore: r.needMore }) };
-  if (!r.judgment) return { verdict: rules, how: { ...asked, decidedBy: "rules", guardrails: [r.fallback ?? "no judgment"] } };
+  if (!r.judgment) return { ...rules, how: { ...asked, decidedBy: "rules", guardrails: [r.fallback ?? "no judgment"] } };
   const verdict = guarded(r.judgment, e, r.signals, profile, passedAt);
-  return { verdict, how: { ...asked, decidedBy: r.model, ...guardrailOn(r.judgment.action, verdict) } };
+  return { verdict, how: { ...asked, decidedBy: r.model, ...guardrailOn(r.judgment.action, verdict) }, weighed: r.signals };
 }
+
+/** What learning does to the signals a decision weighs: a retired pattern's matches no longer count (L6), and a loss boosts its rules (L7). */
+const weigh = (signals: RiskSignal[], w: World): Weighed[] => signals.filter(w.cases.counts).map(w.boosts.weigh);
 
 /** What code did to the model's answer, for the record: a cap lowered it, the floor raised it, or nothing. */
 function guardrailOn(want: Action, v: Verdict): Pick<How, "guardrails"> {
@@ -383,10 +403,10 @@ function guardrailOn(want: Action, v: Verdict): Pick<How, "guardrails"> {
  * What the decision weighs: the earlier signals it may see, the signals on the event, and what a batch review just
  * added about related events, which a search made before the review couldn't return. Each signal counts once.
  */
-async function decisionSignals(e: TripwireEvent, owner: AgentName, visible: RiskSignal[], batchAdded: RiskSignal[], w: World): Promise<RiskSignal[]> {
+async function decisionSignals(e: TripwireEvent, owner: AgentName, visible: RiskSignal[], batchAdded: RiskSignal[], w: World): Promise<Weighed[]> {
   const fresh = batchAdded.filter((s) => s.eventId !== e.id && isRelevant(s, e) && w.signals.sees(owner, s));
-  const all = [...(await w.signals.forDecision(owner, e)), ...visible, ...fresh].filter(w.cases.counts);
-  return [...new Map(all.map((s) => [`${s.eventId}/${s.ruleId}`, s])).values()]; // OFF mode's own store already holds the fresh ones
+  const all = weigh([...(await w.signals.forDecision(owner, e)), ...visible, ...fresh], w);
+  return [...new Map(all.map((s) => [keyOf(s), s])).values()]; // OFF mode's own store already holds the fresh ones
 }
 
 /**

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AccountProfile, RiskSignal, SignalType, TripwireEvent } from "../types.js";
-import { capAction, decide, isSensitive, policyRule, triggerOf } from "./decision.js";
+import { boostsBehind, capAction, decide, isSensitive, policyRule, triggerOf } from "./decision.js";
 
 const client = { ip: "49.36.0.1", geo: { country: "IN", city: "Mumbai" }, deviceId: "dev_home", userAgent: "ua" };
 const at = { id: "e1", ts: "2026-11-03T10:00:00.000Z", accountId: "acc_1" };
@@ -54,6 +54,20 @@ test("L6: a pattern on probation can ask for a code but never cause a BLOCK; the
   assert.equal(decide(login, [match("device.pattern-match")], profile).action, "BLOCK");
   const ai = sig("sensitive_change", 0.9, { ruleId: "device.ai-review.sensitive_change" });
   assert.deepEqual(capAction("BLOCK", login, [match("device.pattern-probation"), ai], [ai], profile), { action: "STEP_UP", cap: "probation" }, "the model's BLOCK too");
+});
+
+test("L7: a boost after a loss can ask for a code but never cause a BLOCK, and its code answers for it only where the rules alone would allow", () => {
+  const boosted = { ...sig("new_device", 0.6), base: 0.4 };
+  const code = decide(login, [boosted], profile);
+  assert.deepEqual([code.action, code.risk, boostsBehind(code, login, [boosted], profile)], ["STEP_UP", 0.6, ["rule.new_device"]]);
+  assert.match(code.reasoning, /from new_device 0\.6 \(rule\.new_device, boosted from 0\.4 after a loss: new_device seen\)/);
+  const capped = [boosted, sig("shared_device", 0.5)];
+  const lowered = decide(login, capped, profile);
+  assert.deepEqual([lowered.action, lowered.cap, lowered.risk, policyRule(lowered)], ["STEP_UP", "boost", 0.8, "policy.boost-cap"]);
+  assert.match(lowered.reasoning, /Without the boost its rules got after a loss, the signals don't reach 0.8/);
+  assert.deepEqual(boostsBehind(lowered, login, capped, profile), [], "0.7 without the boost asks for a code anyway");
+  const own = decide(login, [boosted, sig("shared_device", 0.7)], profile);
+  assert.deepEqual([own.action, own.cap], ["BLOCK", undefined], "0.4 and 0.7 reach 0.8 without it");
 });
 
 test("R2: a code the device passed answers for the signals up to it: they can ask for another, but a BLOCK needs newer ones", () => {

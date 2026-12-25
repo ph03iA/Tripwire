@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { keyOf } from "../agents/judgment.js";
 import { generate } from "../generator/generate.js";
 import { dryDocuments, dryMeko } from "../meko/dry.js";
 import type { Mcp } from "../meko/mcp.js";
 import type { Label, TripwireEvent } from "../types.js";
+import type { Decider } from "./decider.js";
 import { replay, replayStream, type RunRecord } from "./replay.js";
+import { silentReviewer } from "./review.js";
 
 const { events, labels, accounts } = generate(42);
 let cached: RunRecord | undefined;
@@ -292,7 +295,7 @@ test("ON (dry), learning: s5 is stopped at its login by a code it fails, on a ma
   const s1 = record.cases!.find((c) => label.get(c.closedBy)?.chainId === "s1")!;
   const s5Login = victimEvents("s5", 2)[0]!;
   const d = record.decisions.find((x) => x.eventId === s5Login)!;
-  assert.deepEqual([d.action, d.outcome, d.risk, d.rulesApplied.at(-1)], ["STEP_UP", "failed", 0.94, "policy.probation-cap"]);
+  assert.deepEqual([d.action, d.outcome, d.risk, d.rulesApplied.at(-1)], ["STEP_UP", "failed", 0.96, "policy.probation-cap"]);
   assert.ok(d.signalsUsed.includes(`${s5Login}/device.pattern-probation`));
   assert.deepEqual([s1.standing, s1.provenBy], ["proven", s5Login]);
   const signal = record.signals.find((s) => s.eventId === s5Login && s.type === "pattern_match")!;
@@ -303,12 +306,81 @@ test("ON (dry), learning: s5 is stopped at its login by a code it fails, on a ma
     "the decoys that share the browser string get the pattern back, and don't match");
   assert.ok(searches.filter((r) => r.returnedIds.length).length > 1);
   const byId = new Map(events.map((e) => [e.id, e]));
+  assert.ok(searches.every((r) => byId.get(r.eventId)!.ts > s1.review!.at), "no search while there's no approved pattern to find");
   for (const r of searches) {
     const e = byId.get(r.eventId) as { kind: string; success?: boolean };
     assert.ok(e.kind === "login" && e.success && record.findings.some((f) => f.eventId === r.eventId && f.ruleId === "device.rare-ua"), r.eventId);
     assert.equal(r.datapack, "dry-patterns");
   }
   assert.equal(record.decisions.filter((x) => x.signalsUsed.some((s) => /\/device\.pattern-(match|probation)$/.test(s))).length, 1);
+});
+
+test("ON (dry), learning: seed 42's one loss boosts the rule that saw it, and the first customer it asks for a code undoes the boost (L7)", async () => {
+  const record = await onDry();
+  const payment = events.find((e) => e.id === victimEvents("s4-1", 2)[0])!;
+  const at = new Date(Date.parse(payment.ts) + 24 * 60 * 60_000).toISOString();
+  assert.deepEqual(record.boosts, [{ ruleId: "device.new-device", lossId: payment.id, at, undoneBy: "evt_001484" }]);
+  const asked = record.decisions.find((d) => d.eventId === "evt_001484")!;
+  assert.deepEqual([asked.action, asked.outcome, asked.risk, asked.boosted], ["STEP_UP", "passed", 0.6, { "evt_001188/device.new-device": 0.6 }]);
+  assert.ok(record.decisions.every((d) => !d.boosted || (d.ts >= at && d.ts <= asked.ts)), "it counts from the report until that code");
+  assert.equal((await replayStream({ seed: 42, events, labels, accounts }, onDryOptions(dryMeko(), false))).boosts, undefined, "without learning, nothing is boosted");
+});
+
+/** A login on a device, then a ₹9,000 transfer a minute later, on one account. */
+const visit = (id: string, day: number, who: (typeof accounts)[number], deviceId: string, payee: object = { payeeId: "bnk_paid", payeeIsNew: false }) => {
+  const from = { accountId: who.id, deviceId, ip: `49.36.9.${day}`, geo: who.home };
+  return [login(`${id}-in`, `2026-11-${String(day).padStart(2, "0")}T05:00:00.000Z`, from),
+    payout(`${id}-out`, `2026-11-${String(day).padStart(2, "0")}T05:01:00.000Z`, { ...from, type: "transfer", amountMinor: 900_000, ...payee })];
+};
+/** A dry replay, on labels where every transfer an attacker gets through is reported as lost. */
+async function dryReplay(stream: TripwireEvent[], attacks: string[], learning = true, ai?: Parameters<typeof replayStream>[2]) {
+  const labelled = legit(stream, attacks).map((l) => ({ ...l, takeoverStep: l.attack && l.eventId.endsWith("-out") }));
+  const record = await replayStream({ seed: 0, accounts, events: stream, labels: labelled }, onDryOptions(dryMeko(), learning), ai);
+  assert.equal(record.error, undefined);
+  return record;
+}
+const outcomes = (r: RunRecord) => r.decisions.map((d) => [d.eventId, d.action, d.outcome, d.risk]);
+
+test("ON (dry), learning: a stopped attacker's payee gets a code on the next account, long after the signals about it are forgotten (A6)", async () => {
+  const mule = { payeeId: "bnk_mule", payeeIsNew: true };
+  const stream = [payout("p1", "2026-11-03T05:00:00.000Z", { ...mule, deviceId: "dev_thief" }), ...visit("t2", 9, other, "dev_thief2", mule)];
+  const ids = stream.map((e) => e.id);
+  const [learned, plain] = [await dryReplay(stream, ids), await dryReplay(stream, ids, false)];
+  assert.deepEqual(outcomes(plain), [["p1", "STEP_UP", "failed", 0.64], ["t2-out", "ALLOW", "allowed", 0.4]]);
+  assert.deepEqual(outcomes(learned), [["p1", "STEP_UP", "failed", 0.64], ["t2-out", "STEP_UP", "failed", 0.94]]);
+  assert.ok(learned.decisions[1]!.signalsUsed.includes("t2-out/txn.pattern-probation"));
+  assert.deepEqual(learned.signals.filter((s) => s.type === "pattern_match").map((s) => [s.agent, s.ruleId]), [["txn", "txn.pattern-probation"]]);
+  assert.deepEqual([learned.cases![0]!.keys, learned.cases![0]!.standing, learned.cases![0]!.provenBy], [["newDevice", "payees"], "proven", "t2-out"]);
+});
+
+test("ON (dry), learning: after a loss, the rule that saw it asks the next attacker for a code, until a customer passes one (L7)", async () => {
+  // Only the new device gives the thief away, at 0.4: not enough for a code. The money leaves, and is reported a day later.
+  const stream = [...visit("c1", 2, accounts[2]!, accounts[2]!.knownDevices[0]!.id), ...visit("t1", 3, acc, "dev_thief"), ...visit("t2", 9, other, "dev_thief2"),
+    ...visit("c2", 13, accounts[3]!, "dev_new_phone"), ...visit("c3", 17, accounts[4]!, "dev_newer_phone")];
+  const attacks = ["t1-in", "t1-out", "t2-in", "t2-out"];
+  const [learned, plain] = [await dryReplay(stream, attacks), await dryReplay(stream, attacks, false)];
+  const allowed = (id: string, risk: number) => [id, "ALLOW", "allowed", risk];
+  assert.deepEqual(outcomes(plain), [allowed("c1-out", 0), ...["t1-out", "t2-out", "c2-out", "c3-out"].map((id) => allowed(id, 0.4))]);
+  assert.deepEqual(outcomes(learned), [allowed("c1-out", 0), allowed("t1-out", 0.4), ["t2-out", "STEP_UP", "failed", 0.6], ["c2-out", "STEP_UP", "passed", 0.6], allowed("c3-out", 0.4)]);
+  assert.deepEqual(learned.boosts, [{ ruleId: "device.new-device", lossId: "t1-out", at: "2026-11-04T05:01:00.000Z", undoneBy: "c2-out" }]);
+  assert.deepEqual(learned.cases![0]!.waits, "its pattern counts on a sequence, and would have matched 1 event(s) on other accounts", "a login and a transfer is what c1 did too");
+});
+
+test("L6: once a pattern is retired, its old match stays out of the one extra search the decision model may ask for", async () => {
+  // Regression: that search went straight to the store, so a retired pattern's match came back to the model.
+  const mule = { payeeId: "bnk_mule", payeeIsNew: true };
+  const stream = [payout("p1", "2026-11-03T05:00:00.000Z", { ...mule, deviceId: "dev_thief" }), ...visit("c1", 9, other, "dev_newphone", mule),
+    ...visit("c2", 10, accounts[2]!, "dev_newer_phone", { payeeId: "bnk_mule", payeeIsNew: false })];
+  const found = new Map<string, string[]>();
+  const decider: Decider = async (input, lookup) => {
+    found.set(input.event.id, (await lookup("payee:bnk_mule")).map(keyOf));
+    return { signals: input.signals, calls: 1, fallback: "scripted: the rules decide" };
+  };
+  const learned = await dryReplay(stream, ["p1"], true, { reviewer: silentReviewer, decider });
+  assert.deepEqual([learned.cases![0]!.standing, learned.cases![0]!.retiredBy], ["retired", "c1-out"]);
+  assert.deepEqual(learned.signals.filter((s) => s.entities.payeeId === "bnk_mule" && s.eventId === "c1-out").map(keyOf), ["c1-out/txn.pattern-probation"],
+    "the one signal on that payee in c2's last 72 hours is the match");
+  assert.deepEqual(found.get("c2-out"), []);
 });
 
 test("a payout stopped at its step-up doesn't become the owner's last location (review finding 2)", async () => {

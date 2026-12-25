@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { DEMO, reviewCase } from "../data";
 import type { Case, RunSummary } from "../engine";
 import { count, fmtCount, fmtTime, kindLabel, runLabel } from "../model/format";
-import { approver, INDICATOR, onEvidence, patternBook, reviewable, standingOf, type LearnedPattern, type PatternBook, type PatternUse } from "../model/patterns";
+import { approver, INDICATOR, onEvidence, patternBook, reviewable, standingOf, type BoostedRule, type LearnedPattern, type PatternBook, type PatternUse } from "../model/patterns";
 import type { Decoys } from "../model/repeat";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
@@ -20,7 +20,7 @@ const MAX_REASON = 500; // the server's limit
 const NO_REVIEW = "A review changes Meko, so only a live learning run's drafts can be reviewed here. This dry run's Meko was in-process, and it ended with the run.";
 const NO_SERVER = "This is the static demo, with no server behind it. A review changes Meko, so a person makes it in a local copy of Tripwire (npm run serve).";
 
-/** U4 and L3: the drafts waiting for a person, the approved patterns and where each was used, and the drafts rejected. */
+/** U4, L3 and L7: the drafts waiting for a person, the approved patterns and where each was used, the drafts rejected, and the rules a loss boosted. */
 export function Patterns({ run, runs, onReviewed }: { run: RunIndex; runs: RunSummary[]; onReviewed: () => void }) {
   useTitle("Patterns");
   const book = useMemo(() => patternBook(run), [run]);
@@ -38,6 +38,7 @@ export function Patterns({ run, runs, onReviewed }: { run: RunIndex; runs: RunSu
           <Queue {...ctx} drafts={book.drafts} said={said} onDone={done} />
           <Library {...ctx} book={book} />
           <Rejected {...ctx} rejected={book.rejected} />
+          {book.boosts && <Boosts {...ctx} boosts={book.boosts} />}
         </>
       ) : (
         <NoLearning runs={runs} />
@@ -54,8 +55,8 @@ function Head({ run, book }: { run: RunIndex; book?: PatternBook }) {
       <div className="page-head__row">
         <p className="lede">
           Each closed case is written up as a draft pattern: after a stop, or when a customer reports the money lost. It's approved by an outcome that
-          confirms the attack (a failed code, or the reported loss) or by a person, and only then saved as a Meko memory. The device agent checks every
-          successful login from a rare browser against the approved ones.
+          confirms the attack (a failed code, or the reported loss) or by a person, and only then saved as a Meko memory. From then on the agents look for
+          it: at a login from the same rare browser, a payment to the same payee, or the last step of the same sequence.
         </p>
         {book && (
           <dl className="tally">
@@ -147,20 +148,25 @@ function Closing({ run, to, k }: Ctx & { k: Case }) {
   );
 }
 
-/** What the approver sees (L3): logins on other accounts, up to the close, that the pattern would have matched. */
+const EXAMPLES = 5;
+
+/** What the approver sees (L3): events on other accounts, up to the close, that the pattern would have matched. A broad one matches a hundred. */
 function WouldHave({ run, to, ids }: Ctx & { ids: string[] }) {
-  if (ids.length === 0) return <span className="muted">no login on another account</span>;
+  if (ids.length === 0) return <span className="muted">nothing on another account</span>;
+  const accounts = new Set(ids.map((id) => run.event.get(id)?.accountId)).size;
   return (
     <ul className="would">
-      {ids.map((id) => {
+      <li>{count(ids.length, "event")} on {count(accounts, "other account")}</li>
+      {ids.slice(0, EXAMPLES).map((id) => {
         const e = run.event.get(id);
         if (!e) return <li key={id} className="mono">{id}</li>;
         return (
           <li key={id}>
-            <a className="link mono" href={to({ name: "account", accountId: e.accountId })}>{e.accountId}</a> <span className="muted num">{fmtTime(e.ts)}</span>
+            <a className="link mono" href={to({ name: "account", accountId: e.accountId })}>{e.accountId}</a> {kindLabel(e)} <span className="muted num">{fmtTime(e.ts)}</span>
           </li>
         );
       })}
+      {ids.length > EXAMPLES && <li className="muted">and {fmtCount(ids.length - EXAMPLES)} more</li>}
     </ul>
   );
 }
@@ -245,7 +251,7 @@ function Library({ run, to, book }: Ctx & { book: PatternBook }) {
   const searches = count(book.searches, "pattern search", "pattern searches");
   return (
     <section className="page-section" aria-labelledby="library">
-      <SectionHead id="library" n="4.3" title="The library" note={`${count(book.approved.length, "approved pattern")} · ${searches} by the device agent`} />
+      <SectionHead id="library" n="4.3" title="The library" note={`${count(book.approved.length, "approved pattern")} · ${searches}`} />
       {book.approved.length === 0 ? (
         <p className="card card--dashed empty muted">No pattern has been approved in this run.</p>
       ) : (
@@ -283,7 +289,7 @@ function Learned({ run, to, p, searches }: Ctx & { p: LearnedPattern; searches: 
   );
 }
 
-/** Where the pattern stands (L6), linked to the login that proved or retired it. */
+/** Where the pattern stands (L6), linked to the event that proved or retired it. */
 function StandingFact({ to, k }: { to: To; k: Case }) {
   const s = standingOf(k);
   if (!s) return null;
@@ -295,7 +301,7 @@ function StandingFact({ to, k }: { to: To; k: Case }) {
   );
 }
 
-/** Where the pattern was used (U4): the logins it matched, and how often the device agent's search returned it. */
+/** Where the pattern was used (U4): the events it matched, and how often the agents' searches returned it. */
 function Reuse({ to, p, searches }: { to: To; p: LearnedPattern; searches: number }) {
   const n = p.matches.length;
   return (
@@ -303,7 +309,7 @@ function Reuse({ to, p, searches }: { to: To; p: LearnedPattern; searches: numbe
       <p className="reuse__head">
         <span className="reuse__n num">{fmtCount(n)}</span>
         <span>
-          {n === 1 ? "login matched" : "logins matched"}
+          {n === 1 ? "event matched" : "events matched"}
           <span className="muted"> · returned by {fmtCount(p.returned)} of {count(searches, "pattern search", "pattern searches")}</span>
         </span>
       </p>
@@ -319,9 +325,9 @@ function Reuse({ to, p, searches }: { to: To; p: LearnedPattern; searches: numbe
 }
 
 const notReturned = (k: Case) =>
-  k.keys.includes("browser")
+  k.keys.some((key) => key === "browser" || key === "payees" || key === "sequence")
     ? "No pattern search returned it."
-    : "No search returned it: the device agent searches the patterns only at a login from a rare browser, and this pattern doesn't look at the browser.";
+    : "No search looks for it: the agents find a pattern by its browser, its payees or its sequence, and this one has none of them.";
 
 function Use({ to, m }: { to: To; m: PatternUse }) {
   return (
@@ -355,13 +361,40 @@ function Rejected({ to, rejected }: Ctx & { rejected: Case[] }) {
       {rejected.length === 0 ? (
         <p className="card card--dashed empty muted">No draft was rejected.</p>
       ) : (
-        <ol className="rejected">
+        <ol className="entries">
           {rejected.map((k) => (
-            <li key={k.accountId} className="rejected__row">
+            <li key={k.accountId} className="entries__row">
               <a className="link mono" href={to({ name: "account", accountId: k.accountId })}>{k.accountId}</a>
               <span>{k.title}</span>
               <span className="muted">{k.review?.reason ?? "no reason given"}</span>
               <span className="muted num">{approver(k)}{k.review ? ` · ${fmtTime(k.review.at)}` : ""}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** L7: the rules that had a signal on a reported loss, and the passed code that undid each boost. */
+function Boosts({ to, boosts }: Ctx & { boosts: BoostedRule[] }) {
+  return (
+    <section className="page-section" aria-labelledby="boosts">
+      <SectionHead id="boosts" n="4.5" title="Boosted after a loss" note={count(boosts.length, "rule")} />
+      <p className="boosts__what muted">
+        When a customer reports money lost, each rule that had a signal on their account in the hour before scores 0.2 higher, so an event like it is
+        likelier to get a code. A boost can't block, and it ends when a customer passes a code that only the boost asked for.
+      </p>
+      {boosts.length === 0 ? (
+        <p className="card card--dashed empty muted">No rule was boosted in this run.</p>
+      ) : (
+        <ol className="entries">
+          {boosts.map((b) => (
+            <li key={`${b.lossId}/${b.ruleId}`} className="entries__row">
+              <a className="link mono" href={to({ name: "account", accountId: b.accountId })}>{b.accountId}</a>
+              <span className="mono">{b.ruleId}</span>
+              <span className="muted">{b.undoneBy ? <>until a customer passed <a className="link mono" href={to({ name: "decision", eventId: b.undoneBy })}>{b.undoneBy}</a></> : "still on when the run ended"}</span>
+              <span className="muted num">{fmtTime(b.at)}</span>
             </li>
           ))}
         </ol>

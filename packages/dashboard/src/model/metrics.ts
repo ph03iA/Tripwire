@@ -25,7 +25,7 @@ export type MekoUse = MekoStats & {
   perDecision: { searches: number; returned: number; used: number };
   calls: [string, number][]; // by tool, the most first
   audit?: RunRecord["audit"];
-  matched: number; // logins a learned pattern matched
+  matched: number; // events a learned pattern matched
 };
 
 /**

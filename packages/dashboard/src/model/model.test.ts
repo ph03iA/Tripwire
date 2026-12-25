@@ -74,11 +74,11 @@ test("U6: the chapters are each chain's stop or takeover and the approval of s1'
   assert.equal(off.filter((c) => c.kind === "TAKEN").length, offRecord.metrics!.chains.filter((c) => !c.prevented).length);
 });
 
-test("U3: s5's login gets a code on a pattern_match whose pattern came from s1's case, and its risk adds up from its two signals", () => {
+test("U3, L7: s5's login gets a code on a pattern_match whose pattern came from s1's case, and its risk adds up from its two signals, one of them boosted", () => {
   assert.equal(rowOf(run, run.event.get(s5Login)!).decision?.action, "STEP_UP");
   const a = decisionAnatomy(run, s5Login)!;
   assert.ok(a.decision.signalsUsed.includes(`${s5Login}/device.pattern-probation`));
-  assert.deepEqual(a.used.map((s) => [s.type, s.score]), [["pattern_match", 0.9], ["new_device", 0.4]]);
+  assert.deepEqual(a.used.map((s) => [s.type, s.score, s.base]), [["pattern_match", 0.9, undefined], ["new_device", 0.6, 0.4]]);
   assert.deepEqual([a.pattern?.case.accountId, a.pattern?.memoryId], [s1Victim, run.caseOf.get(s1Victim)!.review!.memoryId]);
   assert.deepEqual([a.combined, a.policyRule, a.modelDecided], [a.decision.risk, "policy.probation-cap", false]);
   assert.equal(decisionAnatomy(run, "evt_nope"), undefined);
@@ -175,6 +175,12 @@ test("U4, L6: the drafts wait for a person, and s1's pattern lists s5's login, w
   assert.ok(s1.matches.length <= s1.returned && s1.returned <= book.searches, JSON.stringify([s1.returned, book.searches]));
   assert.equal(s1.decoys?.matched, 0);
   assert.equal(patternBook({ ...run, record: { ...record, learning: undefined, cases: undefined } }), undefined);
+});
+
+test("L7: the patterns page lists the rule a loss boosted, the account that lost the money, and the code that undid it", () => {
+  assert.deepEqual(patternBook(run)!.boosts, [{ ...record.boosts![0]!, accountId: victimEvent("s4-1", 2).accountId }]);
+  assert.equal(run.decision.get(record.boosts![0]!.undoneBy!)?.outcome, "passed", "linked to the decision that asked for the code");
+  assert.equal(patternBook({ ...run, record: { ...record, boosts: undefined } })!.boosts, undefined, "a record from before boosts says nothing about them");
 });
 
 test("L3: only a live learning run's drafts can be reviewed; a review goes as JSON, and a refusal comes back in the server's words", async () => {

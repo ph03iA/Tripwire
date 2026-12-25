@@ -54,7 +54,7 @@ export function templateDraft(c: CaseFacts): Draft {
 export function analystPrompt(c: CaseFacts): Prompt {
   const system = [
     "You are the analyst agent of Tripwire, which detects account takeovers at a payments app. A case has closed: the account was stopped, or money left it. From the indicators code measured on the case, pick the ones that define a pattern the agents should recognize if this attacker comes back, and write the incident report.",
-    "- keys: the indicators that define the pattern, only from those listed. Pick what sets this case apart from customers' everyday activity: a common browser string or a payee the customer paid before doesn't.",
+    "- keys: the indicators that define the pattern, only from those listed. Pick what sets this case apart from customers' everyday activity: a common browser string, a payee the customer paid before, or an everyday sequence such as a login and then a transfer doesn't.",
     "- title: one line that names the pattern.",
     "- report: a short incident report a fraud analyst can check against the indicators: what happened, in order, and why the keys you picked define the pattern.",
     "No agent uses the pattern until an outcome that confirms the attack, or a person, approves it.",
