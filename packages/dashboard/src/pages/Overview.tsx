@@ -58,8 +58,8 @@ export function Overview({ run, runs }: { run: RunIndex; runs: RunSummary[] }) {
           <FigLabel n="3">The repeat attacker</FigLabel>
           <h2 id="fig-3" className="h2">Stopped once.<br /><span className="muted">Remembered after.</span></h2>
           <p className="lede">
-            When a chain is stopped, Tripwire writes up the case as a draft pattern. A person approves it, and only then is it saved as a Meko memory. When
-            the attacker comes back on another account, the device agent knows them at the login.
+            When a chain is stopped, Tripwire writes up the case as a draft pattern. A failed code or a reported loss confirms it, or a person approves it,
+            and only then is it saved as a Meko memory. When the attacker comes back on another account, the device agent knows them at the login.
           </p>
         </div>
         <RepeatFigure run={run} runs={runs} story={story} />

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AccountProfile, RiskSignal, SignalType, TripwireEvent } from "../types.js";
-import { decide, isSensitive, triggerOf } from "./decision.js";
+import { capAction, decide, isSensitive, policyRule, triggerOf } from "./decision.js";
 
 const client = { ip: "49.36.0.1", geo: { country: "IN", city: "Mumbai" }, deviceId: "dev_home", userAgent: "ua" };
 const at = { id: "e1", ts: "2026-11-03T10:00:00.000Z", accountId: "acc_1" };
@@ -41,6 +41,19 @@ test("C2: travel alone on a device in the profile is capped at STEP-UP; on any o
   assert.match(capped.reasoning, /capped at STEP-UP/);
   assert.equal(decide(event({ kind: "login", success: true, method: "password", deviceId: "dev_new" }), travel, profile).action, "BLOCK");
   assert.equal(decide(login, [...travel, sig("new_device", 0.4)], profile).action, "BLOCK", "travel plus anything else isn't capped");
+});
+
+test("L6: a pattern on probation can ask for a code but never cause a BLOCK; the other signals' own BLOCK stands, and a proven pattern blocks", () => {
+  const match = (ruleId: string) => sig("pattern_match", 0.9, { ruleId });
+  const probation = decide(login, [match("device.pattern-probation"), sig("new_device", 0.4)], profile);
+  assert.deepEqual([probation.action, probation.cap, probation.risk], ["STEP_UP", "probation", 0.94]);
+  assert.match(probation.reasoning, /^STEP-UP: risk 0.94 from pattern_match 0.9 .* Without the learned pattern, which is still on probation, the other signals don't reach 0.8/);
+  assert.equal(policyRule(probation), "policy.probation-cap");
+  const others = decide(login, [match("device.pattern-probation"), sig("new_device", 0.4), sig("shared_device", 0.7)], profile);
+  assert.deepEqual([others.action, others.cap], ["BLOCK", undefined], "0.4 and 0.7 reach 0.8 without it");
+  assert.equal(decide(login, [match("device.pattern-match")], profile).action, "BLOCK");
+  const ai = sig("sensitive_change", 0.9, { ruleId: "device.ai-review.sensitive_change" });
+  assert.deepEqual(capAction("BLOCK", login, [match("device.pattern-probation"), ai], [ai], profile), { action: "STEP_UP", cap: "probation" }, "the model's BLOCK too");
 });
 
 test("the reasoning names each signal, its rule and its account, and the input order changes nothing", () => {

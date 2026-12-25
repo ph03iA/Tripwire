@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import type { RunSummary } from "../engine";
 import { chains } from "../model/chains";
-import { fmtTime, sentence } from "../model/format";
-import { INDICATOR } from "../model/patterns";
+import { fmtTime } from "../model/format";
+import { approver, INDICATOR, onEvidence } from "../model/patterns";
 import type { RepeatStory } from "../model/repeat";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
@@ -12,7 +12,7 @@ const DAY = 86_400_000;
 
 type BeatProps = { run: RunIndex; story: RepeatStory; to: (page: Page) => string };
 
-/** FIG 3 (A6): s1's case is written up, a person approves it, and the pattern stops the attacker's return at the login. */
+/** FIG 3 (A6): s1's case is written up and approved, and its pattern stops the attacker's return at the login. */
 export function RepeatFigure({ run, runs, story }: { run: RunIndex; runs: RunSummary[]; story?: RepeatStory }) {
   if (!story) return <NoStory run={run} runs={runs} />;
   const p: BeatProps = { run, story, to: (page) => href({ runId: run.record.runId, page }) };
@@ -23,7 +23,7 @@ export function RepeatFigure({ run, runs, story }: { run: RunIndex; runs: RunSum
         <WrittenUp {...p} />
         <Approved {...p} />
         <Recalled {...p} />
-        <Blocked {...p} />
+        <StoppedAgain {...p} />
       </ol>
       {story.decoys && <Decoys decoys={story.decoys} />}
     </>
@@ -53,7 +53,7 @@ function WrittenUp({ story: { source: k } }: BeatProps) {
 function Approved({ story: { source: k, memoryId } }: BeatProps) {
   return (
     <Beat n={3} title="Approved" when={k.review?.at}>
-      <p>{sentence(k.review?.by ?? "a person")} approves the draft. Only then is it saved, as a memory.</p>
+      <p>{approver(k)} approves the draft{onEvidence(k)}. Only then is it saved, as a memory.</p>
       <span className="chip chip--meko">{memoryId}</span>
     </Beat>
   );
@@ -69,11 +69,12 @@ function Recalled({ story: { source: k, match }, to }: BeatProps) {
   );
 }
 
-function Blocked({ run, story: { match }, to }: BeatProps) {
+/** A proven pattern blocks. One on probation asks for a code, which the attacker can't enter, and that proves it (L6). */
+function StoppedAgain({ run, story: { match }, to }: BeatProps) {
   const chain = chains(run).find((c) => c.stopEventId === match.event.id);
   const decision = to({ name: "decision", eventId: match.event.id });
   return (
-    <Beat n={5} title="Blocked" when={match.event.ts} last>
+    <Beat n={5} title={match.decision?.action === "STEP_UP" ? "Code failed" : "Blocked"} when={match.event.ts} last>
       {match.decision && <a className="beat__mark" href={decision}><Mark kind={match.decision.action} risk={match.decision.risk} /></a>}
       <p>{chain?.result.prevented ? `Chain ${chain.chainId} stops at phase ${chain.result.stoppedAt} of ${chain.result.takeoverPhase}, at the login.` : "At the login."}</p>
       <a className="beat__open" href={decision}>Take it apart <span aria-hidden="true">↗</span></a>
@@ -112,7 +113,7 @@ function NoStory({ run, runs }: { run: RunIndex; runs: RunSummary[] }) {
   return (
     <div className="card card--dashed empty">
       <h3 className="h3">This run doesn't learn</h3>
-      <p className="muted">FIG 3 needs a learning run, where each closed case becomes a draft pattern for a person to approve.</p>
+      <p className="muted">FIG 3 needs a learning run, where each closed case becomes a draft pattern to approve.</p>
       {learning ? (
         <PillLink href={href({ runId: learning.runId, page: { name: "overview" } })} ghost>Open a learning run</PillLink>
       ) : (

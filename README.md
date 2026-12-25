@@ -1,6 +1,6 @@
 # Tripwire
 
-Account-takeover detection for a payments app, where every agent remembers what the others saw. Four detection agents share risk signals through [Meko](https://mekodata.ai/) memory. A decision agent answers ALLOW, STEP-UP or BLOCK and explains each answer in a Meko trace. When a person confirms an attack, its pattern becomes a Meko learning, so the next attacker with the same playbook is stopped sooner. ContextCon 2026 entry, Theme 3 "Remember the Attacker".
+Account-takeover detection for a payments app, where every agent remembers what the others saw. Four detection agents share risk signals through [Meko](https://mekodata.ai/) memory. A decision agent answers ALLOW, STEP-UP or BLOCK and explains each answer in a Meko trace. When an attack is confirmed, by a failed code, a reported loss or a person, its pattern becomes a Meko learning, so the next attacker with the same playbook is stopped sooner. ContextCon 2026 entry, Theme 3 "Remember the Attacker".
 
 - **Demo:** [ph03ia.github.io/Tripwire](https://ph03ia.github.io/Tripwire/). It's the dashboard over the recorded runs, with no server and no keys behind it.
 - **Video:** with the submission (M7).
@@ -22,8 +22,8 @@ flowchart TD
   dec -- "the answer" --> run
   run -- "a case closes" --> ana["Analyst agent<br/>drafts the pattern"]
   ana -- "artifact_put" --> art[("Meko artifacts")]
-  art --> person{{"A person approves<br/>simulated in batch runs"}}
-  person -- "memory_add · memory_promote" --> pat[("Meko learnings<br/>patterns datapack")]
+  art --> ok{{"Approved by evidence<br/>or by a person"}}
+  ok -- "memory_add · memory_promote" --> pat[("Meko learnings<br/>patterns datapack")]
   pat -- "recalled at rare-browser logins" --> det
   run -- "run record" --> dash["Dashboard"]
   %% a hidden link: it lays the learning loop out beside the decision path, not above the agents
@@ -33,14 +33,14 @@ flowchart TD
 - **Detection agents.** The login, device, transaction and support agents each score the events they own, with rules over the event store. When a score is high enough, the agent writes a risk signal to Meko memory, where the other agents read it. With `--agents llm`, a free-tier model also reviews every event in batches and adds what the rules miss. The rules stay the floor.
 - **The decision agent** runs on sensitive events and strong signals. It searches Meko for the signals on the account, device, IP and payee, combines their risk, and answers by the step-up policy. With `--agents llm`, a model weighs the same evidence inside guardrails that code enforces: it can't block without the rules' evidence, it can't allow what the rules would block, and it never sees the browser string, which an attacker could write instructions into.
 - **The runner** replays the stream and plays out each answer. A BLOCK freezes the account. A STEP-UP sends a code, which the owner passes and the attacker fails.
-- **The learning loop.** When a case closes, the analyst agent drafts its pattern as a Meko artifact. Once a person approves it, it's promoted to a Meko learning. The device agent recalls approved patterns at logins from a rare browser, and code checks the match.
+- **The learning loop.** When a case closes, the analyst agent drafts its pattern as a Meko artifact. A failed code or a reported loss confirms the attack, and Tripwire approves the pattern by itself; without either, the draft waits for a person. An approved pattern is promoted to a Meko learning. The device agent recalls approved patterns at logins from a rare browser, and code checks the match. A pattern Tripwire approved starts on probation: a match asks for a code, and can't block until one fails it. If the owner passes the code, the pattern is retired.
 - **The dashboard** plays a recorded run back. It has the live feed, each decision taken apart, each account's timeline, the patterns, and Meko ON against OFF.
 
 ## How Meko is used
 | Meko part | What Tripwire does with it | Calls |
 | --- | --- | --- |
 | Memory | The agents' risk signals, shared as they happen. Each decision searches them by account, device, IP and payee. | `memory_add`, `memory_search` |
-| Learnings | A pattern a person approves is saved in the run's patterns datapack and promoted to Collective Memory. At a rare-browser login the device agent searches for it, and code checks it against the login. | `memory_add`, `memory_promote`, `knowledgebase_search` |
+| Learnings | An approved pattern is saved in the run's patterns datapack and promoted to Collective Memory. At a rare-browser login the device agent searches for it, and code checks it against the login. | `memory_add`, `memory_promote`, `knowledgebase_search` |
 | Knowledge base | Five fraud playbooks, the risk rules (rendered from the agents' code) and the step-up policy. Each STEP-UP and BLOCK quotes the playbook and policy passages its searches return, with their document IDs. | REST upload, `knowledgebase_search` |
 | Conversations | One conversation for the run and one per case. Every STEP-UP and BLOCK is a turn with its `reasoning` and `plan`, read back to confirm it arrived, and a daily allow ledger explains every ALLOW. | `conversation_create`, `conversation_add_message`, `conversation_get` |
 | Decision traces | Each search carries its case's `conversation_id`, so a decision's trace in the Meko portal shows every retrieval behind it. | `conversation_id` on every search |
@@ -48,7 +48,7 @@ flowchart TD
 | Hygiene | Meko mines conversation turns into memories. After a run, Tripwire waits for that to finish, deletes what was mined, and checks that only the run's signals are left. | `memory_get_all`, `memory_delete_all`, `memory_delete_by_id` |
 | Datapacks | `tripwire-signals` is cleared at the start of each run. `tripwire-patterns` holds the knowledge. Each learning run makes its own patterns datapack, because a promoted pattern can't be deleted through the API. | REST |
 
-**How sharing works.** Every agent uses the same Meko account, each under its own agent ID, and `memory_search` returns all their memories in a datapack. Collective Memory holds only the patterns a person approved.
+**How sharing works.** Every agent uses the same Meko account, each under its own agent ID, and `memory_search` returns all their memories in a datapack. Collective Memory holds only approved patterns.
 
 **Not used:**
 - **AMP (Postgres in the datapack)** is on the Free plan, but the event store stays in PGlite on your machine. There are three reasons:
@@ -63,7 +63,7 @@ No held-out runs are recorded yet. The live batch on seeds 101–105 fills these
 <!-- results:end -->
 
 ### Seed 42: the repeat attacker
-This is seed 42's recorded learning run, which the demo opens on. It's a dry run: it uses the in-process stand-in for Meko.
+This is seed 42's recorded learning run, which the demo opens on. It's a dry run: it uses the in-process stand-in for Meko. It was recorded on Dec 5, before Tripwire approved patterns from evidence, so a stand-in for an analyst approves them here. On today's code s1's failed code approves its pattern at once, and s5's login gets a code, which it fails, at the same phase ([results](docs/results.md)).
 
 1. **s1 gets caught.** s1 sprays failed logins across 16 accounts from a rare browser and gets into acc_0014. A STEP-UP at the email change stops it: phase 3 of 4, one phase before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-05T21-07-51-196Z/decision/evt_000482)).
 2. **Its pattern is drafted.** When s1's case closes, the analyst agent drafts the pattern: the rare browser string, and the spray, with failures about 40 s apart.
@@ -85,14 +85,15 @@ The [replay](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-05T21-07-51-19
   - **Dry** (`--meko dry`) runs the ON pipeline against an in-process stand-in for Meko. Its searches find every matching signal, and it counts the calls a live run would make without spending any.
   - **Live** (`--meko on`) uses the real Meko account.
   - The held-out results are live.
-- **Tuning on seed 42 only.** The rules and thresholds were tuned on seed 42. The held-out seeds, 101–105, ran twice:
-  - **Dry, once, on 2026-12-06:** to measure the quota the live batch needs. No rule changed after it (D5).
+- **Tuning on seed 42 only.** The rules and thresholds were tuned on seed 42. The held-out seeds, 101–105, run in two ways:
+  - **Dry, to count:** on 2026-12-06, to measure the quota the live batch needs, and since 2026-12-25 before and after each part of the self-learning work, to report what it changes. That work was planned on seed 42's runs, and nothing is tuned on the held-out seeds (D5).
   - **Live, for the results:** on frozen code. Each run record names the commit it ran on.
-- **Simulated approval.** A batch run approves a confirmed attack's draft 24 simulated hours after its case closes, standing in for an analyst who checked the case. It rejects the draft if the pattern would have matched a legit login, and it rejects every other draft. A person reviews a live run's drafts on the dashboard's patterns page, or with `npm run approve`.
+- **Approval from evidence.** Learning never sees the labels. It sees what the app would see for itself: a one-time code passed or failed, and a loss the customer reported a simulated day later. A failed code or a reported loss approves the case's pattern, unless the pattern would have matched a login whose owner passed a code. A BLOCK gets no answer back, so its draft waits for a person, on the dashboard's patterns page or with `npm run approve`.
 - **One live run per seed.** Meko's free quota allows one live learning run per held-out seed: about 300 memory searches each, out of 2,688 left for everything. The OFF runs are free. A re-run of one seed, to check that the results are stable, runs only if the quota allows.
 - **Limits.**
   - The scenario structure is fixed: seeds vary the timing, amounts, entities and background traffic, not the attacks' shape.
   - All data is synthetic.
+  - Codes never lie here: owners always pass and attackers always fail. So one code is enough to confirm an attack, or to prove or retire a pattern. Real customers mistype codes, and some attackers get hold of them, so real traffic needs more than one.
   - For quota, two runs were dropped: the AI agents' live learning run and an ON run without learning. The AI agents' live evidence is seed 42's Dec 5 run ([results](docs/results.md)).
 
 ## Run it
@@ -156,6 +157,7 @@ Milestones are in the [build plan](docs/plan.md).
 - [x] M2.5: AI agents on free-tier models, on top of the rules and inside guardrails
 - [ ] M3: analyst agent, approvals → learnings, s5 stopped at its login with s1's pattern. Built and met in dry runs; the live check is the first run of M6's live batch.
 - [x] M4–M5: dashboard: replay, alert view, account timeline, patterns and approvals, metrics
+- [ ] Self-learning: patterns approved from evidence, then proven or retired by later codes; recovery codes and learning from misses to come
 - [ ] M6: static demo, results renderer and accessibility pass done; the live batch, the held-out results and the trace walkthroughs to come
 - [ ] M7: demo video, submit
 

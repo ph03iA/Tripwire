@@ -1,8 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { DEMO, reviewCase } from "../data";
 import type { Case, RunSummary } from "../engine";
-import { count, fmtCount, fmtTime, kindLabel, runLabel, sentence } from "../model/format";
-import { INDICATOR, patternBook, reviewable, type LearnedPattern, type PatternBook, type PatternUse } from "../model/patterns";
+import { count, fmtCount, fmtTime, kindLabel, runLabel } from "../model/format";
+import { approver, INDICATOR, onEvidence, patternBook, reviewable, standingOf, type LearnedPattern, type PatternBook, type PatternUse } from "../model/patterns";
 import type { Decoys } from "../model/repeat";
 import type { RunIndex } from "../model/run";
 import { href, type Page } from "../route";
@@ -53,8 +53,9 @@ function Head({ run, book }: { run: RunIndex; book?: PatternBook }) {
       <h1 className="h1">Learned once.<br /><span className="muted">Used after.</span></h1>
       <div className="page-head__row">
         <p className="lede">
-          Each closed case is written up as a draft pattern: after a stop, or when a customer reports the money lost. A person approves it or rejects it,
-          and only an approved pattern is saved as a Meko memory. The device agent checks every successful login from a rare browser against them.
+          Each closed case is written up as a draft pattern: after a stop, or when a customer reports the money lost. It's approved by an outcome that
+          confirms the attack (a failed code, or the reported loss) or by a person, and only then saved as a Meko memory. The device agent checks every
+          successful login from a rare browser against the approved ones.
         </p>
         {book && (
           <dl className="tally">
@@ -81,7 +82,7 @@ function Queue({ run, to, drafts, said, onDone }: Ctx & { drafts: Case[]; said: 
       <SectionHead id="queue" n="4.2" title="Waiting for a person" note={count(drafts.length, "draft")} />
       <p className="patterns-said" role="status">{said}</p>
       {drafts.length === 0 ? (
-        <p className="card card--dashed empty muted">No draft is waiting: every case has been reviewed.</p>
+        <p className="card card--dashed empty muted">No draft is waiting: every case has been approved or rejected.</p>
       ) : (
         <ol className="drafts">
           {drafts.map((k) => (
@@ -108,6 +109,7 @@ function Draft({ run, to, k, onDone }: Ctx & { k: Case; onDone: Done }) {
         <Fact label="Case"><a className="link mono" href={to({ name: "account", accountId: k.accountId })}>{k.accountId}</a></Fact>
         <Fact label="Closed by"><Closing run={run} to={to} k={k} /></Fact>
         <Fact label="Would have matched"><WouldHave run={run} to={to} ids={k.wouldHaveMatched} /></Fact>
+        {k.waits && <Fact label="Why it waits">{k.waits}</Fact>}
         <Fact label="Drafted by">
           <span className="mono">{k.draftedBy}</span> · {count(k.versions.draft.length, "version")}
           {k.fallback && <span className="muted"> · {k.fallback}</span>}
@@ -272,11 +274,24 @@ function Learned({ run, to, p, searches }: Ctx & { p: LearnedPattern; searches: 
       <dl className="facts">
         <Fact label="Case"><a className="link mono" href={to({ name: "account", accountId: k.accountId })}>{k.accountId}</a> <span className="muted">· closed {CLOSED[k.reason]}</span></Fact>
         <Fact label="Closed by"><Closing run={run} to={to} k={k} /></Fact>
-        <Fact label="Approved by">{sentence(k.review?.by ?? "a person")}</Fact>
+        <Fact label="Approved by">{approver(k)}{onEvidence(k)}</Fact>
+        <StandingFact to={to} k={k} />
         {k.review?.approvalConversation && <Fact label="Approval"><code className="learned__id">{k.review.approvalConversation}</code></Fact>}
       </dl>
       <Reuse to={to} p={p} searches={searches} />
     </article>
+  );
+}
+
+/** Where the pattern stands (L6), linked to the login that proved or retired it. */
+function StandingFact({ to, k }: { to: To; k: Case }) {
+  const s = standingOf(k);
+  if (!s) return null;
+  return (
+    <Fact label="Standing">
+      {s.word} <span className="muted">· {s.note}</span>
+      {s.eventId && <> <a className="link mono" href={to({ name: "decision", eventId: s.eventId })}>{s.eventId}</a></>}
+    </Fact>
   );
 }
 
@@ -346,7 +361,7 @@ function Rejected({ to, rejected }: Ctx & { rejected: Case[] }) {
               <a className="link mono" href={to({ name: "account", accountId: k.accountId })}>{k.accountId}</a>
               <span>{k.title}</span>
               <span className="muted">{k.review?.reason ?? "no reason given"}</span>
-              <span className="muted num">{sentence(k.review?.by ?? "a person")}{k.review ? ` · ${fmtTime(k.review.at)}` : ""}</span>
+              <span className="muted num">{approver(k)}{k.review ? ` · ${fmtTime(k.review.at)}` : ""}</span>
             </li>
           ))}
         </ol>
@@ -360,7 +375,7 @@ function NoLearning({ runs }: { runs: RunSummary[] }) {
   return (
     <div className="card card--dashed empty">
       <h2 className="h3">This run doesn't learn</h2>
-      <p className="muted">Patterns come from a learning run, where each closed case becomes a draft for a person to review.</p>
+      <p className="muted">Patterns come from a learning run, where each closed case becomes a draft to approve.</p>
       {learning ? (
         <PillLink href={href({ runId: learning.runId, page: { name: "patterns" } })} ghost>Open a learning run's patterns</PillLink>
       ) : (

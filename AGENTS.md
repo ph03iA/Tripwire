@@ -20,7 +20,7 @@ For background only, `handoff/claude-session.md` holds the original planning con
 - **No paid LLM.** The AI agents (`--agents llm`) run on free-tier Gemini and Groq models; `--agents rules` is the deterministic, model-free baseline. Running it must cost $0.
 - **Get the plan approved before writing code** for a new component or milestone. A bare "ok" is not approval.
 - **Don't use CarryOn.**
-- **Only risk signals and approved patterns are saved as Meko memories** (PRD R8). Pattern drafts are artifacts until approved.
+- **Only risk signals and approved patterns are saved as Meko memories** (PRD R8). Pattern drafts are artifacts until approved: by evidence (a failed code or a reported loss) or by a person (L3).
 - **Meko OFF means no Meko calls at all.** Develop in OFF mode to save the free quota.
 - **Secrets:** the keys live in `.env`: `MEKO_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`. They're never committed, printed or sent to the browser, and each goes only to its own provider.
 

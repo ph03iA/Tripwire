@@ -16,7 +16,7 @@ import { field } from "./field";
 import { detailLabel, fmtDate, fmtInr, fmtTime, kindLabel, runLabel } from "./format";
 import { chainDiff, chainPairs, COSTS, difference, latency, MEASURES, mekoUse, offBaseline, pairOf, percentile, sidesOf } from "./metrics";
 import { actionCounts, agentStats, BLOCK_AT, featuredDecision, mekoStats, runFacts, STEP_UP_AT } from "./overview";
-import { patternBook, reviewable } from "./patterns";
+import { approver, onEvidence, patternBook, reviewable, standingOf } from "./patterns";
 import { repeatStories } from "./repeat";
 import { eventsUpTo, indexRun } from "./run";
 import { keyStep, stackRows, tickLabel, timeTicks } from "./timeline";
@@ -66,7 +66,7 @@ test("U6: the chapters are each chain's stop or takeover and the approval of s1'
   const [s1, approved, s5] = [at("s1 stopped · phase 3 of 4"), at("s1's pattern approved"), at("s5 stopped · phase 2 of 4, by s1's pattern")];
   assert.ok(s1 >= 0 && s1 < approved && approved < s5, all.map((c) => c.title).join("\n"));
   assert.deepEqual(all.filter((c) => c.kind === "APPROVED").map((c) => c.title), ["s1's pattern approved"]); // the one pattern a later login matched
-  assert.deepEqual([all[s5]!.eventId, all[s5]!.kind, all[s5]!.t], [s5Login, "BLOCK", Date.parse(run.event.get(s5Login)!.ts)]);
+  assert.deepEqual([all[s5]!.eventId, all[s5]!.kind, all[s5]!.t], [s5Login, "STEP_UP", Date.parse(run.event.get(s5Login)!.ts)]);
   assert.ok(all.filter((c) => c.kind === "TAKEN").every((c) => c.eventId && c.title.includes(" taken · phase ")));
   const off = chapters(offRun); // Meko off: no pattern, and s1 and s5 both stopped at their payout
   assert.ok(off.every((c) => c.kind !== "APPROVED") && off.length === offRecord.metrics!.chains.length);
@@ -74,13 +74,13 @@ test("U6: the chapters are each chain's stop or takeover and the approval of s1'
   assert.equal(off.filter((c) => c.kind === "TAKEN").length, offRecord.metrics!.chains.filter((c) => !c.prevented).length);
 });
 
-test("U3: s5's login is a BLOCK on a pattern_match whose pattern came from s1's case, and its risk adds up from its two signals", () => {
-  assert.equal(rowOf(run, run.event.get(s5Login)!).decision?.action, "BLOCK");
+test("U3: s5's login gets a code on a pattern_match whose pattern came from s1's case, and its risk adds up from its two signals", () => {
+  assert.equal(rowOf(run, run.event.get(s5Login)!).decision?.action, "STEP_UP");
   const a = decisionAnatomy(run, s5Login)!;
-  assert.ok(a.decision.signalsUsed.includes(`${s5Login}/device.pattern-match`));
+  assert.ok(a.decision.signalsUsed.includes(`${s5Login}/device.pattern-probation`));
   assert.deepEqual(a.used.map((s) => [s.type, s.score]), [["pattern_match", 0.9], ["new_device", 0.4]]);
   assert.deepEqual([a.pattern?.case.accountId, a.pattern?.memoryId], [s1Victim, run.caseOf.get(s1Victim)!.review!.memoryId]);
-  assert.deepEqual([a.combined, a.policyRule, a.modelDecided], [a.decision.risk, "policy.block", false]);
+  assert.deepEqual([a.combined, a.policyRule, a.modelDecided], [a.decision.risk, "policy.probation-cap", false]);
   assert.equal(decisionAnatomy(run, "evt_nope"), undefined);
 });
 
@@ -130,7 +130,7 @@ test("U2: an account's view puts its events on one axis, with the four agents' l
   assert.ok(v.domain[1] - v.domain[0] < 2 * 3_600_000, "the axis spans the attack's half hour, not the customer's two weeks");
   assert.deepEqual(v.chains, ["s5"]);
   assert.ok(v.truth.some((m) => m.eventId === s5Login && m.step === 2 && m.role === "victim"));
-  assert.ok(v.decisions.some((d) => d.eventId === s5Login && d.action === "BLOCK" && d.outcome === "blocked"));
+  assert.ok(v.decisions.some((d) => d.eventId === s5Login && d.action === "STEP_UP" && d.outcome === "failed"));
   assert.ok(v.lanes[1]!.marks.some((m) => m.eventId === s5Login && m.type === "pattern_match" && m.shared && m.memoryId));
   assert.equal(accountView(run, "acc_nope"), undefined);
 });
@@ -155,13 +155,17 @@ test("A6: the repeat attacker, from s1's case to s5's login; no customer's login
   assert.ok(story!.decoys && story!.decoys.logins > 0 && story!.decoys.matched === 0, JSON.stringify(story!.decoys));
 });
 
-test("U4: the drafts wait for a person, and s1's pattern lists s5's login, with its BLOCK, as where it was used", () => {
+test("U4, L6: the drafts wait for a person, and s1's pattern lists s5's login, whose failed code proved it, as where it was used", () => {
   const book = patternBook(run)!;
   assert.equal(book.drafts.length + book.approved.length + book.rejected.length, record.cases!.length);
   assert.ok(book.drafts.every((k) => k.status === "draft") && book.rejected.every((k) => k.status === "rejected"));
-  assert.ok(book.drafts.length > 0, "the stream ends before the last case's review is due, so it waits for a person");
+  assert.ok(book.drafts.length > 0 && book.drafts.every((k) => k.waits), "a BLOCK's case waits for a person, and says why");
   const s1 = book.approved.find((p) => p.case.accountId === s1Victim)!;
-  assert.deepEqual([s1.memoryId, s1.matches.map((m) => [m.event.id, m.decision?.action])], [s1.case.review!.memoryId, [[s5Login, "BLOCK"]]]);
+  assert.deepEqual([s1.memoryId, s1.matches.map((m) => [m.event.id, m.decision?.action])], [s1.case.review!.memoryId, [[s5Login, "STEP_UP"]]]);
+  assert.deepEqual([approver(s1.case), onEvidence(s1.case)], ["Tripwire", `, from evidence: code failed at ${s1.case.closedBy}`]);
+  assert.deepEqual([standingOf(s1.case)?.word, standingOf(s1.case)?.eventId], ["Proven", s5Login]);
+  const before = { ...s1.case, standing: undefined, provenBy: undefined, review: { ...s1.case.review!, by: "simulated analyst", reason: "a confirmed attack" } };
+  assert.deepEqual([approver(before), onEvidence(before), standingOf(before)], ["Simulated analyst", "", undefined], "a record from before Tripwire approved its own");
   assert.ok(s1.matches.length <= s1.returned && s1.returned <= book.searches, JSON.stringify([s1.returned, book.searches]));
   assert.equal(s1.decoys?.matched, 0);
   assert.equal(patternBook({ ...run, record: { ...record, learning: undefined, cases: undefined } }), undefined);

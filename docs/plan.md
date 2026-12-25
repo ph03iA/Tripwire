@@ -22,7 +22,7 @@ Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **Y
 | [M1 Data and agents, OFF mode](#m1-data-and-agents-off-mode-nov-30dec-6) | Nov 30–Dec 6 | An OFF run on seed 42 writes signals and a run file; a test proves no query sees an event before it's replayed |
 | [M2 Thin live slice](#m2-thin-live-slice-dec-713) | Dec 7–13 | In a live ON run, s2 is stopped at the reset and its trace, with every search, is in the Meko portal. A stopped chain's payment is denied. The hygiene audit passes. ON vs OFF table for seed 42. |
 | [M2.5 AI agents](#m25-ai-agents-nov-28dec-13) | Nov 28–Dec 13 | Detection and decision agents run on free-tier models on top of the rules, within guardrails. AI vs rules on seed 42, with Meko off and on. |
-| [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON with the rules alone, s5 is stopped at its login by a BLOCK citing the s1 pattern, confirmed in the promoted list; without learning, at the email change. With the AI agents it's stopped at its login either way, and with learning that decision uses the pattern. No rare-browser decoy is blocked. Met in dry runs; the live check is in M6. |
+| [M3 Memory pays off](#m3-memory-pays-off-dec-1420) | Dec 14–20 | In ON with the rules alone, s5 is stopped at its login by a decision citing the s1 pattern, confirmed in the promoted list (a BLOCK until 2026-12-25; since then a failed code, because the pattern is on probation); without learning, at the email change. With the AI agents it's stopped at its login either way, and with learning that decision uses the pattern. No rare-browser decoy is blocked. Met in dry runs; the live check is in M6. |
 | [M4 Dashboard I](#m4-dashboard-i-dec-2127) | Dec 21–27 | A recorded run can be played back in the browser, and every decision taken apart |
 | [M5 Dashboard II](#m5-dashboard-ii-dec-28jan-3) | Dec 28–Jan 3 | The metrics page shows the seed-42 ON and OFF runs |
 | [M6 Evaluation and docs](#m6-evaluation-and-docs-jan-410) | Jan 4–10 | Results table filled from held-out seeds. A clean clone runs the OFF demo in under 5 minutes. A fast run finishes in under 10 minutes. The clean clone is met (about 20 s); the results and the live learning run's time come from the live batch. |
@@ -115,6 +115,17 @@ Holiday week again, and the end of December's quota, so no live evaluation runs.
 | ✅ Metrics page: ON vs OFF on the same seed and agents, with PRD §8's measures, every chain's phases on both runs, and what Meko did. On seed 42: 8 of 9 chains stopped with Meko, 4 of 9 without | U5 |
 | ✅ Replay from recorded runs: the live feed's chapters, each chain's stop or takeover and the approval of a pattern a later login matched, move the playhead there. The feed links the same stream on the other side of Meko. The run picker switches between recorded runs | U6 |
 
+### Self-learning (approved 2026-12-11, before the live batch)
+
+Tripwire learns by itself, only from outcomes it can see. Each part is its own PR, with before-and-after counts on seeds 42 and 101–105 ([results](results.md)).
+
+| Task | Req |
+| --- | --- |
+| ✅ Approval by evidence: a failed code or a reported loss approves a case's pattern, on probation, and later codes prove it or retire it. The stand-in that approved drafts from the labels is gone (2026-12-25) | L3, L6 |
+| Recovery codes: a stopped device back on the same account gets a code, so a wrong block is undone and a right one is confirmed | R2, L3 |
+| Learning from misses: payee and sequence patterns, and a temporary boost for the rules that fired on a reported loss | A6, L6 |
+| Meko's Self-learning measures and fixes the playbook searches, if a small live check (K12, asked first) passes | U9 |
+
 ### M6 Evaluation and docs (Jan 4–10)
 
 | Task | Req |
@@ -181,7 +192,7 @@ The quota guard refuses a run that would go over. If the quota still runs short,
 ## Cut list
 
 If a milestone slips, drop in this order:
-1. Could items (U9, the ablation run, Ollama explanations)
+1. Could items (U9, the ablation run, Ollama explanations), and self-learning from its end: Meko's Self-learning, the rule boosts, then sequence patterns
 2. Replay (U6)
 3. Public static demo (U7). Record the video from a local run instead.
 4. Case notes (L5, U8)
@@ -203,7 +214,7 @@ Never cut any of these. They are what the judges score:
 | 0:20–0:50 | **Setup:** four agents and one shared memory in Meko; the two datapacks in the portal |
 | 0:50–2:20 | **Live catch (s2):** support call with a weak check → reset. The step-up goes to the real owner's phone, so the caller can't pass, and the ₹1,80,000 transfer never happens. Signals light up across agents. |
 | 2:20–3:05 | **Why:** open the alert, walk through the reason and the playbook passage, jump to the Meko trace |
-| 3:05–3:50 | **Memory pays off:** approve the s1 pattern; a week later s5 is stopped at the login, citing it |
+| 3:05–3:50 | **Memory pays off:** s1's failed code approves its pattern; a week later s5 is stopped at the login, citing it, and that proves the pattern |
 | 3:50–4:30 | **Numbers:** Meko ON vs OFF on held-out seeds: prevented, caught early |
 | 4:30–4:40 | **Close:** repo and demo links |
 

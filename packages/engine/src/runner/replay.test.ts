@@ -223,7 +223,8 @@ test("ON (dry), learning: a case closes at a stop on a successful login or a pay
     "no case closes on a failed login");
   assert.equal(new Set(record.cases!.map((c) => c.accountId)).size, record.cases!.length, "one case per account");
   for (const c of record.cases!) {
-    assert.deepEqual([c.versions.draft.length, c.versions.report.length], [c.status === "draft" ? 1 : 2, 1], c.accountId);
+    const versions = 1 + (c.status === "approved" ? 1 : 0) + (c.provenBy ? 1 : 0);
+    assert.deepEqual([c.versions.draft.length, c.versions.report.length], [versions, 1], `${c.accountId}: a version for each change (L2)`);
     const draft = JSON.parse(dry.artifacts.get(c.versions.draft[0]!)!.text);
     assert.deepEqual([draft.status, draft.pattern.keys, draft.wouldHaveMatched], ["draft", c.keys, c.wouldHaveMatched]);
     assert.ok(dry.artifacts.get(c.versions.report[0]!)!.text.startsWith(`# ${c.title}\n`));
@@ -231,19 +232,20 @@ test("ON (dry), learning: a case closes at a stop on a successful login or a pay
   assert.equal((await run()).cases, undefined, "OFF never learns");
 });
 
-test("ON (dry), learning: a day after a case closes, a confirmed attack's pattern is approved and promoted, and other drafts are rejected (L3, L4)", async () => {
+test("ON (dry), learning: a failed code or a reported loss approves a case's pattern at its close, and every other draft waits for a person (L3, L4)", async () => {
   const record = await onDry();
   const label = new Map(labels.map((l) => [l.eventId, l]));
-  const DAY_MS = 24 * 60 * 60_000;
   const withStatus = (status: string) => record.cases!.filter((c) => c.status === status).map((c) => label.get(c.closedBy)?.chainId ?? "legit");
-  assert.deepEqual(withStatus("approved"), ["s1", "s2", "s3", "s4-2", "s4-1", "s5"]);
-  assert.deepEqual(withStatus("rejected"), ["legit", "legit"], "not confirmed attacks");
-  assert.deepEqual(withStatus("draft"), ["legit"], "its review would fall after the stream ends, so it waits for a person");
-  for (const c of record.cases!.filter((x) => x.status !== "draft")) {
-    assert.equal(c.review!.at, new Date(Date.parse(c.closedAt) + DAY_MS).toISOString());
-    const latest = JSON.parse(dry.artifacts.get(c.versions.draft[1]!)!.text);
-    assert.deepEqual([latest.status, latest.review], [c.status, c.review], "each review adds a version of the draft (L2)");
+  assert.deepEqual(withStatus("approved"), ["s1", "s4-2", "s4-1", "s5"]);
+  assert.deepEqual(withStatus("draft"), ["s2", "s3", "legit", "legit", "legit"], "a BLOCK alone confirms nothing: three of these five blocked a customer");
+  assert.deepEqual(withStatus("rejected"), []);
+  for (const c of record.cases!.filter((x) => x.status === "approved")) {
+    assert.deepEqual([c.review!.at, c.review!.by], [c.closedAt, "Tripwire"]);
+    assert.equal(c.review!.reason, `from evidence: ${c.reason === "money lost" ? `loss reported for ${c.closedBy}` : `code failed at ${c.closedBy}`}`);
+    const latest = JSON.parse(dry.artifacts.get(c.versions.draft.at(-1)!)!.text);
+    assert.deepEqual([latest.status, latest.review, latest.standing, latest.provenBy], [c.status, c.review, c.standing, c.provenBy], "the latest version says where it stands (L2, L6)");
   }
+  assert.ok(record.cases!.filter((c) => c.status === "draft").every((c) => c.waits && !c.review && !c.standing));
   // G3: every promoted pattern has its approval, an approved case, and is linked to that case's approval conversation.
   const approved = record.cases!.filter((c) => c.status === "approved");
   assert.deepEqual(new Set(dry.promoted.keys()), new Set(approved.map((c) => c.review!.memoryId)));
@@ -258,13 +260,15 @@ test("ON (dry), learning: a day after a case closes, a confirmed attack's patter
   assert.ok(approved[0]!.review!.at < s5Login.ts, "s1's pattern is promoted before s5's login");
 });
 
-test("ON (dry), learning: s5 is stopped at its login by a BLOCK on a pattern_match signal naming s1's pattern; no other login matches (A6)", async () => {
+test("ON (dry), learning: s5 is stopped at its login by a code it fails, on a match of s1's pattern, which that proves; no other login matches (A6, L6)", async () => {
   const record = await onDry();
   const label = new Map(labels.map((l) => [l.eventId, l]));
   const s1 = record.cases!.find((c) => label.get(c.closedBy)?.chainId === "s1")!;
   const s5Login = victimEvents("s5", 2)[0]!;
   const d = record.decisions.find((x) => x.eventId === s5Login)!;
-  assert.deepEqual([d.action, d.outcome, d.signalsUsed.includes(`${s5Login}/device.pattern-match`)], ["BLOCK", "blocked", true]);
+  assert.deepEqual([d.action, d.outcome, d.risk, d.rulesApplied.at(-1)], ["STEP_UP", "failed", 0.94, "policy.probation-cap"]);
+  assert.ok(d.signalsUsed.includes(`${s5Login}/device.pattern-probation`));
+  assert.deepEqual([s1.standing, s1.provenBy], ["proven", s5Login]);
   const signal = record.signals.find((s) => s.eventId === s5Login && s.type === "pattern_match")!;
   assert.deepEqual([signal.agent, signal.score], ["device", 0.9]);
   assert.ok(signal.evidence.includes(`case ${s1.accountId} (memory ${s1.review!.memoryId})`), signal.evidence);
@@ -278,7 +282,7 @@ test("ON (dry), learning: s5 is stopped at its login by a BLOCK on a pattern_mat
     assert.ok(e.kind === "login" && e.success && record.findings.some((f) => f.eventId === r.eventId && f.ruleId === "device.rare-ua"), r.eventId);
     assert.equal(r.datapack, "dry-patterns");
   }
-  assert.equal(record.decisions.filter((x) => x.signalsUsed.some((s) => s.endsWith("/device.pattern-match"))).length, 1);
+  assert.equal(record.decisions.filter((x) => x.signalsUsed.some((s) => /\/device\.pattern-(match|probation)$/.test(s))).length, 1);
 });
 
 test("a payout stopped at its step-up doesn't become the owner's last location (review finding 2)", async () => {

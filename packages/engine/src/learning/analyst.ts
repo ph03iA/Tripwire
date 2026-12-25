@@ -5,8 +5,8 @@ import { clientText } from "../agents/types.js";
 
 /**
  * The analyst agent (PRD L1): when a case closes, it picks the indicators that define a pattern from those code
- * measured, and writes the incident report. Code accepts only measured indicators, and a person approves the pattern
- * before any agent uses it (L3). It never sees labels (R3): a case closes on a stop, or when the world reports the loss.
+ * measured, and writes the incident report. Code accepts only measured indicators, and evidence or a person approves the
+ * pattern before any agent uses it (L3). It never sees labels (R3): a case closes on a stop, or when the world reports the loss.
  */
 export type CaseFacts = { accountId: string; closedBy: string; closedAt: string; reason: "stopped" | "money lost"; indicators: Indicators };
 /** A candidate pattern: the indicators that define it, a one-line title, and the incident report. */
@@ -57,7 +57,7 @@ export function analystPrompt(c: CaseFacts): Prompt {
     "- keys: the indicators that define the pattern, only from those listed. Pick what sets this case apart from customers' everyday activity: a common browser string or a payee the customer paid before doesn't.",
     "- title: one line that names the pattern.",
     "- report: a short incident report a fraud analyst can check against the indicators: what happened, in order, and why the keys you picked define the pattern.",
-    "A person approves or rejects the pattern before any agent uses it.",
+    "No agent uses the pattern until an outcome that confirms the attack, or a person, approves it.",
   ].join("\n");
   const user = [`Case ${c.accountId}, closed at ${c.closedAt} by ${c.closedBy} (${c.reason}). Indicators:`, ...factLines(c.indicators)].join("\n");
   const schema = {

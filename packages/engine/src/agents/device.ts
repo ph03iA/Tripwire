@@ -60,6 +60,12 @@ const newDeviceAroundReset: Rule = {
   },
 };
 
+/**
+ * A6: the device agent's match of a learned pattern, which needs the run's approved patterns, so the runner makes it
+ * (runner/cases.ts). A pattern still on probation has its own rule: on its own it can't lead to a BLOCK (L6).
+ */
+export const PATTERN_RULE = { proven: "device.pattern-match", probation: "device.pattern-probation" } as const;
+
 export const deviceAgent: Agent = {
   name: "device",
   sees: "every event that has device fields: logins, resets, account changes and transactions",

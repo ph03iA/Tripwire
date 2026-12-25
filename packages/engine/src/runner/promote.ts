@@ -40,7 +40,7 @@ export async function approvePattern(mcp: Mcp, o: { datapackId: string; runId: s
  */
 export async function reviewDraft(record: RunRecord, accountId: string, verdict: ReviewVerdict, mcp: Mcp, wait?: Wait): Promise<string> {
   const { k, conversationId, datapack, datapackId } = caseIn(record, accountId);
-  if (k.status !== "draft") return `case ${accountId} was already ${k.status} by the ${k.review?.by}, so nothing changed`;
+  if (k.status !== "draft") return `case ${accountId} was already ${k.status}, by ${k.review?.by}, so nothing changed`;
   await reviewCase(k, verdict, {
     approve: (acc, text) => approvePattern(mcp, { datapackId, runId: record.runId, accountId: acc, text, wait }),
     file: (_acc, filename, contentType, text) => putArtifact(mcp, { datapackId, conversationId, filename, contentType, text }),

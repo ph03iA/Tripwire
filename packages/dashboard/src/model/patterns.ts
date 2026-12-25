@@ -1,4 +1,5 @@
 import type { Case, Decision, Retrieval, RunRecord, TripwireEvent } from "../engine";
+import { sentence } from "./format";
 import { decoysOf, type Decoys } from "./repeat";
 import type { RunIndex } from "./run";
 
@@ -20,6 +21,22 @@ export const INDICATOR: Record<Case["keys"][number], (k: Case) => string> = {
   payees: (k) => `${k.indicators.payees.length} payee${k.indicators.payees.length === 1 ? "" : "s"}`,
   sequence: (k) => k.indicators.sequence.join(" → "),
 };
+
+export const approver = (k: Case) => sentence(k.review?.by ?? "a person");
+/** The outcome Tripwire approved a pattern on (L3), to follow "approved". A person's approval has none: their reason is their own. */
+export const onEvidence = (k: Case) => (k.review?.by === "Tripwire" && k.review.reason ? `, ${k.review.reason}` : "");
+
+/** Where an approved pattern stands (L6), and the login that settled it. None in a record from before patterns had a standing. */
+export function standingOf(k: Case): { word: string; note: string; eventId?: string } | undefined {
+  if (!k.standing) return undefined;
+  const says = {
+    probation: { word: "On probation", note: "a match asks for a code, and can't block until one fails it" },
+    proven: { word: "Proven", note: k.provenBy ? "a login it matched failed the code, so its matches block" : "a person approved it, so its matches block" },
+    retired: { word: "Retired", note: "the owner of a login it matched passed the code, so it matches nothing now" },
+  }[k.standing];
+  const eventId = k.retiredBy ?? k.provenBy;
+  return { ...says, ...(eventId ? { eventId } : {}) };
+}
 
 /** The cases in the order they closed. None for a run that doesn't learn. */
 export function patternBook(run: RunIndex): PatternBook | undefined {

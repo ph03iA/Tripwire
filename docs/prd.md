@@ -9,7 +9,7 @@
 
 ## 1. Summary
 
-Tripwire stops account takeovers in a payments app before money leaves. Four detection agents (login, device, transaction, support) each watch their own events and share risk signals through one Meko datapack. A decision agent reads those shared signals and returns ALLOW, STEP-UP or BLOCK. When an attack is confirmed, its pattern becomes a human-approved Meko learning, so the next attacker using the same playbook is stopped earlier. Every decision comes with a plain-English reason and a Meko trace.
+Tripwire stops account takeovers in a payments app before money leaves. Four detection agents (login, device, transaction, support) each watch their own events and share risk signals through one Meko datapack. A decision agent reads those shared signals and returns ALLOW, STEP-UP or BLOCK. When an attack is confirmed, by a failed code, a reported loss or an analyst, its pattern becomes a Meko learning, so the next attacker using the same playbook is stopped earlier. Every decision comes with a plain-English reason and a Meko trace.
 
 ### Challenge coverage
 
@@ -19,7 +19,7 @@ Every item in the official Challenge 03 brief, and where this PRD covers it.
 | --- | --- |
 | **Objective:** share signals: login, device, transaction and support agents write to and read from shared memory | A1–A7 |
 | **Objective:** connect the dots before the takeover completes | C1–C2; scenarios s1, s2, s4 |
-| **Objective:** remember past attacks | L1–L4; scenario s5 |
+| **Objective:** remember past attacks | L1–L4, L6; scenario s5 |
 | **Objective:** explain every block, step-up and allow through traces | C3–C5, U3, DOC2 |
 | **Meko:** collective memory, signals immediately available to the other agents | A5, A7 |
 | **Meko:** hybrid retrieval for similar past patterns | A6 |
@@ -34,7 +34,7 @@ Every item in the official Challenge 03 brief, and where this PRD covers it.
 | **Encouraged:** the same agents without shared memory, for comparison | R4, §8 |
 | **Suggested area:** cross-channel takeover (login + support + payment) | s2 |
 | **Suggested area:** fraud rings across accounts | s4 |
-| **Suggested area:** adaptive step-up | C2: a pattern match escalates; a known device plus travel caps at STEP-UP |
+| **Suggested area:** adaptive step-up | C2, L6: a pattern match escalates, to a code while the pattern is on probation and to a block once it's proven; a known device plus travel caps at STEP-UP |
 | **Suggested area:** analyst copilot that explains each alert | U3 alert view; Meko portal chat for questions; a local-model copilot is a Could |
 
 ## 2. Problem
@@ -51,7 +51,7 @@ Who has this problem: fraud and risk teams at payment apps, wallets and neobanks
 | --- | --- | --- |
 | G1 | Stop takeovers before money leaves | Chains stopped, steps early, ₹ loss prevented |
 | G2 | Connect signals across agents as they happen | ON vs OFF gap on the cross-agent scenarios (s2, s4) |
-| G3 | Remember attackers, with a human in control | With the rules alone, s5 stopped earlier than s1; every learning has an approval. The AI agents stop both at the login without any learning (M2.5), so there a pattern adds the cited reason. |
+| G3 | Remember attackers, and learn only from confirmed attacks | With the rules alone, s5 stopped earlier than s1; every learning names the outcome or the person that approved it. The AI agents stop both at the login without any learning (M2.5), so there a pattern adds the cited reason. |
 | G4 | Explain every decision | Anyone can explain a decision from the alert view in under 2 minutes |
 | G5 | Prove the value of shared memory | Meko ON vs OFF on the same held-out streams |
 | G6 | Cost nothing to run | Meko Free plan, free tiers of Gemini and Groq, no paid APIs |
@@ -94,7 +94,7 @@ The theme asks for agents, so the detection and decision agents are AI agents. R
 | --- | --- | --- | --- |
 | S1 | As an analyst, I watch events stream in and see an attack light up signals from several agents | s2 is stopped before its ₹1,80,000 transfer, live in the feed | Must |
 | S2 | As an analyst, I open an alert and see why it fired | One screen shows the decision, each agent's signal with time and evidence, matched patterns, rules with a quoted playbook passage, and a link to the Meko trace | Must |
-| S3 | As an analyst, I review the pattern drafted from a stopped attack and approve it | The approved pattern appears in the patterns library and in Meko Collective Memory | Must |
+| S3 | As an analyst, I review the patterns no outcome has confirmed, and approve or reject them | The approved pattern appears in the patterns library and in Meko Collective Memory | Must |
 | S4 | As a risk lead, I see the same attacker stopped earlier the second time | s5 is stopped at an earlier step than s1, and its trace cites the learned pattern | Must |
 | S5 | As a risk lead, I compare Meko ON and OFF | Metrics page shows both runs side by side | Must |
 | S6 | As a travelling customer, I get a check instead of a block | The s6 traveler gets STEP-UP, passes it, and is never BLOCKed | Must |
@@ -111,7 +111,7 @@ Generator ──► Runner ──► Detection agents ──► Decision agent �
                             + Meko recall        in Meko                 │
                                  ▲                                       ▼
                                  └── approved patterns ◄── Analyst agent drafts pattern + report
-                                     (Meko learnings)      ◄── human approves
+                                     (Meko learnings)      ◄── an outcome or a person approves
 ```
 
 1. The generator writes a seeded stream and separate ground-truth labels (done).
@@ -119,7 +119,7 @@ Generator ──► Runner ──► Detection agents ──► Decision agent �
 3. Each event goes to the agent that owns it. The agent scores it with its rules and Postgres counts. If the event looks suspicious, the agent recalls related signals and approved patterns from Meko. It writes a risk signal to Meko when the score is high enough.
 4. The decision agent runs on sensitive events and high-risk signals. It gathers the signals, patterns and policy, computes risk, decides, and saves the decision with its reasoning as a Meko trace.
 5. The runner applies the outcome and tracks account state.
-6. When a case closes, the analyst agent drafts a candidate pattern and an incident report. A human approves the pattern, and Meko promotes it to a learning.
+6. When a case closes, the analyst agent drafts a candidate pattern and an incident report. A failed code or a reported loss approves the pattern, on probation (L6); without one, a person does. Meko promotes an approved pattern to a learning.
 7. The dashboard shows all of it, played back from a recorded run.
 
 ## 6. Functional requirements
@@ -150,7 +150,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | A3 | **Transaction agent** (`transaction`): card testing (burst of tiny charges across merchants), high-value transfer to a new payee, payout to a new bank account, amount far above the account's history | M |
 | A4 | **Support agent** (`support_contact`, `account_change`): weak identity check on a reset or email change, caller phone or location that doesn't match the account profile, sensitive change soon after a new-device login | M |
 | A5 | Scores come from documented rules. The same thresholds live in code and in the knowledge base (`risk-rules.md`). A signal is written to Meko only when its score is ≥ 0.4, as one line of text naming the entities, plus metadata. A model's signal goes under its own conversation, which recall doesn't search: beside the rule signals, model signals took over 90% of the results (M3). | M |
-| A6 | When its own score is ≥ 0.2, an agent that has a rule reading recalled signals (today, the support agent) recalls shared rule signals for the same account, device, IP or payee, using Meko's hybrid (semantic + keyword) search. A retrieved signal counts only if it names the same account, device, IP or payee and falls inside the 72-hour window. At a successful login on a rare browser string (its 0.2), the device agent recalls approved patterns with `knowledgebase_search` (K3). A pattern match counts only on indicators visible at that event, and adds a `pattern_match` signal that names the pattern. | M |
+| A6 | When its own score is ≥ 0.2, an agent that has a rule reading recalled signals (today, the support agent) recalls shared rule signals for the same account, device, IP or payee, using Meko's hybrid (semantic + keyword) search. A retrieved signal counts only if it names the same account, device, IP or payee and falls inside the 72-hour window. At a successful login on a rare browser string (its 0.2), the device agent recalls approved patterns with `knowledgebase_search` (K3). A pattern match counts only on indicators visible at that event, and adds a `pattern_match` signal that names the pattern. A retired pattern matches nothing (L6). | M |
 | A7 | Signals are immediately available: a signal one agent writes must be retrievable by the others before the next event that depends on it, including events on other accounts that share its device or payee. K1 tests this end to end with an expected memory ID and a time limit. In ON mode the runner waits up to that limit and records a timeout as an outcome. | M |
 
 ### Decision agent
@@ -158,7 +158,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | ID | Requirement | Pri |
 | --- | --- | --- |
 | C1 | Runs on every sensitive event (credential or payout change: email, phone, password, payout method or 2FA; password reset, transfer, payout, card charge ≥ ₹10,000) and on any new signal ≥ 0.7. All other events are allowed without review, each with a one-line reason. | M |
-| C2 | Risk = noisy-OR of the strongest signal of each type in the last 72 hours. Policy: risk ≥ 0.8 is BLOCK, 0.5–0.8 is STEP-UP, anything lower is ALLOW. A known device plus travel alone is capped at STEP-UP. With the AI agents, the decision agent's model estimates the risk and decides, within the guardrails above. The policy text lives in the knowledge base (`step-up-policy.md`) and is mirrored in code. | M |
+| C2 | Risk = noisy-OR of the strongest signal of each type in the last 72 hours. Policy: risk ≥ 0.8 is BLOCK, 0.5–0.8 is STEP-UP, anything lower is ALLOW. A known device plus travel alone is capped at STEP-UP, and so is a BLOCK that needs a pattern on probation (L6). With the AI agents, the decision agent's model estimates the risk and decides, within the guardrails above. The policy text lives in the knowledge base (`step-up-policy.md`) and is mirrored in code. | M |
 | C3 | Decision record: action, risk, signals used, patterns matched, rules applied, quoted passages from the matching fraud playbook and from the step-up policy (with document IDs), plain-English reason, latency. It also holds a retrieval record for every Meko search any agent made for this event: tool, datapack, query, returned IDs, used IDs, errors. | M |
 | C4 | Trace: one Meko conversation per case. Every STEP-UP and every BLOCK gets its own `conversation_add_message`, with the decision record as output plus `reasoning` and `plan`. The decision agent's searches pass the case's `conversation_id`, so the portal can show them under it (K11). The record lists every search either way. The dashboard links to the trace. | M |
 | C5 | Allow ledger: one trace turn per simulated day lists every ALLOW, reviewed or not, by event ID, with its reason, the signals behind it and any searches made for it. Every ALLOW is therefore explained in a Meko trace without a turn of its own. | M |
@@ -169,7 +169,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | --- | --- | --- |
 | R1 | Replays events in time order, as fast as it can, for metrics. The demo plays a recorded run back in the dashboard, at 1 simulated hour to 1 day a second: the run's real decisions, no Meko calls, and the same in the static demo. | M |
 | R2 | Stops are final for the attacker. After a BLOCK or a failed STEP-UP on an account, later events from the device that triggered it are denied on every account for the rest of the run. Payments and credential changes on the account from any device not in its profile or verified history, which means devices that passed a step-up on the account, get a STEP-UP first, so an owner on a new phone isn't turned away. The owner passes, and the device joins the verified history. An attacker fails, which is a stop, and the event is denied. Each denied event is logged with the rule that denied it. A denied event is never scored or stored: the app turns it away at the door. An event stopped by its own decision stays on record as an attempt, but never counts as account history: not as a location, a device that got in, an amount paid, or a reset. | M |
-| R3 | The runner is the world simulator. It decides OTP outcomes from the labels (the real owner passes; an attacker fails unless the scenario gave them the phone) and writes a `step_up_result` event. Agents never read labels, scenario IDs or steps. | M |
+| R3 | The runner is the world simulator. It decides OTP outcomes from the labels (the real owner passes; an attacker fails unless the scenario gave them the phone) and writes a `step_up_result` event, and it reports a takeover's payment as lost a simulated day later. Neither the agents nor the learning loop read labels, scenario IDs or steps. | M |
 | R4 | `--meko on\|off`. OFF means no Meko at all: each decision sees only the owning agent's own signals, with no knowledge base and no learnings. Rules and thresholds stay the same. | M |
 | R5 | Run isolation. Each ON run starts with an empty `signals` datapack. Each evaluation run also starts with zero learned patterns. Promoted patterns can't be deleted through the API (K7), so each evaluation run gets a fresh `patterns` datapack. A probe search before the run must return no learned pattern. | M |
 | R6 | Each run is saved to `runs/<id>.json`: signals, decisions, cases, patterns, metrics, Meko call counts | M |
@@ -182,9 +182,10 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | --- | --- | --- |
 | L1 | When a case closes (stopped, or money lost), the analyst agent extracts the indicators the case shares and drafts a candidate pattern | M |
 | L2 | The candidate pattern and the incident report are saved as Meko artifacts, not memories, so nothing unconfirmed enters memory. Each review adds a new version. Artifacts are fetched by content hash, so each case keeps its own list of version hashes. | M |
-| L3 | Approve or reject in the dashboard. Batch runs approve confirmed attacks automatically 24 simulated hours after the case closes, standing in for an analyst who checked the case, unless the pattern would have matched a legit login; they reject every other draft. A person reviews a draft a run left on the dashboard's patterns page, or with `npm run approve`. Only a live learning run's drafts can be reviewed, because a review changes Meko. | M |
+| L3 | A pattern is approved by evidence or by a person. **Evidence:** the case closed on a failed code or on a loss the customer reported. Tripwire then approves its pattern at once, on probation (L6), unless the pattern would have matched a login whose owner passed a code. **A person:** a BLOCK gets no answer back, so nothing confirms its case, and the draft waits. A person approves or rejects it on the dashboard's patterns page, or with `npm run approve`. Only a live learning run's drafts can be reviewed that way, because a review changes Meko. Learning uses only what the app would see for itself, never a label (R3). | M |
 | L4 | Approving creates an approval conversation in `patterns`, saves the pattern with `memory_add` linked to it, then promotes it with `memory_promote` (MCP's form of `POST /promote-memories`). Success is confirmed by finding the ID in the promoted list. Retries are bounded, and approving an already-promoted pattern does nothing. Rejecting only marks the draft rejected. Agents therefore only ever retrieve approved patterns. | M |
 | L5 | Analyst case notes saved as conversation turns on the case. Depends on K6: what Meko extracts from them. | S |
+| L6 | An approved pattern has a standing, which later codes change. **On probation** (approved by evidence), a match can ask for a code but can't block: a BLOCK needs the other signals to reach 0.8 without it. **Proven** (the code failed at a login it matched, or a person approved it), a match can block. **Retired** (the owner passed the code at a login it matched), it matches nothing, and its earlier matches stop counting. Meko can't delete a promoted pattern (K7), so the standing is kept in the case and in new versions of the draft artifact, never in a memory (R8). | M |
 
 ### Dashboard
 
@@ -207,7 +208,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | --- | --- | --- |
 | DOC1 | README: problem, architecture diagram, how Meko is used, results table, setup | M |
 | DOC2 | At least 4 trace walkthroughs: s2 stopped at the reset, s5 pattern reuse, s6 STEP-UP then ALLOW, and one routine ALLOW from the ledger. One of them shows a fraud-playbook passage with its document ID. | M |
-| DOC3 | Methodology: ON/OFF definition, held-out seeds, simulated approval, limits | M |
+| DOC3 | Methodology: ON/OFF definition, held-out seeds, how patterns are approved, limits | M |
 | DOC4 | Demo video under 5 minutes | M |
 
 ## 7. How Meko is used
@@ -217,7 +218,7 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 | Meko part | Use in Tripwire | Calls |
 | --- | --- | --- |
 | Memory | Risk signals shared across agents | `memory_add`, `memory_search`, `memory_delete_all` (run reset and hygiene) |
-| Learnings | Patterns a human approved, promoted to Collective Memory | `memory_add` in `patterns` on approval, then `memory_promote` |
+| Learnings | Patterns approved by evidence or by a person (L3), promoted to Collective Memory | `memory_add` in `patterns` on approval, then `memory_promote` |
 | Knowledge base | Fraud playbooks (the matching one quoted in each decision), risk rules, step-up policy, approved patterns | REST upload, `knowledgebase_search`, `context_search` |
 | Conversations | One case file per alert: decisions and analyst notes | `conversation_create`, `conversation_add_message` |
 | Decision traces | `reasoning` and `plan` on every STEP-UP and BLOCK, searches attributed to the case, and a daily allow ledger that explains every ALLOW | `conversation_add_message`, `conversation_id` on searches |
@@ -242,11 +243,12 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 - Tune rules and thresholds on seed 42 only.
 - Report on held-out seeds 101–105: one OFF run and one ON run each.
 - Re-run one ON seed to confirm results are stable, if the quota allows.
-- Each run record names the commit it ran on, so the held-out runs show they ran on frozen code. Before the live batch, the held-out seeds ran dry once, only to measure the quota it needs; no rule changed after (2026-12-06).
-- Analyst approval is simulated in batch runs (L3).
+- Each run record names the commit it ran on, so the held-out runs show they ran on frozen code. Before the live batch, the held-out seeds run dry only to count: on 2026-12-06 to measure the quota it needs, and since 2026-12-25 before and after each part of the self-learning work. Nothing is tuned on them (D5).
+- A batch run learns only from the outcomes it sees (L3, L6), and leaves the drafts nothing confirmed. Until 2026-12-25 a stand-in for an analyst approved them from the labels.
 - The live evaluation runs happen when the owner says, from the 2,688 memory searches left on 2026-12-06: no new quota comes before the hackathon ends.
 - Dropped for quota (2026-12-06): one "ON without learnings" run on a held-out seed, which would have separated the effect of shared signals from learned patterns (a Could), and the AI agents' live learning run of seed 42.
 - Limitation: the scenario structure is fixed. Seeds vary timing, amounts, entities and background traffic.
+- Limitation: codes never lie here. Owners always pass and attackers always fail, so one code is enough to confirm an attack, or to prove or retire a pattern. Real customers mistype codes, and some attackers get hold of them, so real traffic needs more than one.
 
 **Targets** (Meko ON, held-out seeds). Actual numbers are reported whether or not they meet these:
 - At least 8 of 9 chains prevented, and OFF prevents fewer.
@@ -317,7 +319,7 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 | --- | --- |
 | Signal | One agent's risk judgment about one event, with a score from 0 to 1 and the entities involved |
 | Pattern | A description of an attacker's tactics drafted from a closed case |
-| Learning | A pattern a human approved, promoted to Meko Collective Memory |
+| Learning | An approved pattern (L3), promoted to Meko Collective Memory |
 | Case | Everything about one alert on one account; one Meko conversation |
 | Chain | The planted attack steps against one victim account |
 | Phase | One stage of a chain: probing, account access, credential change, cash-out. Several events can share a phase. |

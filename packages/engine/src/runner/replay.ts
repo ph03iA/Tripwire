@@ -173,8 +173,8 @@ function casesFor(w: World, meko: MekoRun | undefined, ai: AiRun | undefined): C
   const known = { share: w.ctx.uaShare, device: (acc: string, dev: string) => w.ctx.profile(acc)?.knownDevices.some((d) => d.id === dev) === true };
   const approve = (accountId: string, text: string) =>
     approvePattern(meko.mcp, { datapackId: meko.datapacks.patterns, runId: w.record.runId, accountId, text, wait: meko.wait });
-  const tracker = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: w.trace.artifact, approve, search: w.trace.patterns, label: w.label, known,
-    progress: meko.progress });
+  const tracker = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: w.trace.artifact, approve, search: w.trace.patterns, known,
+    code: (id) => codeAnswer(w.record, id), reportsLoss: (e) => w.label(e.id).takeoverStep === true, progress: meko.progress });
   w.record.cases = tracker.cases;
   return tracker;
 }
@@ -378,7 +378,7 @@ function guardrailOn(want: Action, v: Verdict): Pick<How, "guardrails"> {
  */
 async function decisionSignals(e: TripwireEvent, owner: AgentName, visible: RiskSignal[], batchAdded: RiskSignal[], w: World): Promise<RiskSignal[]> {
   const fresh = batchAdded.filter((s) => s.eventId !== e.id && isRelevant(s, e) && w.signals.sees(owner, s));
-  const all = [...(await w.signals.forDecision(owner, e)), ...visible, ...fresh];
+  const all = [...(await w.signals.forDecision(owner, e)), ...visible, ...fresh].filter(w.cases.counts);
   return [...new Map(all.map((s) => [`${s.eventId}/${s.ruleId}`, s])).values()]; // OFF mode's own store already holds the fresh ones
 }
 
@@ -412,15 +412,18 @@ async function settle(e: TripwireEvent, action: Action, w: World): Promise<Outco
  * device on the account (R2). One code per event: a STEP-UP on an event that passed its code at the door is answered by it.
  */
 async function sendCode(e: TripwireEvent, w: World): Promise<boolean> {
-  const id = `${e.id}-otp`;
-  const sent = w.record.stepUps.find((s) => s.id === id);
-  if (sent) return sent.passed;
-  const result: StepUpResultEvent = { id, ts: e.ts, accountId: e.accountId, kind: "step_up_result", passed: otpPasses(w.label(e.id)) };
+  const sent = codeAnswer(w.record, e.id);
+  if (sent !== undefined) return sent;
+  const result: StepUpResultEvent = { id: codeId(e.id), ts: e.ts, accountId: e.accountId, kind: "step_up_result", passed: otpPasses(w.label(e.id)) };
   await w.store.insert(result, w.seq++);
   w.record.stepUps.push(result);
   if (result.passed) w.locks.verify(e);
   return result.passed;
 }
+
+const codeId = (eventId: string) => `${eventId}-otp`;
+/** Whether an event's one-time code was passed, if it got one. */
+const codeAnswer = (record: RunRecord, eventId: string) => record.stepUps.find((s) => s.id === codeId(eventId))?.passed;
 
 /** A stopped event never went through: its device is locked out (R2), and history no longer counts it as done. */
 async function stop(e: TripwireEvent, w: World, outcome: "blocked" | "failed"): Promise<Outcome> {

@@ -85,7 +85,7 @@ test("L3: a person approves a live learning run's draft from the dashboard: prom
   assert.deepEqual([used.connects, used.logged.length, used.logged[0]!.memory_promote], [1, 1, 1]);
 
   const again = await app.request("/api/runs/42-on-live/cases/acc_1/review", post({ approve: false }));
-  assert.equal((await again.json() as ReviewAnswer).message, "case acc_1 was already approved by the person (dashboard), so nothing changed");
+  assert.equal((await again.json() as ReviewAnswer).message, "case acc_1 was already approved, by person (dashboard), so nothing changed");
   assert.equal(used.logged.length, 1, "no Meko call, so nothing to log");
 });
 
