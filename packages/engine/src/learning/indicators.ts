@@ -21,7 +21,7 @@ export type Pattern = { keys: IndicatorKey[]; indicators: Indicators };
 /** What the app knows besides the stored events: a browser's share of known devices, and the devices in each profile. */
 export type Known = { share(userAgent: string): number; device(accountId: string, deviceId: string): boolean };
 
-/** `seen`: every stored event so far, the closing one included. */
+/** `seen`: what `nearby` gives for the closing event, and that event itself. */
 export function measureCase(closing: TripwireEvent, seen: TripwireEvent[], known: Known): Indicators {
   const events = caseEvents(seen, closing);
   const payees = events.flatMap((e) => (e.kind === "transaction" && e.payeeId ? [{ id: e.payeeId, isNew: e.payeeIsNew === true }] : []));

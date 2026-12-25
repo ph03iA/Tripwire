@@ -3,14 +3,17 @@ import type { Db } from "../store/db.js";
 import type { RiskSignal, TripwireEvent } from "../types.js";
 import type { SignalStore } from "./local.js";
 
+/** The newest 1,000 on one thing an event shares: whoever floods an account, a device or an address can't slow down every event after it. */
+const newest = (column: string, param: string) =>
+  `(select n from signals where ${column} = ${param} and ts <= $1 and ts >= $1::timestamptz - interval '72 hours' order by ts desc limit 1000)`;
+
 /**
- * Of the signals `isRelevant` would keep, each rule's strongest 100 on the account and 100 elsewhere. A cap keeps an IP
- * address that thousands share quick to read, and counting by rule keeps an attacker from burying a strong signal under
- * weak ones.
+ * Of the signals `isRelevant` would keep, each rule's strongest 100 on the account and 100 elsewhere. Counting by rule
+ * keeps an attacker from burying a strong signal under weak ones.
  */
 const RELEVANT = `select body from (
   select n, body, row_number() over (partition by rule_id, account_id = $2 order by score desc, ts desc, event_id) as place from signals
-  where ts <= $1 and ts >= $1::timestamptz - interval '72 hours' and (account_id = $2 or device_id = $3 or ip = $4 or payee_id = $5)
+  where n in (${newest("account_id", "$2")} union ${newest("device_id", "$3")} union ${newest("ip", "$4")} union ${newest("payee_id", "$5")})
 ) relevant where place <= 100 order by n`;
 
 /** A lasting service's signals (PRD P2): every agent's, as in ON mode, read from the database its journal writes them to. */

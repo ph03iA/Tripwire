@@ -113,10 +113,12 @@ The history queries are named functions, so agents never write SQL:
 | `otherAccountsOnDevice(device, account, since)` | device: shared device |
 | `smallCharges(account, since)`: count and distinct merchants under ₹50 | txn: card testing |
 | `medianAmount(account)`: median and count of earlier transactions | txn: amount anomaly |
-| `nearby(event)`: every account's events in the hour up to it, and all of its own account's | learning: what a closed case is measured on |
+| `nearby(event)`: its account's events in the hour up to it, an earlier one from its device on the account if there is one, and that hour's failed logins with its browser string on any account | learning: what a closed case is measured on, and what a pattern is matched on |
 | `upTo(event)`: every account's events in the 30 days up to it | learning: what a new pattern would have matched |
 
 An event stopped by its own decision (a BLOCK or a failed step-up), or still waiting for its code, stays stored as an attempt, marked `refused`. The queries that ask what happened skip it: `lastActivity`, `deviceSeenOnAccount`, `medianAmount` and `resetSince`. The queries that count attempts keep it: `failedLogins`, `smallCharges` and `otherAccountsOnDevice`. Otherwise a refused payout from Bangkok would become the owner's last location.
+
+**Every read has a limit (P4),** so an attacker who floods an account or a device can't slow down every event after it. The first seven look at the newest 1,000 events on their account or device. `nearby` takes at most 5,000 failed logins, and as many of the account's own events. `upTo` takes the newest 50,000 events. No synthetic stream comes near any of them.
 
 ## 4. Detection agents (A1–A6)
 
@@ -227,7 +229,7 @@ A code nobody answers in time (`expire`) leaves its event refused. Its decision 
 - Calls are handled one at a time, in the order they came, and an event sent twice gets its recorded answer.
 - It knows only the customers it was told about (`account`), and an event on any other account is a `CallerError`.
 - When a call fails, the service drops its engine, and the next call opens a new one from the database, as a restart would.
-- It learns on its own, without Meko. Its decisions weigh the signals in its database: of those that count (72 hours, the same account, device, IP or payee), each rule's strongest 100 on the account and 100 elsewhere.
+- It learns on its own, without Meko. Its decisions weigh the signals in its database: of those that count (72 hours), the newest 1,000 on each of the account, device, IP and payee, and of those each rule's strongest 100 on the account and 100 elsewhere.
 - It runs the rules alone. The AI agents' batches live only in memory, so a restart would lose them.
 
 **The live API (P3, `live/app.ts`).** `npm run live` serves `openService` over HTTP on 127.0.0.1:8788. [The live API](live-api.md) is the guide for whoever calls it; a test sends its example and expects the replies it shows. What the guide doesn't say:

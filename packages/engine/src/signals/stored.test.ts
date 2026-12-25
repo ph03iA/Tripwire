@@ -25,6 +25,15 @@ test("P2: a decision sees every agent's signals on the account, or its device, I
   await db.close();
 });
 
+test("P4: an attacker who floods a device or an address with signals fills only its share: the newest 1,000 count, and the account's own still do", async () => {
+  const db = await openDb();
+  const known = [signal("own", 30, { accountId: "acc_1", entities: {} }), signal("payee", 31, { entities: { payeeId: "bnk_1" } })];
+  const flood = Array.from({ length: 1_500 }, (_, i) => signal(`flood${i}`, 40 + i / 100, { ruleId: `rule.${i % 20}`, entities: { ip: "1.1.1.1", deviceId: "dev_1" } }));
+  await openJournal(db).signals([...known, ...flood]);
+  assert.deepEqual(await storedSignals(db).recall("login", payment), [...known, ...flood.slice(-1_000)]);
+  await db.close();
+});
+
 test("weak signals can't bury a strong one, whoever shares the IP address", async () => {
   const db = await openDb();
   const sameIp = { entities: { ip: "1.1.1.1" } };

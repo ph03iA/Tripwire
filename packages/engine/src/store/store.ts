@@ -12,7 +12,8 @@ export type LastActivity = { ts: Date; geo: Geo };
  * Read-only questions agents ask about earlier events. The store never holds an event that hasn't been replayed yet.
  * An event its own decision stopped, or whose one-time code isn't passed yet, is still an attempt (failed logins, small
  * charges, devices shared across accounts) but doesn't count as something that happened: a location, a device that got
- * in, an amount paid, or a reset.
+ * in, an amount paid, or a reset. Each question looks at the newest 1,000 events on its account or device, so whoever
+ * floods one can't slow down every event after it.
  */
 export type History = {
   failedLogins(accountId: string, since: string): Promise<number>;
@@ -44,6 +45,8 @@ const NEARBY = `seq in (
   (select seq from events where account_id = $2 and device_id = $3 and ts < $1 limit 1) union
   (select seq from events where user_agent = $4 and kind = 'login' and not success and ts <= $1 and ts >= $1::timestamptz - interval '1 hour'
     order by ts desc limit 5000)) order by seq`;
+
+const newest = (which: string) => `(select * from events where ${which} order by ts desc, seq desc limit 1000) recent`;
 
 export type EventStore = History & PastEvents & {
   db: Db;
@@ -77,35 +80,32 @@ export async function openStore(where?: string): Promise<EventStore> {
     upTo: async (at) => (await past("ts <= $1 and ts >= $1::timestamptz - interval '30 days' order by seq desc limit 50000", [at.ts])).reverse(),
 
     failedLogins: async (accountId, since) => (await one<{ n: number }>(
-      `select count(*)::int as n from events where account_id = $1 and kind = 'login' and success = false and ts >= $2`,
-      [accountId, since])).n,
+      `select count(*)::int as n from ${newest("account_id = $1 and ts >= $2")} where kind = 'login' and success = false`, [accountId, since])).n,
 
     // Failed attempts (failed logins, declined payments) don't place the user anywhere, so they don't count as activity. By time, since a live event can come late.
     lastActivity: async (accountId) => (await db.query<LastActivity>(
-      `select ts, body->'geo' as geo from events where account_id = $1 and city is not null and not refused
+      `select ts, body->'geo' as geo from ${newest("account_id = $1")} where city is not null and not refused
          and not (kind = 'login' and success = false) and (body->>'status') is distinct from 'declined'
          order by ts desc, seq desc limit 1`, [accountId]))[0] ?? null,
 
     resetSince: (accountId, since, channel) => exists(
-      `select 1 from events where account_id = $1 and kind = 'password_reset' and ts >= $2 and not refused and ($3::text is null or channel = $3)`,
+      `select 1 from ${newest("account_id = $1 and ts >= $2")} where kind = 'password_reset' and not refused and ($3::text is null or channel = $3)`,
       [accountId, since, channel ?? null]),
 
     deviceSeenOnAccount: (accountId, deviceId) => exists(
-      `select 1 from events where account_id = $1 and device_id = $2 and not refused and not (kind = 'login' and success = false)`,
-      [accountId, deviceId]),
+      `select 1 from ${newest("account_id = $1 and device_id = $2")} where not refused and not (kind = 'login' and success = false)`, [accountId, deviceId]),
 
     otherAccountsOnDevice: async (deviceId, accountId, since) => (await one<{ n: number }>(
-      `select count(distinct account_id)::int as n from events where device_id = $1 and account_id <> $2 and ts >= $3`,
-      [deviceId, accountId, since])).n,
+      `select count(distinct account_id)::int as n from ${newest("device_id = $1 and ts >= $3")} where account_id <> $2`, [deviceId, accountId, since])).n,
 
     // A charge without a merchant still counts as a charge, but not as another merchant.
     smallCharges: (accountId, since) => one(
-      `select count(*)::int as count, coalesce(array_agg(distinct merchant_id) filter (where merchant_id is not null), '{}') as merchants from events
-         where account_id = $1 and type = 'card_charge' and amount_minor < 5000 and ts >= $2`, [accountId, since]),
+      `select count(*)::int as count, coalesce(array_agg(distinct merchant_id) filter (where merchant_id is not null), '{}') as merchants
+         from ${newest("account_id = $1 and ts >= $2")} where type = 'card_charge' and amount_minor < 5000`, [accountId, since]),
 
     medianAmount: (accountId) => one(
       `select percentile_cont(0.5) within group (order by amount_minor) as median, count(*)::int as count
-         from events where account_id = $1 and kind = 'transaction' and not refused`, [accountId]),
+         from ${newest("account_id = $1")} where kind = 'transaction' and not refused`, [accountId]),
   };
 }
 

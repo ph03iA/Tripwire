@@ -61,7 +61,7 @@ test("history queries answer from inserted events only", async () => {
   }
 });
 
-test("L1: a case is measured on its account's events, on everyone's in the hour before, and its pattern on the 30 days before, codes left out", async () => {
+test("L1: a case is measured on its account's hour and its browser's failed logins on any account, and its pattern on 30 days, codes left out", async () => {
   const store = await openStore();
   try {
     const login = (id: string, minutes: number, accountId: string, more: object = {}) =>
@@ -85,6 +85,16 @@ test("L1: a case is measured on its account's events, on everyone's in the hour 
   } finally {
     await store.close();
   }
+});
+
+test("P4: a question looks at the newest 1,000 events, so an attacker who floods an account or a device can't slow down the next one", async () => {
+  const store = await openStore();
+  await store.insert({ ...base("in", 0), ...client, kind: "login", success: true, method: "password" });
+  for (let i = 0; i < 1_100; i++) await store.insert({ ...base(`f${i}`, 1 + i / 100), ...client, accountId: i < 100 ? "acc_2" : "acc_1", kind: "login", success: false, method: "password" });
+  assert.deepEqual([await store.failedLogins("acc_1", at(0)), await store.failedLogins("acc_2", at(0))], [1_000, 100]);
+  assert.equal(await store.lastActivity("acc_1"), null, "the login before the flood is out of reach");
+  assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_1", at(0)), 0);
+  await store.close();
 });
 
 test("replayed in order, no query ever sees the event being processed or a later one", async () => {
