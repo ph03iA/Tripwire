@@ -29,9 +29,15 @@ export const MODE_NOTE: Record<RunSummary["meko"], string> = {
   on: "Meko on, live: every Meko call went to the real account",
 };
 
-/** How the run picker names a run: "Meko on, simulated · learns · rule agents · Dec 5 21:07". A run with Meko off can't learn, so it doesn't say. */
-export const runLabel = (r: Pick<RunSummary, "meko" | "learning" | "agents" | "startedAt" | "status">) =>
-  [RUN_MODE[r.meko], ...(r.meko === "off" ? [] : [r.learning ? "learns" : "no learning"]), r.agents === "llm" ? "AI agents" : "rule agents",
+/** The streams kept out of tuning, whose runs are the README's results (PRD D5): the engine's HELD_OUT, which a test compares. */
+export const HELD_OUT = [101, 102, 103, 104, 105];
+export const isHeldOut = (r: Pick<RunSummary, "seed">) => HELD_OUT.includes(r.seed);
+/**
+ * How the run picker names a run: "Meko on, simulated · learns · rule agents · Dec 5 21:07". A run with Meko off can't learn, so
+ * it doesn't say. A held-out stream's run starts with "Stream 101".
+ */
+export const runLabel = (r: Pick<RunSummary, "seed" | "meko" | "learning" | "agents" | "startedAt" | "status">) =>
+  [...(isHeldOut(r) ? [`Stream ${r.seed}`] : []), RUN_MODE[r.meko], ...(r.meko === "off" ? [] : [r.learning ? "learns" : "no learning"]), r.agents === "llm" ? "AI agents" : "rule agents",
     `${fmtDate(r.startedAt)} ${fmtClock(r.startedAt)}`, ...(r.status === "failed" ? ["failed"] : [])].join(" · ");
 export const AGENT_LABEL: Record<AgentName, string> = { login: "Login", device: "Device", txn: "Transaction", support: "Support" };
 export const AGENTS: AgentName[] = ["login", "device", "txn", "support"];
