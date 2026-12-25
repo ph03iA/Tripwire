@@ -18,21 +18,19 @@ export type Boosts = {
 /** A run that doesn't learn boosts nothing. */
 export const noBoosts: Boosts = { add: () => {}, weigh: (s) => s, undo: () => {} };
 
-/** A learning run's boosts (L7). They're held in the run and its record, and never saved as memories (R8). */
-export function ruleBoosts(progress?: (line: string) => void): Boosts & { boosts: Boost[] } {
-  const boosts: Boost[] = [];
-  const active = (ruleId: string) => boosts.find((b) => b.ruleId === ruleId && !b.undoneBy);
+/** A learning run's boosts (L7), by loss and rule. They're held in the run and its record, and never saved as memories (R8). */
+export function ruleBoosts(boosts: Map<string, Boost>, progress?: (line: string) => void): Boosts {
+  const active = (ruleId: string) => [...boosts.values()].some((b) => b.ruleId === ruleId && !b.undoneBy);
   return {
-    boosts,
     add(lossId, at, signals) {
       const saw = new Set(signals.filter((s) => !isAiSignal(s) && s.type !== "pattern_match").map((s) => s.ruleId));
       const rules = [...saw].filter((ruleId) => !active(ruleId));
-      boosts.push(...rules.map((ruleId) => ({ ruleId, lossId, at })));
+      for (const ruleId of rules) boosts.set(`${lossId}/${ruleId}`, { ruleId, lossId, at });
       progress?.(`loss reported for ${lossId}: ${rules.length ? `boosted ${rules.join(", ")}` : "no rule to boost"}`);
     },
     weigh: (s) => (active(s.ruleId) ? { ...s, score: Math.min(1, Math.round((s.score + BOOST) * 100) / 100), base: s.score } : s),
     undo(ruleIds, eventId) {
-      for (const b of boosts) if (!b.undoneBy && ruleIds.includes(b.ruleId)) b.undoneBy = eventId;
+      for (const [id, b] of boosts) if (!b.undoneBy && ruleIds.includes(b.ruleId)) boosts.set(id, { ...b, undoneBy: eventId });
       if (ruleIds.length) progress?.(`the boost of ${ruleIds.join(", ")} is undone: the code at ${eventId} was passed`);
     },
   };

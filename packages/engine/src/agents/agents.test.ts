@@ -43,7 +43,7 @@ const newDeviceSignal = (account: string, eventKind: RiskSignal["eventKind"], mi
 /** Runs each case on its own account, so cases can share one store. Checks the exact rules that fire and their scores. */
 async function check(agent: Agent, cases: Case[]) {
   for (const c of cases) {
-    for (const e of c.history ?? []) await store.insert(e, ++seq);
+    for (const e of c.history ?? []) await store.insert(e);
     const findings = await detect(agent, c.event, ctx(), async () => c.recalled ?? []);
     assert.deepEqual(Object.fromEntries(findings.map((f) => [f.ruleId, f.score])), c.expect, c.name);
   }

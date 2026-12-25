@@ -1,6 +1,6 @@
 # Taking Tripwire to production
 
-**Status:** approved on 2026-12-25. Part 1 is built; the others aren't yet.
+**Status:** approved on 2026-12-25. Parts 1 and 2 are built; the others aren't yet.
 
 It changed the PRD, which listed "production deployment or scale" as a non-goal. The parts are requirements P1–P6 there.
 
@@ -29,8 +29,9 @@ One PR each, in this order.
 - *Fixed on the way:* a payment waiting for its code was stored as if it had gone through. A replay answers every code at once, so it never mattered there. Live, a thief could have ignored the code, waited three days for the signals to expire, and paid from a device that by then looked familiar. A ₹20,000 payout got through that way in a test, and now gets a code again.
 - *Left for part 3:* a code nobody answers. Its event stays held back, but its decision gets an outcome and a trace turn only when the code expires.
 
-**2. State that survives a restart.** Events, signals, decisions, codes, locks and cases go into Postgres tables with migrations. On a laptop that's PGlite in a folder. In production it's any Postgres, through `DATABASE_URL`. This adds one dependency, `pg`.
-- *Done when:* killing the process mid-stream and restarting it ends in the same decisions as an unbroken run.
+**2. State that survives a restart.** *Built.* Events, signals, decisions, codes, locks and cases go into Postgres tables with migrations ([schema.ts](../packages/engine/src/store/schema.ts)). On a laptop that's PGlite in a folder. In production it's a Postgres server, by its URL. This adds one dependency, `pg`. Each call is one transaction, saved before it's answered, so an event is handled in full or not at all ([service.ts](../packages/engine/src/live/service.ts)).
+- *Done when:* killing the process mid-stream and restarting it ends in the same decisions as an unbroken run. It does. Seeds 42 and 101–105 were each killed 14 times on PGlite in a folder and 8 times on a Postgres 18 server. Every decision, signal, code, refusal and case came out the same as in an unbroken run, and the same as in a dry learning replay.
+- *Limits:* one process per database, connected directly rather than through a pooler. PGlite in a folder survives a killed process, but maybe not a power cut, so real data belongs on a server.
 
 **3. The live API.** `npm run live` serves:
 - `POST /v1/events`: one event in, the answer and its reasons out;

@@ -1,29 +1,10 @@
-import { PGlite } from "@electric-sql/pglite";
 import type { TripwireEvent } from "../types.js";
-
-// shortcut: PGlite in memory, one run per database; switch openStore() to a pg Pool on Meko AMP once K5 confirms the Free plan has it.
-const SCHEMA = `
-create table events (
-  seq integer primary key,
-  id text unique not null,
-  ts timestamptz not null,
-  account_id text not null,
-  kind text not null,
-  success boolean, channel text,
-  device_id text, ip text, user_agent text,
-  type text, amount_minor integer, payee_id text, payee_is_new boolean, merchant_id text,
-  city text, country text,
-  refused boolean not null default false, -- stopped by its own decision, or its code isn't passed yet: an attempt, not history
-  body jsonb not null
-);
-create index events_account_ts on events (account_id, ts);
-create index events_device_ts on events (device_id, ts);
-`;
+import { type Db, openDb } from "./db.js";
 
 /** Event fields copied into their own columns, in insert order. Anything else stays in `body`. */
 const COLUMNS = ["success", "channel", "deviceId", "ip", "userAgent", "type", "amountMinor", "payeeId", "payeeIsNew", "merchantId"] as const;
-const INSERT = `insert into events (seq, id, ts, account_id, kind, success, channel, device_id, ip, user_agent, type,
-  amount_minor, payee_id, payee_is_new, merchant_id, city, country, body) values (${Array.from({ length: 18 }, (_, i) => `$${i + 1}`)})`;
+const INSERT = `insert into events (id, ts, account_id, kind, success, channel, device_id, ip, user_agent, type,
+  amount_minor, payee_id, payee_is_new, merchant_id, city, country, findings, body) values (${Array.from({ length: 18 }, (_, i) => `$${i + 1}`)})`;
 
 export type LastActivity = { ts: Date; city: string; country: string };
 
@@ -44,24 +25,43 @@ export type History = {
   medianAmount(accountId: string): Promise<{ median: number | null; count: number }>;
 };
 
-export type EventStore = History & {
-  /** Call after the agents have seen the event, so queries only ever see strictly earlier events. */
-  insert(e: TripwireEvent, seq: number): Promise<void>;
+/** What a case and its pattern are measured on (L1): stored events, in order, without the answers to codes. */
+export type PastEvents = {
+  /** The ones with these IDs. */
+  events(ids: string[]): Promise<TripwireEvent[]>;
+  /** Everything one event is measured against: every account's events in the hour up to it, and all of its own account's. */
+  nearby(at: TripwireEvent): Promise<TripwireEvent[]>;
+  /** Every account's events up to one, as far back as a new pattern's matches are counted. */
+  upTo(at: TripwireEvent): Promise<TripwireEvent[]>;
+};
+
+export type EventStore = History & PastEvents & {
+  db: Db;
+  /** With what the agents found on it. Call after they have seen the event, so queries only ever see strictly earlier events. */
+  insert(e: TripwireEvent, findings?: object[]): Promise<void>;
   /** Whether the event is held back (PRD R2): a BLOCK or a failed code stopped it, or it's still waiting for its code. */
   setRefused(eventId: string, refused: boolean): Promise<void>;
   close(): Promise<void>;
 };
 
-export async function openStore(): Promise<EventStore> {
-  const db = await PGlite.create();
-  await db.exec(SCHEMA);
-  const one = async <T>(sql: string, params: unknown[]): Promise<T> => (await db.query<T>(sql, params)).rows[0]!;
+/** The events, and what's asked about them. `where` is as for `openDb`: without it the database is in memory, for one run. */
+export async function openStore(where?: string): Promise<EventStore> {
+  const db = await openDb(where);
+  const one = async <T>(sql: string, params: unknown[]): Promise<T> => (await db.query<T>(sql, params))[0]!;
   const exists = async (sql: string, params: unknown[]) => (await one<{ found: boolean }>(`select exists(${sql}) as found`, params)).found;
+  const past = async (which: string, params: unknown[]) =>
+    (await db.query<{ body: TripwireEvent }>(`select body from events where kind <> 'step_up_result' and ${which}`, params)).map((r) => r.body);
 
   return {
-    insert: async (e, seq) => void (await db.query(INSERT, row(e, seq))),
+    db,
+    insert: async (e, findings = []) => void (await db.query(INSERT, row(e, findings))),
     setRefused: async (eventId, refused) => void (await db.query("update events set refused = $2 where id = $1", [eventId, refused])),
     close: () => db.close(),
+
+    events: (ids) => past("id = any($1) order by seq", [ids]),
+    nearby: (at) => past("ts <= $1 and (account_id = $2 or ts >= $1::timestamptz - interval '1 hour') order by seq", [at.ts, at.accountId]),
+    // shortcut: one read of up to 50,000 events when a case closes; count a pattern's matches in SQL when a month holds more.
+    upTo: async (at) => (await past("ts <= $1 and ts >= $1::timestamptz - interval '30 days' order by seq desc limit 50000", [at.ts])).reverse(),
 
     failedLogins: async (accountId, since) => (await one<{ n: number }>(
       `select count(*)::int as n from events where account_id = $1 and kind = 'login' and success = false and ts >= $2`,
@@ -71,7 +71,7 @@ export async function openStore(): Promise<EventStore> {
     lastActivity: async (accountId) => (await db.query<LastActivity>(
       `select ts, city, country from events where account_id = $1 and city is not null and not refused
          and not (kind = 'login' and success = false) and (body->>'status') is distinct from 'declined'
-         order by seq desc limit 1`, [accountId])).rows[0] ?? null,
+         order by seq desc limit 1`, [accountId]))[0] ?? null,
 
     resetSince: (accountId, since, channel) => exists(
       `select 1 from events where account_id = $1 and kind = 'password_reset' and ts >= $2 and not refused and ($3::text is null or channel = $3)`,
@@ -96,9 +96,9 @@ export async function openStore(): Promise<EventStore> {
   };
 }
 
-function row(e: TripwireEvent, seq: number): unknown[] {
+function row(e: TripwireEvent, findings: object[]): unknown[] {
   const fields = e as unknown as Record<string, unknown>;
   const geo = "geo" in e ? e.geo : undefined; // support calls carry callerGeo, which isn't where a device is
-  return [seq, e.id, e.ts, e.accountId, e.kind, ...COLUMNS.map((k) => fields[k] ?? null), geo?.city ?? null, geo?.country ?? null,
-    JSON.stringify(e)];
+  return [e.id, e.ts, e.accountId, e.kind, ...COLUMNS.map((k) => fields[k] ?? null), geo?.city ?? null, geo?.country ?? null,
+    JSON.stringify(findings), JSON.stringify(e)];
 }

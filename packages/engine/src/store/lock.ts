@@ -9,21 +9,28 @@ type Holder = { pid: number; label: string; since: string };
  * second run would erase the first one's signals. A run on another machine isn't seen here; the R8 audit still fails a
  * run whose own signals are gone. Returns the release.
  */
-export function lockDatapack(datapackId: string, label: string, dir = tmpdir()): () => void {
-  const file = join(dir, `tripwire-on-${datapackId}.lock`);
+export const lockDatapack = (datapackId: string, label: string, dir = tmpdir()) => lockFile(join(dir, `tripwire-on-${datapackId}.lock`), label,
+  (held) => `another ON run (${held.label}, pid ${held.pid}, since ${held.since}) is using this signals datapack: one run at a time`);
+
+/** The lock files this process holds. A file can name its process ID without that: in a container, every start gets the same one. */
+const holding = new Set<string>();
+
+/** A lock file that only one running process on this machine holds. One left by a process that died is taken over. Returns the release. */
+export function lockFile(file: string, label: string, busy: (held: Holder) => string): () => void {
   const mine = JSON.stringify({ pid: process.pid, label, since: new Date().toISOString() } satisfies Holder);
   try {
     writeFileSync(file, mine, { flag: "wx" });
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
     const held = holderOf(file);
-    if (held && isRunning(held.pid)) {
-      throw new Error(`another ON run (${held.label}, pid ${held.pid}, since ${held.since}) is using this signals datapack: one run at a time`,
-        { cause: err });
-    }
+    if (held && (held.pid === process.pid ? holding.has(file) : isRunning(held.pid))) throw new Error(busy(held), { cause: err });
     writeFileSync(file, mine); // left by a run that crashed: take it over
   }
-  return () => rmSync(file, { force: true });
+  holding.add(file);
+  return () => {
+    holding.delete(file);
+    rmSync(file, { force: true });
+  };
 }
 
 function holderOf(file: string): Holder | undefined {

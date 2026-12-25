@@ -24,7 +24,7 @@ const fixture: TripwireEvent[] = [
 test("history queries answer from inserted events only", async () => {
   const store = await openStore();
   try {
-    for (const [i, e] of fixture.entries()) await store.insert(e, i);
+    for (const e of fixture) await store.insert(e);
     assert.equal(await store.failedLogins("acc_1", at(0)), 2);
     assert.equal(await store.failedLogins("acc_1", at(1)), 1);
     // The last successful activity is the reset at minute 6 in Pune; the support call has no device location.
@@ -32,9 +32,9 @@ test("history queries answer from inserted events only", async () => {
     assert.equal(await store.lastActivity("acc_9"), null);
     // A declined payment elsewhere doesn't move the customer: Delhi survives a later decline in Mumbai.
     const acc3 = { accountId: "acc_3", ...client, deviceId: "dev_c" };
-    await store.insert({ ...base("d1", 10), ...acc3, geo: { country: "IN", city: "Delhi" }, kind: "login", success: true, method: "password" }, 100);
+    await store.insert({ ...base("d1", 10), ...acc3, geo: { country: "IN", city: "Delhi" }, kind: "login", success: true, method: "password" });
     await store.insert({ ...base("d2", 11), ...acc3, geo: { country: "IN", city: "Mumbai" }, kind: "transaction", type: "card_charge",
-      amountMinor: 200, currency: "INR", merchantId: "m9", status: "declined" }, 101);
+      amountMinor: 200, currency: "INR", merchantId: "m9", status: "declined" });
     assert.equal((await store.lastActivity("acc_3"))?.city, "Delhi");
     assert.equal(await store.resetSince("acc_1", at(6)), true);
     assert.equal(await store.resetSince("acc_1", at(6), "support"), true);
@@ -47,13 +47,31 @@ test("history queries answer from inserted events only", async () => {
     assert.deepEqual(await store.smallCharges("acc_9", at(0)), { count: 0, merchants: [] });
     // A failed login doesn't count as using a device; a charge with no merchant counts as a charge, not a merchant.
     const acc5 = { accountId: "acc_5", ...client, deviceId: "dev_f" };
-    await store.insert({ ...base("f1", 20), ...acc5, kind: "login", success: false, method: "password", failureReason: "bad_password" }, 102);
+    await store.insert({ ...base("f1", 20), ...acc5, kind: "login", success: false, method: "password", failureReason: "bad_password" });
     assert.equal(await store.deviceSeenOnAccount("acc_5", "dev_f"), false);
-    await store.insert({ ...base("f2", 21), ...acc5, kind: "transaction", type: "card_charge", amountMinor: 100, currency: "INR", merchantId: "mx", status: "approved" }, 103);
-    await store.insert({ ...base("f3", 22), ...acc5, kind: "transaction", type: "card_charge", amountMinor: 100, currency: "INR", status: "approved" }, 104);
+    await store.insert({ ...base("f2", 21), ...acc5, kind: "transaction", type: "card_charge", amountMinor: 100, currency: "INR", merchantId: "mx", status: "approved" });
+    await store.insert({ ...base("f3", 22), ...acc5, kind: "transaction", type: "card_charge", amountMinor: 100, currency: "INR", status: "approved" });
     assert.deepEqual(await store.smallCharges("acc_5", at(0)), { count: 2, merchants: ["mx"] });
     assert.deepEqual(await store.medianAmount("acc_1"), { median: 900, count: 3 });
     assert.deepEqual(await store.medianAmount("acc_9"), { median: null, count: 0 });
+  } finally {
+    await store.close();
+  }
+});
+
+test("L1: a case is measured on its account's events, on everyone's in the hour before, and its pattern on the 30 days before, codes left out", async () => {
+  const store = await openStore();
+  try {
+    const login = (id: string, minutes: number, accountId: string) => ({ ...base(id, minutes), accountId, ...client, kind: "login", success: true, method: "password" }) as TripwireEvent;
+    const DAY = 24 * 60;
+    const stored = [login("old", -31 * DAY, "acc_2"), login("month", -30 * DAY, "acc_2"), login("own", -40 * DAY, "acc_1"), login("61min", -61, "acc_2"), login("hour", -60, "acc_2"),
+      login("now", 0, "acc_1"), login("later", 1, "acc_1")];
+    for (const e of stored) await store.insert(e);
+    await store.insert({ ...base("now-otp", 0), kind: "step_up_result", passed: true });
+    const ids = (events: TripwireEvent[]) => events.map((e) => e.id);
+    assert.deepEqual(ids(await store.nearby(stored[5]!)), ["own", "hour", "now"]);
+    assert.deepEqual(ids(await store.upTo(stored[5]!)), ["month", "61min", "hour", "now"]);
+    assert.deepEqual(await store.events(["now", "nobody", "old"]), [stored[0], stored[5]]);
   } finally {
     await store.close();
   }
@@ -70,7 +88,7 @@ test("replayed in order, no query ever sees the event being processed or a later
       assert.equal(await store.failedLogins(e.accountId, "2026-01-01T00:00:00Z"), expectedFailures, `at ${e.id}`);
       const last = await store.lastActivity(e.accountId);
       if (last) assert.ok(last.ts.getTime() <= Date.parse(e.ts), `at ${e.id}: saw a later event`);
-      await store.insert(e, i);
+      await store.insert(e);
     }
   } finally {
     await store.close();
@@ -82,12 +100,12 @@ test("a refused event stays an attempt, but never counts as something that happe
   try {
     const mumbai = { ...client, geo: { country: "IN", city: "Mumbai" } };
     const bangkok = { ip: "27.55.1.1", geo: { country: "TH", city: "Bangkok" }, deviceId: "dev_x", userAgent: "UA" };
-    await store.insert({ ...base("r1", 0), ...mumbai, kind: "login", success: true, method: "password" }, 0);
+    await store.insert({ ...base("r1", 0), ...mumbai, kind: "login", success: true, method: "password" });
     await store.insert({ ...base("r2", 10), ...bangkok, kind: "transaction", type: "payout", amountMinor: 6_000_000, currency: "INR", payeeId: "bnk",
-      payeeIsNew: true, status: "approved" }, 1);
+      payeeIsNew: true, status: "approved" });
     await store.insert({ ...base("r3", 11), ...bangkok, kind: "transaction", type: "card_charge", amountMinor: 100, currency: "INR", merchantId: "m1",
-      status: "approved" }, 2);
-    await store.insert({ ...base("r4", 12), ...bangkok, kind: "password_reset", channel: "support" }, 3);
+      status: "approved" });
+    await store.insert({ ...base("r4", 12), ...bangkok, kind: "password_reset", channel: "support" });
     for (const id of ["r2", "r3", "r4"]) await store.setRefused(id, true);
     assert.equal((await store.lastActivity("acc_1"))?.city, "Mumbai", "the refused payout didn't move the customer");
     assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_x"), false, "the refused device never got in");

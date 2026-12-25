@@ -1,67 +1,22 @@
-import { type Action, boostsBehind, decide, policyRule, triggerOf, type Trigger, type Verdict, type Weighed } from "../agents/decision.js";
+import { type Action, boostsBehind, decide, policyRule, type Trigger, triggerOf, type Verdict, type Weighed } from "../agents/decision.js";
 import { agentBatch, type AgentBatch, type Closer } from "../agents/batch.js";
 import { guarded, keyOf } from "../agents/judgment.js";
 import { AGENTS, agentsFor, detect, OWNER, toSignals } from "../agents/index.js";
 import { aiSignals, type ReviewInput, reviewPrompt } from "../agents/review.js";
-import type { Agent, AgentContext, Finding } from "../agents/types.js";
-import type { TokenUsage } from "../llm/client.js";
+import type { Agent, AgentContext } from "../agents/types.js";
 import { isRelevant, type SignalStore } from "../signals/local.js";
 import type { Retrieval } from "../signals/meko.js";
+import { type Db, SavedMap, transaction } from "../store/db.js";
 import type { EventStore } from "../store/store.js";
 import type { AgentName, RiskSignal, StepUpResultEvent, TripwireEvent } from "../types.js";
 import { type Analyst, templateAnalyst } from "./analyst.js";
 import { type Boost, type Boosts, noBoosts, ruleBoosts } from "./boosts.js";
-import { type Approve, type Case, type Cases, caseTracker, noCases } from "./cases.js";
+import { type Approve, type Case, type Cases, caseTracker, type FileArtifact, noCases, type SearchPatterns } from "./cases.js";
 import type { Decider } from "./decider.js";
-import { type Denial, type Locks, locks } from "./outcomes.js";
+import { type Decision, type Journal, type JournalStore, openJournal, type Outcome, type RunFinding } from "./journal.js";
+import { type Denial, type Lock, type Locks, locks } from "./outcomes.js";
 import type { Review, Reviewer } from "./review.js";
-import type { Quote, Trace } from "./trace.js";
-
-export type RunFinding = Finding & { agent: AgentName; eventId: string };
-
-/** What became of a reviewed event: allowed, through or stopped at its step-up, or blocked. */
-export type Outcome = "allowed" | "passed" | "failed" | "blocked";
-
-/** One decision and why (PRD C3). OFF mode has no quotes, retrievals or trace. */
-export type Decision = {
-  eventId: string;
-  accountId: string;
-  ts: string;
-  trigger: Trigger;
-  action: Action;
-  risk: number;
-  capped: boolean;
-  signalsUsed: string[]; // "<eventId>/<ruleId>" of the strongest signal of each type
-  boosted?: Record<string, number>; // those of a rule a loss had boosted (L7), with the score they were weighed at
-  rulesApplied: string[]; // the rules behind those signals, then the policy rule
-  reasoning: string;
-  quotes: Quote[]; // the playbook and policy passages, on a STEP-UP or BLOCK (C3)
-  missingQuotes?: ("playbook" | "policy")[]; // a required passage that no search returned from its document
-  retrievals: Retrieval[]; // every Meko search made for the event
-  conversationId?: string; // the account's case, which holds the trace turn (C4)
-  outcome: Outcome;
-  recovery?: { eventId: string; passed: boolean }; // a BLOCK's: the code its device got when it came back (R2). Passed, the block was a mistake
-  latencyMs: number; // wall time, searches included; reported only: no decision reads the clock
-  // llm mode (M2.5): who decided, what the rules alone decided, and every guardrail or fallback that shaped it.
-  decidedBy?: string; // the model, or "rules" when no model decided (the reason is in guardrails)
-  rules?: { action: Action; risk: number };
-  guardrails?: string[];
-  needMore?: { entity: string; found: number }; // the one extra search the model asked for, and how many signals it added
-  modelCalls?: number;
-  tokens?: TokenUsage;
-};
-
-/** What the engine writes down as it works, and reads back. A replay keeps it in its run record. */
-export type Journal = {
-  findings: RunFinding[]; // every finding on a stored event, shared or not
-  signals: RiskSignal[]; // the shared ones (score ≥ 0.4)
-  decisions: Decision[]; // each once its outcome is known
-  denied: Denial[]; // refused after a stop (R2): never scored or stored
-  stepUps: StepUpResultEvent[]; // the answer to each one-time code (R3): every STEP-UP's, and each asked at the door after a stop (R2)
-  reviews?: Review[]; // llm mode: every batch the agents' models reviewed, who answered, and what it added
-  cases?: Case[]; // a learning run's closed cases: each one's draft, its review, and its artifacts' hashes (L1–L4)
-  boosts?: Boost[]; // a learning run's rules boosted after a loss, and the passed code that undid each boost (L7)
-};
+import type { Trace } from "./trace.js";
 
 /** llm mode: how the agents' models are asked. Without an analyst, a learning run drafts with the template. */
 export type AiRun = { reviewer: Reviewer; decider?: Decider; analyst?: Analyst };
@@ -72,10 +27,12 @@ export type EngineParts = {
   trace: Trace;
   profile: AgentContext["profile"];
   uaShare: AgentContext["uaShare"];
-  journal: Journal;
-  learning?: { approve: Approve; progress?: (line: string) => void }; // learn from closed cases (R5)
-  ai?: AiRun;
+  learning?: { file: FileArtifact; approve: Approve; search?: SearchPatterns; progress?: (line: string) => void }; // learn from closed cases (R5)
+  ai?: AiRun; // its batches and reviews live in memory only, so a run that has to survive a restart can't use it
 };
+
+/** A call that can't be right, whoever made it. Nothing has changed, and making it again won't help. */
+export class CallerError extends Error {}
 
 /** What the app does with an event now. On a STEP_UP it sends a one-time code to the account's registered phone, and `resolve` hears how that went. */
 export type Answer = Action | "REFUSED";
@@ -83,34 +40,69 @@ export type Answer = Action | "REFUSED";
 /**
  * Tripwire, for whoever runs it: the replay plays the world around it (PRD R3), and a live service passes on what really
  * happens. It learns what the app would see for itself, a code's result and a reported loss, and never a label.
+ *
+ * One call at a time. Each is one transaction, so an event is handled in full or not at all, and everything it changed is
+ * in the store's database: an engine opened on it later carries on from there (P2). A call that fails leaves the engine
+ * out of step with its database, so open a new one.
  */
 export type Engine = {
   /** One event, in time order: the lock at the door (R2), the agents, then the decision (C1–C3). */
   handle(e: TripwireEvent): Promise<Answer>;
-  /** The one-time code for an event was passed or failed: what the app does with the event now. */
+  /** The one-time code for an event was passed or failed: what the app does with the event now. The same answer again changes nothing. */
   resolve(eventId: string, passed: boolean): Promise<Answer>;
-  /** At `at`, the customer reported a payment that went through as money lost (L1, L7). */
+  /** At `at`, the customer reported a payment that went through as money lost (L1, L7). It counts once, however often it's reported. */
   lost(eventId: string, at: string): Promise<void>;
   /** No more events are coming: every batch still waiting is reviewed, so every event an agent saw gets its model's review. */
   finish(): Promise<void>;
+  /** What the app does now with an event the engine has already handled; nothing for one it hasn't. */
+  answerTo(eventId: string): Promise<Answer | undefined>;
+  /** Everything written down so far. */
+  journal(): Promise<Journal>;
 };
 
 /** A decision until its outcome is known, with what that outcome will need. */
 type Reviewed = { e: TripwireEvent; decision: Omit<Decision, "outcome">; used: RiskSignal[]; undoes: string[] };
 /** An event waiting for its one-time code: asked for by a lock at the door, or by its own decision. */
 type Waiting = { e: TripwireEvent; denial: Denial } | Reviewed;
-type Batches = Map<string, AgentBatch>;
-type Core = EngineParts & { ctx: AgentContext; locks: Locks; cases: Cases; boosts: Boosts; waiting: Map<string, Waiting>; seq: number; batches: Batches };
+type Core = EngineParts & { ctx: AgentContext; journal: JournalStore; state: State; locks: Locks; cases: Cases; boosts: Boosts;
+  batches: Map<string, AgentBatch>; reviews: Review[] };
 
-export function openEngine(parts: EngineParts): Engine {
+/**
+ * What the engine keeps in memory as well as in its database, since it needs it at every event or in the middle of one.
+ * shortcut: every code and verified device ever is loaded at each start; past about a million of them, query those two instead.
+ */
+type State = Awaited<ReturnType<typeof loadState>>;
+const loadState = async (db: Db) => ({
+  lockedDevices: await SavedMap.load<Lock>(db, "locked_devices"), // by device
+  lockedAccounts: await SavedMap.load<string>(db, "locked_accounts"), // account → its first stop
+  verifiedDevices: await SavedMap.load<string>(db, "verified_devices"), // account and device → when it last passed a code there
+  waiting: await SavedMap.load<Waiting>(db, "waiting_codes"), // by event
+  codes: await SavedMap.load<boolean>(db, "codes"), // event → whether its one-time code was passed
+  losses: await SavedMap.load<string>(db, "losses"), // event → when its payment was reported lost
+  cases: await SavedMap.load<Case>(db, "cases"), // by account
+  matches: await SavedMap.load<string>(db, "pattern_matches"), // event → the account whose case's pattern it matched
+  boosts: await SavedMap.load<Boost>(db, "boosts"), // by loss and rule
+});
+
+export async function openEngine(parts: EngineParts): Promise<Engine> {
   const { store, profile, uaShare } = parts;
-  const core: Core = { ...parts, ...learningFrom(parts), ctx: { history: store, profile, uaShare }, locks: locks(profile), waiting: new Map(), seq: 0,
-    batches: new Map(AGENTS.map((a) => [a.name, agentBatch()])) };
+  const [state, journal] = [await loadState(store.db), openJournal(store.db)];
+  const lock = locks(profile, { devices: state.lockedDevices, accounts: state.lockedAccounts, passed: state.verifiedDevices });
+  const core: Core = { ...parts, ...learningFrom(parts, state, journal, lock), ctx: { history: store, profile, uaShare }, journal, state, locks: lock,
+    batches: new Map(AGENTS.map((a) => [a.name, agentBatch()])), reviews: [] };
+  const call = <T>(run: () => Promise<T>) => transaction(store.db, async () => {
+    const result = await run();
+    for (const map of Object.values(state)) await map.save(store.db);
+    return result;
+  });
   return {
-    handle: (e) => handle(e, core),
-    resolve: (eventId, passed) => resolve(eventId, passed, core),
-    lost: (eventId, at) => core.cases.lost(eventId, at),
-    finish: () => flushBatches(core),
+    handle: (e) => call(() => handle(e, core)),
+    resolve: (eventId, passed) => call(() => resolve(eventId, passed, core)),
+    lost: (eventId, at) => call(() => lost(eventId, at, core)),
+    finish: () => call(() => flushBatches(core)),
+    answerTo: (eventId) => answerTo(eventId, core),
+    journal: async () => ({ ...(await journal.read()), ...(parts.ai && { reviews: core.reviews }),
+      ...(parts.learning && { cases: [...state.cases.values()], boosts: [...state.boosts.values()] }) }),
   };
 }
 
@@ -118,15 +110,12 @@ export function openEngine(parts: EngineParts): Engine {
  * A learning run (R5) closes cases, and the analyst drafts each one's pattern into the run's patterns datapack (L1, L2).
  * An approved pattern is promoted there (L3, L4). A reported loss also boosts the rules that saw it coming (L7).
  */
-function learningFrom({ learning, journal, trace, profile, uaShare, ai }: EngineParts): { cases: Cases; boosts: Boosts } {
+function learningFrom({ learning, store, profile, uaShare, ai }: EngineParts, state: State, journal: JournalStore, { verified }: Locks): { cases: Cases; boosts: Boosts } {
   if (!learning) return { cases: noCases, boosts: noBoosts };
-  const { approve, progress } = learning;
   const known = { share: uaShare, device: (acc: string, dev: string) => profile(acc)?.knownDevices.some((d) => d.id === dev) === true };
-  const boosts = ruleBoosts(progress);
-  const signalsOn = (events: TripwireEvent[]) => journal.signals.filter((s) => events.some((e) => e.id === s.eventId));
-  const cases = caseTracker({ analyst: ai?.analyst ?? templateAnalyst, file: trace.artifact, approve, search: trace.patterns, known,
-    code: (id) => codeAnswer(journal, id), missed: (e, events, at) => boosts.add(e.id, at, signalsOn(events)), progress });
-  Object.assign(journal, { cases: cases.cases, boosts: boosts.boosts });
+  const boosts = ruleBoosts(state.boosts, learning.progress);
+  const cases = caseTracker({ ...learning, analyst: ai?.analyst ?? templateAnalyst, known, past: store, verified, cases: state.cases, matches: state.matches,
+    code: (id) => state.codes.get(id), missed: async (e, events, at) => boosts.add(e.id, at, await journal.signalsOn(events)) });
   return { cases, boosts };
 }
 
@@ -135,30 +124,44 @@ async function handle(e: TripwireEvent, core: Core): Promise<Answer> {
   const denial = core.locks.deny(e) ?? core.locks.challenge(e);
   if (!denial) return letIn(e, core);
   if (denial.rule === "lock.device") return refuse(e, denial, core);
-  core.waiting.set(e.id, { e, denial });
+  core.state.waiting.set(e.id, { e, denial });
   return "STEP_UP";
 }
 
 /** A code's answer goes to whoever asked for it: the lock at the door, or the event's decision. */
 async function resolve(eventId: string, passed: boolean, core: Core): Promise<Answer> {
-  const waiting = core.waiting.get(eventId);
-  if (!waiting) throw new Error(`no one-time code is waiting for an answer on ${eventId}`);
-  core.waiting.delete(eventId);
+  const waiting = core.state.waiting.get(eventId);
+  if (!waiting && core.state.codes.get(eventId) === passed) return (await answerTo(eventId, core))!;
+  if (!waiting) throw new CallerError(`no one-time code is waiting for an answer on ${eventId}`);
+  core.state.waiting.delete(eventId);
   await answered(waiting.e, passed, core);
   return "denial" in waiting ? atTheDoor(waiting.e, waiting.denial, passed, core) : settle(waiting, passed ? "passed" : "failed", core);
 }
 
 /** A one-time code's answer, on record. A pass verifies the device on the account (R2). */
 async function answered(e: TripwireEvent, passed: boolean, core: Core) {
-  const result: StepUpResultEvent = { id: codeId(e.id), ts: e.ts, accountId: e.accountId, kind: "step_up_result", passed };
-  await core.store.insert(result, core.seq++);
-  core.journal.stepUps.push(result);
+  const result: StepUpResultEvent = { id: `${e.id}-otp`, ts: e.ts, accountId: e.accountId, kind: "step_up_result", passed };
+  await core.store.insert(result);
+  core.state.codes.set(e.id, passed);
   if (passed) core.locks.verify(e);
 }
 
-const codeId = (eventId: string) => `${eventId}-otp`;
-/** Whether an event's one-time code was passed, if it got one. */
-const codeAnswer = (journal: Journal, eventId: string) => journal.stepUps.find((s) => s.id === codeId(eventId))?.passed;
+async function lost(eventId: string, at: string, core: Core) {
+  if (core.state.losses.has(eventId)) return;
+  const [e] = await core.store.events([eventId]);
+  if (!e) throw new CallerError(`a loss was reported for ${eventId}, which isn't an event on record`);
+  await core.cases.lost(e, at);
+  core.state.losses.set(eventId, at);
+}
+
+async function answerTo(eventId: string, core: Core): Promise<Answer | undefined> {
+  if (core.state.waiting.has(eventId)) return "STEP_UP";
+  const decision = await core.journal.decision(eventId);
+  if (decision) return AFTER[decision.outcome];
+  if (await core.journal.denial(eventId)) return "REFUSED";
+  const [stored] = await core.store.events([eventId]);
+  return stored && "ALLOW"; // nothing about it needed a decision
+}
 
 /** The code a lock asked for: the owner passes, and the event goes on. An attacker fails, which is a stop, and the event is refused. */
 async function atTheDoor(e: TripwireEvent, denial: Denial, passed: boolean, core: Core): Promise<Answer> {
@@ -170,13 +173,13 @@ async function atTheDoor(e: TripwireEvent, denial: Denial, passed: boolean, core
 
 /** A recovery code says whether an earlier BLOCK was right, to its decision and to the case it closed. */
 async function answerBlock(blockedId: string, e: TripwireEvent, passed: boolean, core: Core) {
-  core.journal.decisions.find((d) => d.eventId === blockedId)!.recovery = { eventId: e.id, passed };
+  await core.journal.recovered(blockedId, { eventId: e.id, passed });
   await core.cases.recovered(blockedId, e);
 }
 
 /** Refused at the door, so no agent sees the event and it isn't stored. */
 async function refuse(e: TripwireEvent, denial: Denial, core: Core): Promise<Answer> {
-  core.journal.denied.push(denial);
+  await core.journal.denied(denial);
   await core.trace.ledger(e.ts, ledgerLine(e, `REFUSED by ${denial.rule} after ${denial.stopEventId}`));
   await core.cases.settled(e, denial.rule !== "lock.device"); // otherwise it failed its code at the door, which is a stop
   return "REFUSED";
@@ -186,9 +189,8 @@ async function refuse(e: TripwireEvent, denial: Denial, core: Core): Promise<Ans
 async function letIn(e: TripwireEvent, core: Core): Promise<Answer> {
   const staged = await detectAll(e, core.ctx, core.signals);
   await addPatternMatch(e, staged, core.cases);
-  await core.store.insert(e, core.seq++); // if this fails, nothing from the event reaches the journal or the signal store
-  core.cases.stored(e);
-  await publish(staged, core);
+  await core.store.insert(e, staged.findings);
+  await share(staged.signals, core);
   const added = core.ai ? await reviewBatches(e, staged, core, core.ai) : [];
   return review(e, [...staged.signals, ...added.filter((s) => s.eventId === e.id)], added, core);
 }
@@ -214,10 +216,10 @@ async function addPatternMatch(e: TripwireEvent, staged: Staged, cases: Cases) {
   staged.signals.push(...toSignals(found.agent, e, [found]));
 }
 
-async function publish(staged: Staged, { signals, journal }: Core) {
-  for (const s of staged.signals) await signals.write(s);
-  journal.findings.push(...staged.findings);
-  journal.signals.push(...staged.signals);
+/** Shared first, then written down: Meko gives each signal an ID, and the record keeps it. */
+async function share(added: RiskSignal[], { signals, journal }: Core) {
+  for (const s of added) await signals.write(s);
+  await journal.signals(added);
 }
 
 /**
@@ -250,10 +252,9 @@ async function reviewBatch(agent: Agent, reason: Closer, closedBy: string, recal
   const input: ReviewInput = { agent, ...core.batches.get(agent.name)!.take(core.uaShare), recalled };
   const prompt = reviewPrompt(input);
   const { proposed, ...answer } = await ai.reviewer(input);
-  const added = aiSignals(agent.name, proposed, input.events, core.journal.signals);
-  for (const s of added) await core.signals.write(s);
-  core.journal.signals.push(...added);
-  core.journal.reviews!.push({ agent: agent.name, reason, closedBy, events: input.events.length, promptChars: prompt.system.length + prompt.user.length,
+  const added = aiSignals(agent.name, proposed, input.events, await core.journal.signalsOn(input.events));
+  await share(added, core);
+  core.reviews.push({ agent: agent.name, reason, closedBy, events: input.events.length, promptChars: prompt.system.length + prompt.user.length,
     ...answer, proposed: proposed.length, added: added.length });
   return added;
 }
@@ -278,9 +279,9 @@ async function review(e: TripwireEvent, onEvent: RiskSignal[], batchAdded: RiskS
     return "ALLOW";
   }
   const reviewed = await decideOn(e, owner, trigger, visible, batchAdded, core);
-  const outcome = outcomeNow(reviewed.decision, core.journal);
+  const outcome = outcomeNow(reviewed.decision, core.state);
   if (outcome) return settle(reviewed, outcome, core);
-  core.waiting.set(e.id, reviewed);
+  core.state.waiting.set(e.id, reviewed);
   await core.store.setRefused(e.id, true); // until its code is passed it hasn't happened, so it can't vouch for a device or a payee
   return "STEP_UP";
 }
@@ -299,10 +300,10 @@ async function decideOn(e: TripwireEvent, owner: AgentName, trigger: Trigger, vi
 }
 
 /** A decision's outcome, unless it has to wait for a code. One code per event: the one it passed at the door answers its STEP-UP too. */
-function outcomeNow({ eventId, action }: Reviewed["decision"], journal: Journal): Outcome | undefined {
+function outcomeNow({ eventId, action }: Reviewed["decision"], { codes }: State): Outcome | undefined {
   if (action === "ALLOW") return "allowed";
   if (action === "BLOCK") return "blocked";
-  return codeAnswer(journal, eventId) ? "passed" : undefined;
+  return codes.get(eventId) ? "passed" : undefined;
 }
 
 /** What the app does with a decided event. */
@@ -315,7 +316,7 @@ async function settle({ e, decision, used, undoes }: Reviewed, outcome: Outcome,
   if (outcome !== "allowed") await core.store.setRefused(e.id, stopped); // a stopped event never went through
   if (outcome === "passed") core.boosts.undo(undoes, e.id);
   const settled: Decision = { ...decision, outcome };
-  core.journal.decisions.push(settled);
+  await core.journal.decided(settled);
   await writeDown(e, settled, used, core.trace);
   await core.cases.settled(e, stopped);
   return AFTER[outcome];

@@ -9,7 +9,9 @@ export type DenyRule = "lock.device" | "lock.recovery" | "lock.unverified-device
 export type Denial = { eventId: string; accountId: string; rule: DenyRule; stopEventId: string };
 
 /** The stop that locked a device. A BLOCK leaves it open whether it was right, until a code answers. */
-type Lock = { stopEventId: string; accountId: string; answered: boolean };
+export type Lock = { stopEventId: string; accountId: string; answered: boolean };
+/** Locked devices, by device; locked accounts, with each one's first stop; and when a device last passed a code on an account. */
+export type LockState = { devices: Map<string, Lock>; accounts: Map<string, string>; passed: Map<string, string> };
 /** Not a failed login, which the password check already refused: it gets no code. */
 const gotIn = (e: TripwireEvent) => e.kind !== "login" || e.success;
 
@@ -20,10 +22,8 @@ const gotIn = (e: TripwireEvent) => e.kind !== "login" || e.success;
  * A BLOCK gets no answer back, so when its device returns to that account it gets one recovery code. The owner passes,
  * which unlocks the device everywhere. An attacker fails, and is refused from then on like any other stop.
  */
-export function locks(profile: (accountId: string) => AccountProfile | undefined) {
-  const lockedDevices = new Map<string, Lock>(); // by device
-  const lockedAccounts = new Map<string, string>(); // account → its first stop
-  const passed = new Map<string, string>(); // account and device → when the device last passed a code there
+export function locks(profile: (accountId: string) => AccountProfile | undefined, state: LockState = { devices: new Map(), accounts: new Map(), passed: new Map() }) {
+  const { devices: lockedDevices, accounts: lockedAccounts, passed } = state;
   const pair = (accountId: string, deviceId: string) => `${accountId} ${deviceId}`;
   const isTrusted = (accountId: string, deviceId: string) =>
     profile(accountId)?.knownDevices.some((d) => d.id === deviceId) === true || passed.has(pair(accountId, deviceId));
@@ -56,6 +56,8 @@ export function locks(profile: (accountId: string) => AccountProfile | undefined
       passed.set(pair(e.accountId, e.deviceId), e.ts);
       lockedDevices.delete(e.deviceId);
     },
+    /** Whether a device has passed a code on an account. */
+    verified: (accountId: string, deviceId: string) => passed.has(pair(accountId, deviceId)),
     /** When the event's device last passed a code on its account, if it has. */
     passedAt: (e: TripwireEvent) => (hasClient(e) ? passed.get(pair(e.accountId, e.deviceId)) : undefined),
   };

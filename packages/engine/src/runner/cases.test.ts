@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { hasClient } from "../agents/types.js";
 import type { RiskSignal, TripwireEvent } from "../types.js";
 import { templateAnalyst } from "./analyst.js";
-import { type Approve, type Cases, caseTracker, type FileArtifact, reviewCase } from "./cases.js";
+import { type Approve, type Case, caseTracker, type FileArtifact, reviewCase } from "./cases.js";
 
 const client = { ip: "27.55.1.1", geo: { country: "IN", city: "Mumbai" }, deviceId: "dev_x", userAgent: "ua" };
 const at = (min: number) => new Date(Date.UTC(2026, 10, 5, 10, min)).toISOString();
@@ -14,10 +15,11 @@ const payout = (id: string, accountId: string, min: number) => ({ ...client, id,
 const DAY = 24 * 60;
 
 /** An event the agents saw: it went through, or it was stopped. */
-const through = async (t: Cases, e: TripwireEvent) => (t.stored(e), t.settled(e, false));
-const stopped = async (t: Cases, e: TripwireEvent) => (t.stored(e), t.settled(e, true));
+type Tracker = ReturnType<typeof tracker>["t"];
+const through = async (t: Tracker, e: TripwireEvent) => (t.stored(e), t.settled(e, false));
+const stopped = async (t: Tracker, e: TripwireEvent) => (t.stored(e), t.settled(e, true));
 
-/** A tracker on made-up answers to each event's code. */
+/** A tracker on made-up answers to each event's code, over the events and cases the engine would keep for it. */
 function tracker({ codes = {}, share = 0.5 }: { codes?: Record<string, boolean>; share?: number } = {}) {
   const filed: string[] = [];
   const approved: { accountId: string; text: string }[] = [];
@@ -32,7 +34,8 @@ function tracker({ codes = {}, share = 0.5 }: { codes?: Record<string, boolean>;
     approved.push({ accountId, text });
     return { memoryId: `mem-${approved.length}`, approvalConversation: `approval-${accountId}` };
   };
-  const t = caseTracker({
+  const [seen, cases]: [TripwireEvent[], Map<string, Case>] = [[], new Map()];
+  const tracked = caseTracker({
     analyst: templateAnalyst,
     file,
     approve,
@@ -41,9 +44,14 @@ function tracker({ codes = {}, share = 0.5 }: { codes?: Record<string, boolean>;
       return { eventId: e.id, agent: `tripwire:${agent}`, tool: "knowledgebase_search", datapack: "p", conversationId: "", query, returnedIds: [...returned], usedIds: [] };
     },
     code: (id) => codes[id],
-    missed: (e, events) => missed.push([e.id, ...events.map((x) => x.id)]),
+    verified: (accountId, deviceId) => seen.some((e) => e.accountId === accountId && hasClient(e) && e.deviceId === deviceId && codes[e.id] === true),
+    missed: async (e, events) => void missed.push([e.id, ...events.map((x) => x.id)]),
+    past: { events: async (ids) => seen.filter((e) => ids.includes(e.id)), nearby: async () => seen, upTo: async () => seen },
     known: { share: (userAgent) => (userAgent === "common" ? 0.5 : share), device: () => false },
+    cases,
+    matches: new Map(),
   });
+  const t = { ...tracked, stored: (e: TripwireEvent) => void seen.push(e), get cases() { return [...cases.values()]; } };
   return { t, filed, approved, searched, returned, missed, codes, deps: { approve, file } };
 }
 
@@ -59,14 +67,14 @@ test("a stop on a failed login closes no case; a failed code at the door closes 
   assert.equal(t.cases.length, 1, "one case per account");
 });
 
-test("a payment that went through closes a case when the customer reports it lost, and only an event on record can be", async () => {
+test("a payment that went through closes a case when the customer reports it lost", async () => {
   const { t } = tracker();
-  await through(t, payout("p1", "acc_1", 0));
+  const paid = payout("p1", "acc_1", 0);
+  await through(t, paid);
   await t.settled(payout("p2", "acc_2", 5), false); // refused by a device lock, so it never went through and isn't on record
   assert.equal(t.cases.length, 0, "not reported yet");
-  await t.lost("p1", at(DAY));
+  await t.lost(paid, at(DAY));
   assert.deepEqual(t.cases.map((c) => [c.closedBy, c.reason, c.closedAt]), [["p1", "money lost", at(DAY)]]);
-  await assert.rejects(t.lost("p2", at(DAY)), /p2, which isn't an event on record/);
 });
 
 test("L3: a failed code or a reported loss confirms a case, so Tripwire approves its pattern at once, on probation", async () => {
@@ -82,7 +90,7 @@ test("L3: a failed code or a reported loss confirms a case, so Tripwire approves
   assert.deepEqual(JSON.parse(text.slice(text.lastIndexOf("Pattern: ") + "Pattern: ".length)), { keys: ["newDevice"], indicators: { newDevice: true } });
 
   await through(t, payout("p2", "acc_2", 5));
-  await t.lost("p2", at(DAY + 5));
+  await t.lost(payout("p2", "acc_2", 5), at(DAY + 5));
   assert.deepEqual([t.cases[1]!.status, t.cases[1]!.review!.at, t.cases[1]!.review!.reason], ["approved", at(DAY + 5), "from evidence: loss reported for p2"]);
 });
 
@@ -253,8 +261,9 @@ test("L3: evidence never approves a sequence other accounts already followed: cu
 
 test("L7: every reported loss is passed on with its account's events in the hour up to it, whether or not the account has a case", async () => {
   const { t, missed } = tracker();
-  for (const e of [login, loginOn("elsewhere", "acc_2", 2), payout("p1", "acc_1", 5), payout("p2", "acc_1", 90)]) await through(t, e);
-  for (const id of ["p1", "p2"]) await t.lost(id, at(2 * DAY));
+  const paid = [payout("p1", "acc_1", 5), payout("p2", "acc_1", 90)];
+  for (const e of [login, loginOn("elsewhere", "acc_2", 2), ...paid]) await through(t, e);
+  for (const e of paid) await t.lost(e, at(2 * DAY));
   assert.deepEqual(missed, [["p1", "l1", "p1"], ["p2", "p2"]]);
   assert.equal(t.cases.length, 1);
 });
