@@ -4,7 +4,7 @@ import { agentBatch, type AgentBatch, type Closer } from "../agents/batch.js";
 import { guarded, keyOf } from "../agents/judgment.js";
 import { AGENTS, agentsFor, detect, OWNER, toSignals } from "../agents/index.js";
 import { aiSignals, type ReviewInput, reviewPrompt } from "../agents/review.js";
-import type { Agent, AgentContext } from "../agents/types.js";
+import { type Agent, type AgentContext, hasClient } from "../agents/types.js";
 import { isRelevant, type SignalStore } from "../signals/local.js";
 import type { Retrieval } from "../signals/meko.js";
 import { type Db, SavedMap, transaction } from "../store/db.js";
@@ -419,7 +419,8 @@ async function judge(e: TripwireEvent, owner: AgentName, signals: Weighed[], cor
   if (!core.ai?.decider) return rules;
   const base: How = { rules: { action: rules.verdict.action, risk: rules.verdict.risk } };
   if (signals.length === 0) return { ...rules, how: { ...base, decidedBy: "rules", guardrails: ["no evidence: allowed without a model call"] } };
-  const r = await core.ai.decider({ event: e, signals, profile }, async (entity) => weigh(await core.signals.lookup(owner, e, entity), core));
+  const deviceFirstUsed = hasClient(e) ? await core.ctx.history.deviceFirstUsed(e.accountId, e.deviceId) : null;
+  const r = await core.ai.decider({ event: e, signals, profile, deviceFirstUsed }, async (entity) => weigh(await core.signals.lookup(owner, e, entity), core));
   const asked: How = { ...base, modelCalls: r.calls, ...(r.tokens && { tokens: r.tokens }), ...(r.needMore && { needMore: r.needMore }) };
   if (!r.judgment) return { ...rules, how: { ...asked, decidedBy: "rules", guardrails: [r.fallback ?? "no judgment"] } };
   const verdict = guarded(r.judgment, e, r.signals, profile, passedAt);

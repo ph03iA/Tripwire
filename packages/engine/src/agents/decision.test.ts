@@ -3,10 +3,11 @@ import { test } from "node:test";
 import type { AccountProfile, RiskSignal, SignalType, TripwireEvent } from "../types.js";
 import { boostsBehind, capAction, decide, isSensitive, policyRule, triggerOf } from "./decision.js";
 
-const client = { ip: "49.36.0.1", geo: { country: "IN", city: "Mumbai" }, deviceId: "dev_home", userAgent: "ua" };
+const client = { ip: "49.36.0.1", geo: { country: "IN", city: "Mumbai" }, deviceId: "dev_new", userAgent: "ua" };
 const at = { id: "e1", ts: "2026-11-03T10:00:00.000Z", accountId: "acc_1" };
 const event = (body: object) => ({ ...at, ...client, ...body }) as TripwireEvent;
 const login = event({ kind: "login", success: true, method: "password" });
+const atHome = event({ kind: "login", success: true, method: "password", deviceId: "dev_home" });
 const charge = (rupees: number) => event({ kind: "transaction", type: "card_charge", amountMinor: rupees * 100, currency: "INR", status: "approved" });
 const profile: AccountProfile = { id: "acc_1", registeredPhone: "+91", home: client.geo, knownDevices: [{ id: "dev_home", userAgent: "ua" }], knownPayees: [], bankPayee: "bnk" };
 
@@ -34,13 +35,15 @@ test("C2: the strongest signal of each type, combined as noisy-OR, then the thre
   assert.match(none.reasoning, /^ALLOW: no risk signals visible/);
 });
 
-test("C2: travel alone on a device in the profile is capped at STEP-UP; on any other device it blocks", () => {
-  const travel = [sig("impossible_travel", 0.9)];
-  const capped = decide(login, travel, profile);
-  assert.deepEqual([capped.action, capped.capped], ["STEP_UP", true]);
-  assert.match(capped.reasoning, /capped at STEP-UP/);
-  assert.equal(decide(event({ kind: "login", success: true, method: "password", deviceId: "dev_new" }), travel, profile).action, "BLOCK");
-  assert.equal(decide(login, [...travel, sig("new_device", 0.4)], profile).action, "BLOCK", "travel plus anything else isn't capped");
+test("C2: a device in the profile gets a code where any other is blocked, and the other caps' reasons come first", () => {
+  const reset = [sig("login_after_support_reset", 0.7), sig("new_device", 0.4)]; // seed 42's acc_0129, blocked live on the owner's own phone
+  const capped = decide(atHome, reset, profile);
+  assert.deepEqual([capped.action, capped.cap, capped.risk, policyRule(capped)], ["STEP_UP", "known-device", 0.82, "policy.known-device-cap"]);
+  assert.match(capped.reasoning, /Policy: risk of 0.8 or more is blocked. The device is in the account's profile, so it's capped at STEP-UP/);
+  assert.equal(decide(login, reset, profile).action, "BLOCK");
+  assert.equal(decide(atHome, reset, undefined).action, "BLOCK", "no profile, no known device");
+  assert.equal(decide(atHome, [sig("pattern_match", 0.9, { ruleId: "device.pattern-probation" })], profile).cap, "probation");
+  assert.equal(decide(atHome, [sig("impossible_travel", 0.7)], profile).cap, undefined, "0.7 asks for a code anyway");
 });
 
 test("L6: a pattern on probation can ask for a code but never cause a BLOCK; the other signals' own BLOCK stands, and a proven pattern blocks", () => {
@@ -78,7 +81,7 @@ test("C2: signals on strangers who share only the IP address can ask for a code 
   assert.match(capped.reasoning, /Policy: risk of 0.8 or more is blocked. Without the signals on other accounts that share only its IP address/);
   assert.equal(decide(login, [...byIp, sig("shared_device", 0.7)], profile).action, "STEP_UP", "the account's own 0.7 isn't enough");
   assert.equal(decide(login, [...byIp, sig("card_testing", 0.8)], profile).action, "BLOCK", "the account's own 0.8 is");
-  assert.equal(decide(login, [stranger("credential_stuffing", 0.8, { deviceId: "dev_home" })], profile).action, "BLOCK", "a stranger's signal on this very device");
+  assert.equal(decide(login, [stranger("credential_stuffing", 0.8, { deviceId: client.deviceId })], profile).action, "BLOCK", "a stranger's signal on this very device");
   const transfer = event({ kind: "transaction", type: "transfer", amountMinor: 100, currency: "INR", payeeId: "p_mule", status: "approved" });
   assert.equal(decide(transfer, [stranger("high_value_new_payee", 0.8, { payeeId: "p_mule" })], profile).action, "BLOCK", "or on this very payee");
 });

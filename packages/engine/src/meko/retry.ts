@@ -7,7 +7,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
  * - `idempotent`: writes that are safe to repeat (artifact_put by content hash, datapack create, conversation writes
  *   with a `seed` or `session_id`)
  * - `write-once`: writes that could duplicate if resent (memory_add, promotion). They retry only when Meko refused
- *   them (429); after anything short of a clear refusal the outcome is unknown.
+ *   them (429); after anything short of a clear refusal the outcome is unknown, and the caller looks before it sends again.
  */
 export type Op = "read" | "idempotent" | "write-once";
 
@@ -23,11 +23,11 @@ export class MekoError extends HttpError {
   override name = "MekoError";
 }
 
-/** The write may or may not have been applied. Never resend it: reconcile it, or fail the run. */
+/** The write may or may not have been applied: look for it before sending it again. */
 export class UnknownOutcomeError extends MekoError {
   override name = "UnknownOutcomeError";
   constructor(what: string, cause: unknown) {
-    super(`${what}: outcome unknown, not resent (${cause instanceof Error ? cause.message : String(cause)})`);
+    super(`${what}: outcome unknown (${cause instanceof Error ? cause.message : String(cause)})`);
   }
 }
 
@@ -36,15 +36,30 @@ export type Wait = (ms: number) => Promise<void>;
 
 const FIND_AFTER_MS = [0, 2000, 3000]; // about 5 s (spec §6)
 
-/** A write-once call whose answer was lost is never resent: `find` looks for what it wrote, for about 5 s, or this stops (spec §6). */
-export async function findAfterUnknown(err: unknown, find: () => Promise<string | undefined>, what: string, wait: Wait): Promise<string> {
-  if (!(err instanceof UnknownOutcomeError)) throw err;
+/**
+ * A memory_add whose answer was lost is looked for with `find`, for about 5 s, and sent again only when it isn't there,
+ * 3 times in all (spec §6). The lost one may still arrive later, so a caller trusts only the ID this returns.
+ */
+export async function sendOrFind(send: () => Promise<string>, find: () => Promise<string | undefined>, what: string, wait: Wait): Promise<string> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await send();
+    } catch (err) {
+      if (!(err instanceof UnknownOutcomeError)) throw err;
+      const id = await foundSoon(find, wait);
+      if (id) return id;
+      if (tries >= ATTEMPTS) throw new Error(`${what}: sent ${ATTEMPTS} times, and it isn't in Meko (${err.message})`, { cause: err });
+    }
+  }
+}
+
+async function foundSoon(find: () => Promise<string | undefined>, wait: Wait): Promise<string | undefined> {
   for (const ms of FIND_AFTER_MS) {
     await wait(ms);
     const id = await find();
     if (id) return id;
   }
-  throw new Error(`${what}: the outcome is unknown and it isn't in Meko, so this stops rather than risk writing it twice`);
+  return undefined;
 }
 
 const ATTEMPTS = 3;

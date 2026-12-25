@@ -64,7 +64,7 @@ create index events_failed_ts on events (account_id, ts) where kind = 'login' an
 create index events_activity_ts on events (account_id, ts, seq) where city is not null and not refused and not (kind = 'login' and not success)
   and (body->>'status') is distinct from 'declined';
 create index events_reset_ts on events (account_id, channel, ts) where kind = 'password_reset' and not refused;
-create index events_device_used on events (account_id, device_id) where not refused and not (kind = 'login' and not success);
+create index events_device_used on events (account_id, device_id, ts) where not refused and not (kind = 'login' and not success);
 create index events_small_charge_ts on events (account_id, ts) where type = 'card_charge' and amount_minor < 5000;
 create index events_payment_ts on events (account_id, ts) where kind = 'transaction' and not refused;
 
