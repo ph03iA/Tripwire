@@ -1,4 +1,5 @@
 import { mkdirSync } from "node:fs";
+import { setFlagsFromString } from "node:v8";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 import { lockFile } from "./lock.js";
@@ -69,6 +70,8 @@ async function migrate(db: Db): Promise<void> {
 }
 
 async function embedded(folder: string | undefined): Promise<Db> {
+  // shortcut: V8 in Node 24 now and then crashes while it frees PGlite's compiled code (nodejs/node#66366), so it keeps that code; drop this once 24.x has the fix.
+  setFlagsFromString("--no-wasm-code-gc");
   if (folder) mkdirSync(folder, { recursive: true });
   const release = folder ? lockFile(`${folder}.lock`, "tripwire", (h) => `another Tripwire (pid ${h.pid}, since ${h.since}) is using the database in ${folder}`) : () => {};
   try {
