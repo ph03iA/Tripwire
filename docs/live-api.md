@@ -10,7 +10,7 @@ How a payments app asks Tripwire about its own events (PRD P3). It runs on the r
 2. Put it in `.env` as `TRIPWIRE_API_KEYS=<the key>`. Several keys, separated by commas, all work, so one can be replaced without a gap.
 3. Run `npm run live`. It answers on http://127.0.0.1:8788, in shadow mode unless `TRIPWIRE_MODE` in `.env` says otherwise.
 
-Everything it knows is kept in the folder `live-db/`. For real data, set `DATABASE_URL` to a Postgres server (`postgres://…`), connected directly and not through a pooler.
+Everything it knows is kept in the folder `live-db/`. For real data, set `DATABASE_URL` to a Postgres server (`postgres://…`, version 14 or later), connected directly and not through a pooler.
 
 Call it from your server, never from a browser or a phone: the key opens everything. Every request sends `Authorization: Bearer <the key>` and a JSON body.
 
@@ -83,7 +83,7 @@ The answer comes with its reasons. In shadow mode, this one's `answer` would be 
 | Answer | What your app does |
 | --- | --- |
 | `ALLOW` | Goes ahead. |
-| `STEP_UP` | Holds the event, sends a one-time code to the registered phone, and reports how it went (call 3). |
+| `STEP_UP` | Holds the event, sends a one-time code to the registered phone, and reports how it went (call 3). On a payment your bank has already declined there's nothing to hold: skip the code. |
 | `BLOCK` | Stops the event. |
 | `REFUSED` | Stops the event: an earlier stop still counts against this device or account, or its code failed. |
 
@@ -97,7 +97,7 @@ A failed login never gets `STEP_UP`. Your password check has already refused it,
 
 | Outcome | When |
 | --- | --- |
-| `code_passed`, `code_failed` | The customer answered the code. The reply says what to do with the event now: `ALLOW` after a pass, `REFUSED` after a failure. |
+| `code_passed`, `code_failed` | The customer entered the code, or ran out of tries. One typo isn't a failure: a failed code locks the device out. The reply says what to do with the event now: `ALLOW` after a pass, `REFUSED` after a failure. |
 | `lost` | A chargeback, or a customer's report that a payment wasn't theirs. Only a payment that went through counts. |
 
 ```json
@@ -122,6 +122,31 @@ All of them: `id`, `ts` (ISO 8601 with a time zone), `accountId`, `kind`. All bu
 - **`geo`** needs `lat` and `lon` for impossible travel to work: without them, Tripwire only knows the distances between nine cities.
 - **A field it doesn't know is an error,** so a misspelt one can't go unnoticed.
 
+## When Tripwire doesn't answer
+
+A call hears something within 800 ms, whatever is wrong behind it. Give it one second, and then carry on without it.
+
+On a **503** about an event, the reply says what to do for now:
+
+```json
+{ "error": "no answer yet: send it again", "eventId": "evt_1", "answer": "STEP_UP" }
+```
+
+With **no reply at all**, do the same yourself:
+
+- a code before a password reset, an account change, a transfer, a payout, or a card charge of ₹10,000 or more;
+- everything else goes on, and in shadow mode everything does.
+
+Then **keep sending the same request until it's answered,** after a second at first and less often later. Tripwire judges each event by the ones before it, so it needs them all. When the answer comes late:
+
+| Late answer | What your app does |
+| --- | --- |
+| `ALLOW` | Nothing more. What you did stands, a refusal after your own code included. |
+| `STEP_UP` | Reports how your code went. If you let the event through without one, there's nothing to report. |
+| `BLOCK`, `REFUSED` | Stops what it still can: ends the session, or holds the payment. |
+
+Tripwire connects to its database again by itself. A connection that was cut without a sign takes it about 10 seconds to give up on.
+
 ## When a call fails
 
 | Status | What it means | What to do |
@@ -129,7 +154,7 @@ All of them: `id`, `ts` (ISO 8601 with a time zone), `accountId`, `kind`. All bu
 | 400, 413 | The request isn't as it must be. The message names the field. | Fix it. |
 | 401 | No key, or a wrong one. | Fix it. |
 | 409 | It can't be right: an account it doesn't know, an ID already used for another event, a code nobody is waiting for, or a loss on a payment that didn't go through. | Don't send it again as it is. |
-| 503, or no answer at all | It may or may not have been saved. | Send the same request again. It counts once. |
+| 503, or no answer at all | It may or may not have been saved. | Carry on [as above](#when-tripwire-doesnt-answer), and send the same request again. It counts once. |
 
 A 4xx changed nothing.
 

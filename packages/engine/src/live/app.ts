@@ -2,12 +2,14 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { routePath } from "hono/route";
-import { CallerError } from "../runner/engine.js";
+import { type Answer, CallerError } from "../runner/engine.js";
+import { type Mode, withoutAnswer } from "../runner/modes.js";
 import { accountFrom, eventFrom, InputError, type OutcomeReport, outcomeFrom } from "./input.js";
 import type { Service } from "./service.js";
 
 export type LiveDeps = {
   service: Service;
+  mode: Mode;
   keys: string[]; // any of them opens the API, so one can be replaced without a gap
   log: (line: string) => void;
   now?: () => Date;
@@ -15,13 +17,16 @@ export type LiveDeps = {
 
 const MAX_BODY_KB = 256; // room for an account's longest lists
 
+/** What the app does with an event until Tripwire can say. */
+type Meanwhile = { eventId: string; answer: Answer };
+
 /**
  * The live API (PRD P3): a customer's profile in, an event in and its answer out, and what happened next. A 4xx is the
  * caller's mistake and changed nothing. On a 503 the caller sends the same request again: if the first one was saved
- * after all, it counts once.
+ * after all, it counts once. About an event, it also says what to do meanwhile (P4).
  */
-export function liveApp({ service, keys, log, now = () => new Date() }: LiveDeps): Hono {
-  const app = new Hono();
+export function liveApp({ service, mode, keys, log, now = () => new Date() }: LiveDeps) {
+  const app = new Hono<{ Variables: { meanwhile?: Meanwhile } }>();
   app.use(withKey(keys), bodyLimit({ maxSize: MAX_BODY_KB * 1024, onError: (c) => c.json({ error: `send at most ${MAX_BODY_KB} KB` }, 413) }));
   app.put("/v1/accounts/:id", async (c) => {
     const profile = accountFrom(c.req.param("id"), await bodyOf(c));
@@ -30,10 +35,12 @@ export function liveApp({ service, keys, log, now = () => new Date() }: LiveDeps
   });
   app.post("/v1/events", async (c) => {
     const e = eventFrom(await bodyOf(c), now());
+    c.set("meanwhile", { eventId: e.id, answer: withoutAnswer(e, mode) });
     return c.json({ eventId: e.id, ...(await service.handle(e)) });
   });
   app.post("/v1/outcomes", async (c) => {
     const report = outcomeFrom(await bodyOf(c));
+    if (report.outcome !== "lost") c.set("meanwhile", { eventId: report.eventId, answer: report.outcome === "code_passed" ? "ALLOW" : "REFUSED" });
     return c.json({ eventId: report.eventId, ...(await passOn(report, now(), service)) });
   });
   app.notFound((c) => c.json({ error: "no such route" }, 404));
@@ -41,7 +48,7 @@ export function liveApp({ service, keys, log, now = () => new Date() }: LiveDeps
     if (err instanceof InputError) return c.json({ error: err.message }, 400);
     if (err instanceof CallerError) return c.json({ error: err.message }, 409);
     log(`${c.req.method} ${routePath(c, -1)} failed: ${err.message}`); // the route, since a path can hold a customer's ID
-    return c.json({ error: "not handled: send it again" }, 503, { "retry-after": "1" });
+    return c.json({ error: "no answer yet: send it again", ...c.get("meanwhile") }, 503, { "retry-after": "1" });
   });
   return app;
 }

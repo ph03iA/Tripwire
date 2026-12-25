@@ -1,4 +1,4 @@
-import type { Action } from "../agents/decision.js";
+import { type Action, isSensitive } from "../agents/decision.js";
 import type { TripwireEvent } from "../types.js";
 
 /**
@@ -17,3 +17,6 @@ export function inMode(action: Action, e: TripwireEvent, mode: Mode): Action {
   if (mode === "enforce" && action === "BLOCK") return "BLOCK";
   return e.kind === "login" && !e.success ? "ALLOW" : "STEP_UP";
 }
+
+/** What the app does with an event while Tripwire can't say: whatever moves money or control of the account gets a code, and the rest goes on. */
+export const withoutAnswer = (e: TripwireEvent, mode: Mode): Action => inMode(isSensitive(e) ? "STEP_UP" : "ALLOW", e, mode);

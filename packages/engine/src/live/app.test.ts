@@ -12,11 +12,12 @@ import { dryDocuments, dryMeko } from "../meko/dry.js";
 import type { Case } from "../runner/cases.js";
 import { type Answer, CallerError } from "../runner/engine.js";
 import type { Decision, Journal } from "../runner/journal.js";
+import type { Mode } from "../runner/modes.js";
 import { replayStream, worldAround } from "../runner/replay.js";
 import { openStore } from "../store/store.js";
 import type { TripwireEvent } from "../types.js";
 import { liveApp } from "./app.js";
-import { liveEngine, openService, type Service } from "./service.js";
+import { LateError, liveEngine, openService, type Service } from "./service.js";
 
 const { events, labels, accounts } = generate(42);
 const [KEY, NEXT_KEY] = ["k".repeat(32), "n".repeat(32)];
@@ -34,7 +35,7 @@ test("P3: seed 42 sent over HTTP, every call twice at once, gets the decisions o
   const dir = mkdtempSync(join(tmpdir(), "tripwire-live-"));
   const service = await openService({ database: join(dir, "db"), mode: "enforce" });
   let clock = new Date(0);
-  const server = serve({ fetch: liveApp({ service, keys: [KEY], log: assert.fail, now: () => clock }).fetch, hostname: "127.0.0.1", port: 0 });
+  const server = serve({ fetch: liveApp({ service, mode: "enforce", keys: [KEY], log: assert.fail, now: () => clock }).fetch, hostname: "127.0.0.1", port: 0 });
   t.after(async () => {
     server.close();
     await service.close();
@@ -76,24 +77,47 @@ const only = (calls: Partial<Service>) => new Proxy(calls, { get: (does, call) =
 const login = events.find((e) => e.kind === "login")!;
 
 test("P3: nothing gets in without a key, and each key opens it, so one can be replaced without a gap", async () => {
-  const app = liveApp({ service: only({}), keys: [KEY, NEXT_KEY], log: assert.fail });
+  const app = liveApp({ service: only({}), mode: "enforce", keys: [KEY, NEXT_KEY], log: assert.fail });
   for (const wrong of ["", "Bearer", `Bearer ${KEY}x`, KEY, `Basic ${KEY}`, `Bearer ${KEY} ${KEY}`]) {
     for (const path of ["/v1/events", "/v1/outcomes", "/v1/accounts/acc_1", "/v1/nothing"]) {
       const res = await app.request(path, sending("POST", login, wrong));
       assert.deepEqual([res.status, await res.json()], [401, { error: "send an API key: Authorization: Bearer <key>" }], `${path} with "${wrong}"`);
     }
   }
-  const open = liveApp({ service: only({ handle: async () => ({ answer: "ALLOW", action: "ALLOW", rules: [] }) }), keys: [KEY, NEXT_KEY], log: assert.fail });
+  const open = liveApp({ service: only({ handle: async () => ({ answer: "ALLOW", action: "ALLOW", rules: [] }) }), mode: "enforce", keys: [KEY, NEXT_KEY], log: assert.fail });
   for (const key of [KEY, NEXT_KEY]) {
     const res = await open.request("/v1/events", sending("POST", login, `Bearer ${key}`));
     assert.deepEqual([res.status, await res.json()], [200, { eventId: login.id, answer: "ALLOW", action: "ALLOW", rules: [] }]);
   }
 });
 
+test("P4: when Tripwire can't answer, the reply says what the app does meanwhile: a code before money or control moves, and nothing else waits", async () => {
+  const silent = () => Promise.reject(new LateError("no answer within 800 ms"));
+  const meanwhile = async (mode: Mode, path: string, body: unknown, method = "POST") => {
+    const app = liveApp({ service: only({ handle: silent, resolve: silent, lost: silent, account: silent }), mode, keys: [KEY], log: () => {} });
+    const res = await app.request(path, sending(method, body));
+    const { error, ...rest } = await res.json() as { error: string };
+    assert.deepEqual([res.status, res.headers.get("retry-after"), error], [503, "1", "no answer yet: send it again"]);
+    return rest;
+  };
+  const one = (kind: TripwireEvent["kind"], change = {}) => ({ ...events.find((e) => e.kind === kind)!, ...change });
+  const charge = (amountMinor: number) => one("transaction", { type: "card_charge", amountMinor });
+  const needsCode = [one("password_reset"), one("account_change"), one("transaction", { type: "payout" }), one("transaction", { type: "transfer" }), charge(1_000_000)];
+  const goesOn = [login, one("login", { success: false }), one("support_contact"), charge(999_999)];
+  for (const [mode, answer] of [["enforce", "STEP_UP"], ["step-up", "STEP_UP"], ["shadow", "ALLOW"]] as const) {
+    for (const e of needsCode) assert.deepEqual(await meanwhile(mode, "/v1/events", e), { eventId: e.id, answer }, `${mode}: ${e.kind}`);
+    for (const e of goesOn) assert.deepEqual(await meanwhile(mode, "/v1/events", e), { eventId: e.id, answer: "ALLOW" }, `${mode}: ${e.kind}`);
+  }
+  assert.deepEqual(await meanwhile("enforce", "/v1/outcomes", { eventId: "evt_1", outcome: "code_passed" }), { eventId: "evt_1", answer: "ALLOW" });
+  assert.deepEqual(await meanwhile("enforce", "/v1/outcomes", { eventId: "evt_1", outcome: "code_failed" }), { eventId: "evt_1", answer: "REFUSED" });
+  assert.deepEqual(await meanwhile("enforce", "/v1/outcomes", { eventId: "evt_1", outcome: "lost" }), {});
+  assert.deepEqual(await meanwhile("enforce", "/v1/accounts/acc_1", { ...accounts[0]!, id: undefined }, "PUT"), {});
+});
+
 test("P3: a caller's mistake is a 4xx that says what's wrong, and any other failure a 503 that says to send it again", async () => {
   const logged: string[] = [];
   const service = only({ account: () => Promise.reject(new Error("the database is gone")), handle: async (e: TripwireEvent) => { throw e.accountId === "acc_9" ? new CallerError("acc_9 isn't an account on record") : new Error("the connection was lost"); } });
-  const app = liveApp({ service, keys: [KEY], log: (line) => logged.push(line) });
+  const app = liveApp({ service, mode: "enforce", keys: [KEY], log: (line) => logged.push(line) });
   const ask = async (path: string, init: RequestInit) => {
     const res = await app.request(path, init);
     return [res.status, await res.json()];
@@ -107,7 +131,7 @@ test("P3: a caller's mistake is a 4xx that says what's wrong, and any other fail
   assert.deepEqual(await ask("/v1/accounts/acc_9", sending("POST", {})), [404, { error: "no such route" }]);
   assert.deepEqual(logged, [], "a caller's mistake is the caller's to know about");
   const failed = await app.request("/v1/events", sending("POST", login));
-  assert.deepEqual([failed.status, failed.headers.get("retry-after"), await failed.json()], [503, "1", { error: "not handled: send it again" }]);
+  assert.deepEqual([failed.status, await failed.json()], [503, { error: "no answer yet: send it again", eventId: login.id, answer: "ALLOW" }]);
   await app.request("/v1/accounts/acc_9", sending("PUT", { ...accounts[0]!, id: undefined }));
   assert.deepEqual(logged, ["POST /v1/events failed: the connection was lost", "PUT /v1/accounts/:id failed: the database is gone"], "and no customer's ID");
 });
@@ -115,7 +139,7 @@ test("P3: a caller's mistake is a 4xx that says what's wrong, and any other fail
 test("docs/live-api.md: its example, sent as it's written, gets the replies it shows", async (t) => {
   const store = await openStore();
   t.after(() => store.close());
-  const app = liveApp({ service: only(await liveEngine(store, { mode: "enforce" })), keys: [KEY], log: assert.fail });
+  const app = liveApp({ service: only(await liveEngine(store, { mode: "enforce" })), mode: "enforce", keys: [KEY], log: assert.fail });
   const guide = readFileSync(new URL("../../../../docs/live-api.md", import.meta.url), "utf8");
   const [customer, event, reply, outcome, after] = [...guide.matchAll(/```json\n(.*?)```/gs)].map(([, json]) => JSON.parse(json!));
   const send = async (method: string, path: string, body: unknown) => (await app.request(path, sending(method, body))).json();
