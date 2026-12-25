@@ -59,10 +59,19 @@ function answerOf(tool: string, op: Op, result: ToolResult): unknown {
   if (result.isError) throw new MekoError(`${tool}: ${text || "tool error"}`);
   const json = parseJson(text);
   const answer = json ?? result.structuredContent ?? text;
-  if (hasError(answer)) throw new MekoError(`${tool}: ${typeof answer.error === "string" ? answer.error : JSON.stringify(answer.error)}`);
+  if (hasError(answer)) throw toolError(tool, answer.error);
   // Not a MekoError, so the retry policy treats it as an unknown outcome, not a refusal.
   if (op === "write-once" && !hasReceipt(tool, json)) throw new Error(`${tool}: no receipt in the answer (${text.length} characters of text)`);
   return answer;
+}
+
+/** The errors Meko's release notes (v1.0.2, v1.0.7) call temporary: its tracing service failed, and the call may work a moment later. */
+const TEMPORARY = new Set<unknown>(["lookup_failed", "langfuse_unavailable"]);
+
+/** A tool's own error is a refusal, except a temporary one: that counts as a 503, which is what Meko's REST API answers then. */
+function toolError(tool: string, error: unknown): MekoError {
+  const message = `${tool}: ${typeof error === "string" ? error : JSON.stringify(error)}`;
+  return TEMPORARY.has(error) ? new MekoError(message, 503, 5_000) : new MekoError(message);
 }
 
 /** The receipt a write must answer with to count as done; any other write needs at least a JSON object. */

@@ -41,6 +41,8 @@ test("history queries answer from inserted events only", async () => {
     assert.equal(await store.resetSince("acc_1", at(7)), false);
     assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_a"), true);
     assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_b"), false);
+    assert.deepEqual(await store.deviceFirstUsed("acc_1", "dev_a"), new Date(at(2)), "the two failed logins before it don't count");
+    assert.equal(await store.deviceFirstUsed("acc_1", "dev_b"), null);
     assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_1", at(0)), 1);
     assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_2", at(0)), 1);
     assert.deepEqual(await store.smallCharges("acc_1", at(0)), { count: 2, merchants: ["m1", "m2"] });
@@ -109,6 +111,7 @@ test("a refused event stays an attempt, but never counts as something that happe
     for (const id of ["r2", "r3", "r4"]) await store.setRefused(id, true);
     assert.equal((await store.lastActivity("acc_1"))?.city, "Mumbai", "the refused payout didn't move the customer");
     assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_x"), false, "the refused device never got in");
+    assert.equal(await store.deviceFirstUsed("acc_1", "dev_x"), null);
     assert.deepEqual(await store.medianAmount("acc_1"), { median: null, count: 0 }, "nothing was paid");
     assert.equal(await store.resetSince("acc_1", at(0)), false, "the password wasn't reset");
     assert.deepEqual(await store.smallCharges("acc_1", at(0)), { count: 1, merchants: ["m1"] }, "but a refused charge was still tried");
