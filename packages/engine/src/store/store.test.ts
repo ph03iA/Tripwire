@@ -64,15 +64,23 @@ test("history queries answer from inserted events only", async () => {
 test("L1: a case is measured on its account's events, on everyone's in the hour before, and its pattern on the 30 days before, codes left out", async () => {
   const store = await openStore();
   try {
-    const login = (id: string, minutes: number, accountId: string) => ({ ...base(id, minutes), accountId, ...client, kind: "login", success: true, method: "password" }) as TripwireEvent;
+    const login = (id: string, minutes: number, accountId: string, more: object = {}) =>
+      ({ ...base(id, minutes), accountId, ...client, kind: "login", success: true, method: "password", ...more }) as TripwireEvent;
     const DAY = 24 * 60;
+    const failed = { success: false, deviceId: "dev_9" };
     const stored = [login("old", -31 * DAY, "acc_2"), login("month", -30 * DAY, "acc_2"), login("own", -40 * DAY, "acc_1"), login("61min", -61, "acc_2"), login("hour", -60, "acc_2"),
       login("now", 0, "acc_1"), login("later", 1, "acc_1")];
     for (const e of stored) await store.insert(e);
     await store.insert({ ...base("now-otp", 0), kind: "step_up_result", passed: true });
     const ids = (events: TripwireEvent[]) => events.map((e) => e.id);
-    assert.deepEqual(ids(await store.nearby(stored[5]!)), ["own", "hour", "now"]);
     assert.deepEqual(ids(await store.upTo(stored[5]!)), ["month", "61min", "hour", "now"]);
+    // The account's hour and one earlier event from the device, then the browser's failed logins on any account: not everyone's hour.
+    for (const e of [login("own-61min", -61, "acc_1", { deviceId: "dev_7" }), login("own-hour", -60, "acc_1", { deviceId: "dev_7" }),
+      login("failed-61min", -61, "acc_3", failed), login("failed-hour", -60, "acc_3", failed), login("failed-now", 0, "acc_4", failed), login("failed-later", 1, "acc_4", failed),
+      login("other-browser", -5, "acc_3", { ...failed, userAgent: "Other/1.0" })]) await store.insert(e);
+    assert.deepEqual(ids(await store.nearby(stored[5]!)), ["own", "now", "own-hour", "failed-hour", "failed-now"]);
+    const call = { ...base("call", 0), kind: "support_contact" } as TripwireEvent;
+    assert.deepEqual(ids(await store.nearby(call)), ["now", "own-hour"], "a support contact has no device and no browser");
     assert.deepEqual(await store.events(["now", "nobody", "old"]), [stored[0], stored[5]]);
   } finally {
     await store.close();

@@ -1,4 +1,4 @@
-import type { Geo, TripwireEvent } from "../types.js";
+import type { Client, Geo, TripwireEvent } from "../types.js";
 import { type Db, openDb } from "./db.js";
 
 /** Event fields copied into their own columns, in insert order. Anything else stays in `body`. */
@@ -29,11 +29,21 @@ export type History = {
 export type PastEvents = {
   /** The ones with these IDs. */
   events(ids: string[]): Promise<TripwireEvent[]>;
-  /** Everything one event is measured against: every account's events in the hour up to it, and all of its own account's. */
+  /**
+   * What one event is measured against: its account's events in the hour up to it, an earlier one from its device on the
+   * account, if there is one, and that hour's failed logins with its browser string, on any account.
+   */
   nearby(at: TripwireEvent): Promise<TripwireEvent[]>;
   /** Every account's events up to one, as far back as a new pattern's matches are counted. */
   upTo(at: TripwireEvent): Promise<TripwireEvent[]>;
 };
+
+/** Each part has its own index, and at most its newest 5,000 events, so an attack that floods one can't slow down every check after it. */
+const NEARBY = `seq in (
+  (select seq from events where account_id = $2 and ts <= $1 and ts >= $1::timestamptz - interval '1 hour' order by ts desc limit 5000) union
+  (select seq from events where account_id = $2 and device_id = $3 and ts < $1 limit 1) union
+  (select seq from events where user_agent = $4 and kind = 'login' and not success and ts <= $1 and ts >= $1::timestamptz - interval '1 hour'
+    order by ts desc limit 5000)) order by seq`;
 
 export type EventStore = History & PastEvents & {
   db: Db;
@@ -59,7 +69,10 @@ export async function openStore(where?: string): Promise<EventStore> {
     close: () => db.close(),
 
     events: (ids) => past("id = any($1) order by seq", [ids]),
-    nearby: (at) => past("ts <= $1 and (account_id = $2 or ts >= $1::timestamptz - interval '1 hour') order by seq", [at.ts, at.accountId]),
+    async nearby(at) {
+      const { deviceId = null, userAgent = null } = at as Partial<Client>; // a support contact has neither
+      return past(NEARBY, [at.ts, at.accountId, deviceId, userAgent]);
+    },
     // shortcut: one read of up to 50,000 events when a case closes; count a pattern's matches in SQL when a month holds more.
     upTo: async (at) => (await past("ts <= $1 and ts >= $1::timestamptz - interval '30 days' order by seq desc limit 50000", [at.ts])).reverse(),
 

@@ -73,10 +73,18 @@ export function matchesSequence(p: Pattern, e: TripwireEvent, seen: TripwireEven
 /** Whether the event is a sequence's last step, so it could complete it. */
 export const endsIn = (p: Pattern, e: TripwireEvent) => p.indicators.sequence.at(-1) === stepOf(e);
 
-/** The events outside the case, up to its close, that the pattern would have matched: what the approver sees (L3). */
+/**
+ * The events outside the case, up to its close, that the pattern would have matched: what the approver sees (L3). Each is
+ * checked against what it's measured on, its account's events and the pattern's browser failing logins, not against everyone's.
+ */
 export function wouldHaveMatched(p: Pattern, closing: TripwireEvent, seen: TripwireEvent[], known: Known): string[] {
   const before = seen.filter((e) => e.ts <= closing.ts);
-  const matches = (e: TripwireEvent) => matchesLogin(p, e, before, known) || matchesPayee(p, e) || matchesSequence(p, e, before, known);
+  const byAccount = Map.groupBy(before, (e) => e.accountId);
+  const failed = p.keys.includes("browser") ? before.filter((e) => e.kind === "login" && !e.success && hasBrowser(p, e)) : [];
+  const matches = (e: TripwireEvent) => {
+    const own = byAccount.get(e.accountId)!;
+    return matchesPayee(p, e) || matchesSequence(p, e, own, known) || (hasBrowser(p, e) && matchesLogin(p, e, [...own, ...failed], known));
+  };
   return before.filter((e) => e.accountId !== closing.accountId && matches(e)).map((e) => e.id);
 }
 
@@ -85,12 +93,17 @@ export const caseEvents = (seen: TripwireEvent[], at: TripwireEvent) => inHourBe
 
 /** The browser string and the new device, where the pattern has them. */
 function sameClient(p: Pattern, e: TripwireEvent, seen: TripwireEvent[], known: Known): boolean {
-  if (p.keys.includes("browser") && !(hasClient(e) && e.userAgent === p.indicators.browser?.userAgent)) return false;
+  if (p.keys.includes("browser") && !hasBrowser(p, e)) return false;
   return !p.keys.includes("newDevice") || isNewDevice(e, seen, known);
 }
 
-const inHourBefore = (seen: TripwireEvent[], at: TripwireEvent) =>
-  seen.filter((e) => e.ts <= at.ts && Date.parse(at.ts) - Date.parse(e.ts) <= PATTERN_WINDOW_MS);
+const hasBrowser = (p: Pattern, e: TripwireEvent) => hasClient(e) && e.userAgent === p.indicators.browser?.userAgent;
+
+/** Every time is written the same way, in UTC, so as text they compare in time order. */
+function inHourBefore(seen: TripwireEvent[], at: TripwireEvent): TripwireEvent[] {
+  const since = new Date(Date.parse(at.ts) - PATTERN_WINDOW_MS).toISOString();
+  return seen.filter((e) => e.ts >= since && e.ts <= at.ts);
+}
 
 function sprayLike(learned: Spray, now: Spray | undefined): boolean {
   if (!now) return false;

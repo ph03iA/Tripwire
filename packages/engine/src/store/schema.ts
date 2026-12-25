@@ -57,4 +57,7 @@ ${SAVED.map((table) => `create table ${table} (n bigint generated always as iden
   `create table accounts (n bigint generated always as identity, id text primary key, body json not null);
 alter table denials add column event json;
 alter table waiting_codes add column asked_at timestamptz not null default now();`,
+
+  // Speed (PRD P4): a pattern check finds the last hour's failed logins with one browser string without reading everyone's.
+  `create index events_failed_browser_ts on events (user_agent, ts) where kind = 'login' and not success;`,
 ];
