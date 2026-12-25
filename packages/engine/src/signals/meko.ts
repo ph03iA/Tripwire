@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Mcp } from "../meko/mcp.js";
 import { findAfterUnknown, type Wait } from "../meko/retry.js";
 import type { AgentName, RiskSignal, TripwireEvent } from "../types.js";
-import { namesEntity } from "../agents/judgment.js";
+import { keyOf, namesEntity } from "../agents/judgment.js";
 import { isAiSignal } from "../agents/review.js";
 import { inWindow, isRelevant, type SignalStore } from "./local.js";
 
@@ -39,7 +39,6 @@ export type MekoSignalOptions = {
 export type MekoSignalStore = SignalStore & { trusted: Set<string> };
 
 const agentId = (name: AgentName | "decision") => `tripwire:${name}`;
-const keyOf = (s: RiskSignal) => `${s.eventId}/${s.ruleId}`;
 const ENTITY_WORDS = [["deviceId", "device"], ["ip", "ip"], ["payeeId", "payee"], ["merchantId", "merchant"]] as const;
 
 /** One line naming every entity, so Meko's keyword search finds it by any of them (PRD A5). */
@@ -47,6 +46,10 @@ function lineOf(s: RiskSignal): string {
   const entities = ENTITY_WORDS.flatMap(([field, word]) => (s.entities[field] ? [`${word} ${s.entities[field]}`] : [])).join(" ");
   return `[signal][${s.agent}] ${s.accountId} ${s.type} ${s.score} ${entities}: ${s.evidence} (${keyOf(s)}, ${s.ts})`;
 }
+
+/** A signal as `memory_add` takes it. */
+export const asMemory = (s: RiskSignal) =>
+  ({ agent_id: agentId(s.agent), text: lineOf(s), metadata: JSON.stringify({ key: keyOf(s), accountId: s.accountId, ...s.entities }) });
 
 /** The account and the device, IP and payee recall matches on (the merchant isn't one). */
 function queryFor(e: TripwireEvent): string {
@@ -135,8 +138,7 @@ export function mekoSignals(o: MekoSignalOptions): MekoSignalStore {
     async write(s) {
       const key = keyOf(s);
       const ai = isAiSignal(s);
-      const id = await mcp.call("memory_add", { datapack_id: datapackId, conversation_id: ai ? await o.aiSignals() : run, agent_id: agentId(s.agent), text: lineOf(s),
-        metadata: JSON.stringify({ key, accountId: s.accountId, ...s.entities }) }, "write-once")
+      const id = await mcp.call("memory_add", { datapack_id: datapackId, conversation_id: ai ? await o.aiSignals() : run, ...asMemory(s) }, "write-once")
         .then(receiptId, (err) => findAfterUnknown(err, () => memoryWithKey(key), `memory_add for ${key}`, wait));
       s.memoryId = id; // the record's copy of the signal carries its Meko ID
       if (!ai) written.set(id, { signal: s, at: now() }); // the ones a search can return

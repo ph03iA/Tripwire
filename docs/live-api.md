@@ -1,6 +1,6 @@
 # The live API
 
-How a payments app asks Tripwire about its own events (PRD P3). It runs on the rules alone, learns from what it's told, and makes no Meko call.
+How a payments app asks Tripwire about its own events (PRD P3, P4). It runs on the rules alone and learns from what it's told. No answer ever waits for Meko: [sharing signals with it](#sharing-signals-with-meko) happens in the background, and only if you turn it on.
 
 **Start in shadow mode,** where it stops nobody (see [Three modes](#three-modes)). Sign-in for analysts and deployment are still to come: [parts 5 and 6 of the production plan](production-plan.md).
 
@@ -157,6 +157,22 @@ Tripwire connects to its database again by itself. A connection that was cut wit
 | 503, or no answer at all | It may or may not have been saved. | Carry on [as above](#when-tripwire-doesnt-answer), and send the same request again. It counts once. |
 
 A 4xx changed nothing.
+
+## Sharing signals with Meko
+
+Tripwire decides from its own database, which has every signal. It can also copy them to a Meko datapack, for your other agents to read. That's off until you turn it on:
+
+1. Create a datapack named `tripwire-live` in the Meko portal.
+2. Make a key for the IDs, the same way as an API key, and put it in `.env` as `TRIPWIRE_ID_KEY=<the key>`, next to `MEKO_API_KEY`.
+3. Set `TRIPWIRE_MEKO=on`, and restart.
+
+**What Meko gets** is each signal's agent, rule, type, score and time. The account, event, device, IP address, payee and merchant are keyed hashes: the same device always has the same hash, so signals still link, but Meko can't tell whose it is. The sentence that explains a signal stays with you, since it can name a city or an amount.
+
+**Keep the ID key as secret as the others,** and don't change it. Whoever has it can work out which hash is whose, and with a new one, new signals no longer link to old ones.
+
+**When Meko is down, or its quota is used up,** answers go on as before. Tripwire tries again, a minute apart at most, and carries on where it stopped. It passes over signals older than 72 hours, since they no longer count in any decision. Meko may hold a signal twice, under the same `key`.
+
+**The quota runs out sooner than you'd think.** In our synthetic streams, 7 events in 100 raise a signal. At that rate, the Standard plan's 30,000 new memories a month last for about 430,000 events: a day's worth is about 14,000.
 
 ## Good to know
 

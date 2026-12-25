@@ -35,9 +35,22 @@ export function llmKey(keyVar: string, env: Record<string, string | undefined> =
   return key;
 }
 
-/** What `npm run live` needs (PRD P3, P4): the keys its callers send, its database (a postgres:// URL, or a folder in the repo), and its mode. */
+/** What `npm run live` needs (PRD P3, P4): the keys its callers send, its database (a postgres:// URL, or a folder in the repo), its mode, and Meko if it's on. */
 export const liveConfig = (env: Record<string, string | undefined> = loadEnv()) =>
-  ({ keys: apiKeys(env.TRIPWIRE_API_KEYS), database: databaseAt(env.DATABASE_URL), mode: modeNamed(env.TRIPWIRE_MODE) });
+  ({ keys: apiKeys(env.TRIPWIRE_API_KEYS), database: databaseAt(env.DATABASE_URL), mode: modeNamed(env.TRIPWIRE_MODE), meko: sharingWith(env) });
+
+const MAKE_KEY = `node -p "require('crypto').randomBytes(32).toString('hex')"`;
+const isLongEnough = (key: string) => /^\S{32,}$/.test(key);
+
+/** Off unless it's turned on: it sends data out, and spends the account's quota. */
+function sharingWith(env: Record<string, string | undefined>): (MekoConfig & { idKey: string }) | undefined {
+  const setting = env.TRIPWIRE_MEKO?.trim() || "off";
+  if (setting === "off") return undefined;
+  if (setting !== "on") throw new ConfigError("TRIPWIRE_MEKO must be on or off");
+  const idKey = env.TRIPWIRE_ID_KEY?.trim() ?? "";
+  if (!isLongEnough(idKey)) throw new ConfigError(`TRIPWIRE_ID_KEY needs at least 32 characters, and no spaces: make one with ${MAKE_KEY}`);
+  return { ...mekoConfig(env), idKey };
+}
 
 /** Shadow unless it's told otherwise, so nobody's customers are stopped by a setting that was forgotten. */
 function modeNamed(name = ""): Mode {
@@ -49,8 +62,8 @@ function modeNamed(name = ""): Mode {
 
 function apiKeys(list = ""): string[] {
   const keys = list.split(",").map((key) => key.trim()).filter(Boolean);
-  if (keys.length === 0) throw new ConfigError(`TRIPWIRE_API_KEYS is missing: add one to .env, made with node -p "require('crypto').randomBytes(32).toString('hex')"`);
-  if (!keys.every((key) => /^\S{32,}$/.test(key))) throw new ConfigError("every key in TRIPWIRE_API_KEYS needs at least 32 characters, and no spaces");
+  if (keys.length === 0) throw new ConfigError(`TRIPWIRE_API_KEYS is missing: add one to .env, made with ${MAKE_KEY}`);
+  if (!keys.every(isLongEnough)) throw new ConfigError("every key in TRIPWIRE_API_KEYS needs at least 32 characters, and no spaces");
   return keys;
 }
 

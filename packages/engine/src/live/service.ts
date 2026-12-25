@@ -7,11 +7,12 @@ import { oneAtATime, transaction } from "../store/db.js";
 import { type EventStore, openStore } from "../store/store.js";
 import type { AccountProfile, TripwireEvent } from "../types.js";
 import { openAccounts } from "./accounts.js";
+import { openOutbox, type Outbox } from "./share.js";
 
 type EngineOptions = { mode: Mode; progress?: (line: string) => void };
 /** `database` is a folder, or a postgres:// URL (store/db.ts). */
 export type ServiceOptions = EngineOptions & { database: string };
-export type Service = Pick<Engine, "resolve" | "lost" | "expire" | "journal"> & {
+export type Service = Pick<Engine, "resolve" | "lost" | "expire" | "journal"> & Outbox & {
   /** A customer the app has, or what changed about one. Their events are refused until the service knows them. */
   account(profile: AccountProfile): Promise<void>;
   /** One event's answer, and why. The same event again gets what's on record. */
@@ -35,6 +36,7 @@ export async function liveEngine(store: EventStore, { mode, progress }: EngineOp
     learning: { file: openJournal(store.db).artifact, approve: async () => ({}), progress } });
   return {
     ...engine,
+    ...openOutbox(store.db),
     account: (profile) => transaction(store.db, () => put(profile)),
     async handle(e) {
       if (!known.profile(e.accountId)) throw new CallerError(`${e.accountId} isn't an account on record: send it first`);
@@ -97,6 +99,8 @@ export async function openService({ database, ...options }: ServiceOptions): Pro
     lost: (eventId, at) => inTime((engine) => engine.lost(eventId, at)),
     expire: (minutes) => call((engine) => engine.expire(minutes)),
     journal: () => call((engine) => engine.journal()),
+    unshared: (now) => call((engine) => engine.unshared(now)),
+    shared: (n) => call((engine) => engine.shared(n)),
     close: () => inTurn(async () => {
       closed = true;
       await running?.close();

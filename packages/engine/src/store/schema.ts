@@ -60,4 +60,8 @@ alter table waiting_codes add column asked_at timestamptz not null default now()
 
   // Speed (PRD P4): a pattern check finds the last hour's failed logins with one browser string without reading everyone's.
   `create index events_failed_browser_ts on events (user_agent, ts) where kind = 'login' and not success;`,
+
+  // Meko in the background (PRD P4): the last signal it has confirmed.
+  `create table sharing (upto bigint not null);
+insert into sharing values (0);`,
 ];
