@@ -1,5 +1,5 @@
 import type { RunSummary } from "../engine";
-import { runLabel } from "../model/format";
+import { isHeldOut, runLabel } from "../model/format";
 import { href, type Page, type Route } from "../route";
 import { Logo, ModeBadge } from "./marks";
 
@@ -28,19 +28,19 @@ export function Nav({ route, runs, runId }: Props) {
   );
 }
 
+const Runs = ({ runs }: { runs: RunSummary[] }) => runs.map((r) => <option key={r.runId} value={r.runId}>{runLabel(r)}</option>);
+
 /** Switching runs keeps the page: the same account or event, in the other run. */
 function RunPicker({ runs, runId, page }: { runs: RunSummary[]; runId?: string; page: Page }) {
   const run = runs.find((r) => r.runId === runId);
+  const heldOut = runs.filter(isHeldOut);
   return (
     <label className="picker">
       {run && <ModeBadge mode={run.meko} />}
       <span className="sr-only">Run</span>
       <select value={runId} onChange={(e) => (location.hash = href({ runId: e.target.value, page }))}>
-        {runs.map((r) => (
-          <option key={r.runId} value={r.runId}>
-            {runLabel(r)}
-          </option>
-        ))}
+        <Runs runs={runs.filter((r) => !isHeldOut(r))} />
+        {heldOut.length > 0 && <optgroup label="Streams kept out of tuning"><Runs runs={heldOut} /></optgroup>}
       </select>
     </label>
   );

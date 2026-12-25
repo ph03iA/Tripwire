@@ -5,9 +5,10 @@ import { patternReadings, patternWindow } from "../agents/readings.js";
 import { checkReview, type Prompt, type Reading, reviewPrompt } from "../agents/review.js";
 import type { Agent } from "../agents/types.js";
 import { generate } from "../generator/generate.js";
-import { localKnowledge } from "../runner/decider.js";
+import { type Decider, localKnowledge } from "../runner/decider.js";
 import type { Decision } from "../runner/engine.js";
 import { browserShares, replayStream, type RunRecord, type Stream } from "../runner/replay.js";
+import { silentReviewer } from "../runner/review.js";
 import type { AccountProfile, AgentName, Label, RiskSignal, TripwireEvent } from "../types.js";
 
 /**
@@ -22,7 +23,7 @@ export type BatchSample = {
   kind: "batch"; id: string; agent: Agent; events: TripwireEvent[]; readings: Reading[]; patterns: string[]; attacks: string[]; ruleFlags: string[];
 };
 export type DecisionSample = {
-  kind: "decision"; id: string; event: TripwireEvent; signals: RiskSignal[]; profile: AccountProfile | undefined;
+  kind: "decision"; id: string; event: TripwireEvent; signals: RiskSignal[]; profile: AccountProfile | undefined; deviceFirstUsed: Date | null;
   attack: boolean; chain: string | undefined; rulesAction: Action;
 };
 export type Sample = BatchSample | DecisionSample;
@@ -31,11 +32,16 @@ export { keyOf };
 
 export async function samples(seed = 42): Promise<Sample[]> {
   const stream: Stream = { seed, ...generate(seed) };
-  const run = await replayStream(stream);
+  const firstUsed = new Map<string, Date | null>();
+  const noting: Decider = async ({ event, signals, deviceFirstUsed }) => {
+    firstUsed.set(event.id, deviceFirstUsed);
+    return { signals, calls: 0, fallback: "the rules decide" };
+  };
+  const run = await replayStream(stream, undefined, { reviewer: silentReviewer, decider: noting });
   const label = new Map(stream.labels.map((l) => [l.eventId, l]));
   const uaShare = browserShares(stream.accounts);
   const batches = AGENTS.map((a) => batchSample(a, stream.events, run, label, uaShare)).filter((b) => b.attacks.length > 0);
-  return [...batches, ...decisionSamples(run, stream, label)];
+  return [...batches, ...decisionSamples(run, stream, label, firstUsed)];
 }
 
 /** The window of BATCH events the agent handles with the most attack events in it: the hardest test of what it shares. */
@@ -60,7 +66,7 @@ function batchSample(agent: Agent, events: TripwireEvent[], run: RunRecord, labe
 }
 
 /** The first decision with evidence in each attack chain, and the strongest legit ones, one per rule. */
-function decisionSamples(run: RunRecord, stream: Stream, label: Map<string, Label>): DecisionSample[] {
+function decisionSamples(run: RunRecord, stream: Stream, label: Map<string, Label>, firstUsed: Map<string, Date | null>): DecisionSample[] {
   const withEvidence = run.decisions.filter((d) => d.signalsUsed.length > 0);
   const firstPerChain = new Map<string, Decision>();
   for (const d of withEvidence) {
@@ -76,7 +82,7 @@ function decisionSamples(run: RunRecord, stream: Stream, label: Map<string, Labe
   return [...firstPerChain.values(), ...legit].map((d) => ({
     kind: "decision", id: `decision:${d.eventId}`, event: events.get(d.eventId)!,
     signals: run.signals.filter((s) => d.signalsUsed.includes(keyOf(s))),
-    profile: stream.accounts.find((a) => a.id === d.accountId),
+    profile: stream.accounts.find((a) => a.id === d.accountId), deviceFirstUsed: firstUsed.get(d.eventId) ?? null,
     attack: label.get(d.eventId)?.attack === true, chain: label.get(d.eventId)?.chainId, rulesAction: d.action,
   }));
 }
@@ -85,7 +91,7 @@ const ruleOf = (d: Decision) => d.signalsUsed[0]!.split("/")[1]!;
 
 export const promptFor = (s: Sample, knowledge: Knowledge = localKnowledge()): Prompt =>
   (s.kind === "batch" ? reviewPrompt({ agent: s.agent, events: s.events, readings: s.readings, patterns: s.patterns })
-    : judgmentPrompt({ event: s.event, signals: s.signals, profile: s.profile }, knowledge));
+    : judgmentPrompt(s, knowledge));
 
 /** The events a batch answer flags (score ≥ WRITE_AT), and what's wrong with it. */
 export function checkBatch(json: unknown, { agent, events }: BatchSample): { flagged: string[]; problems: string[] } {

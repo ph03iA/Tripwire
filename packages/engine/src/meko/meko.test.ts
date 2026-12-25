@@ -134,6 +134,27 @@ test("MCP: parses JSON answers, keeps plain text for reads, raises tool errors a
   }
 });
 
+test("MCP: a failure Meko calls temporary is tried again after 5 s, and leaves a write's outcome unknown", async () => {
+  const server = new McpServer({ name: "fake-meko", version: "1.0.0" });
+  const answers: unknown[] = [];
+  const answer = async () => ({ content: [{ type: "text" as const, text: JSON.stringify(answers.shift()) }] });
+  for (const tool of ["conversation_add_message", "memory_add"]) server.registerTool(tool, { description: "fake" }, answer);
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverSide);
+  const waits: number[] = [];
+  const mcp = await mcpOver(clientSide, async (ms) => void waits.push(ms));
+  try {
+    answers.push({ error: "lookup_failed" }, { error: "langfuse_unavailable" }, { status: "accepted" });
+    assert.deepEqual(await mcp.call("conversation_add_message", {}, "idempotent"), { status: "accepted" });
+    assert.deepEqual(waits, [5_000, 5_000]);
+    answers.push({ error: "lookup_failed" });
+    await assert.rejects(mcp.call("memory_add", {}, "write-once"), UnknownOutcomeError);
+    assert.equal(mcp.calls.get("memory_add"), 1, "never resent");
+  } finally {
+    await mcp.close();
+  }
+});
+
 type Reply = { status: number; headers?: Record<string, string>; body?: string };
 const rpc = (id: number, result: unknown): Reply => ({ status: 200, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id, result }) });
 

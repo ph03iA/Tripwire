@@ -269,7 +269,7 @@ function MekoDid({ on, sides }: { on: RunIndex; sides: Sides }) {
           {fmtCount(u.searches - u.knowledge)} of the memories · {fmtCount(u.knowledge)} of the policy and playbooks
         </Did>
         <Did label="Per decision" n={u.perDecision.searches.toFixed(1)}>
-          searches · {u.perDecision.returned.toFixed(1)} memories returned · {u.perDecision.used.toFixed(1)} used
+          searches · {u.perDecision.returned.toFixed(1)} results returned · {u.perDecision.used.toFixed(1)} used
         </Did>
         {on.record.learning && (
           <Did label="Learned patterns" n={fmtCount(u.patterns)}>
