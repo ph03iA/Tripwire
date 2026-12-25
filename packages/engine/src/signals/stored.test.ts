@@ -25,21 +25,13 @@ test("P2: a decision sees every agent's signals on the account, or its device, I
   await db.close();
 });
 
-test("P4: an attacker who floods a device or an address with signals fills only its share: the newest 1,000 count, and the account's own still do", async () => {
+test("P4: a flood of signals pushes out only those like its own: not a stronger one, another rule's, nor one that something else links", async () => {
   const db = await openDb();
-  const known = [signal("own", 30, { accountId: "acc_1", entities: {} }), signal("payee", 31, { entities: { payeeId: "bnk_1" } })];
-  const flood = Array.from({ length: 1_500 }, (_, i) => signal(`flood${i}`, 40 + i / 100, { ruleId: `rule.${i % 20}`, entities: { ip: "1.1.1.1", deviceId: "dev_1" } }));
-  await openJournal(db).signals([...known, ...flood]);
-  assert.deepEqual(await storedSignals(db).recall("login", payment), [...known, ...flood.slice(-1_000)]);
-  await db.close();
-});
-
-test("weak signals can't bury a strong one, whoever shares the IP address", async () => {
-  const db = await openDb();
-  const sameIp = { entities: { ip: "1.1.1.1" } };
-  const strong = [signal("strong", 90, { ...sameIp, score: 0.8 }), signal("own", 90, { accountId: "acc_1" })];
-  await openJournal(db).signals([...strong, ...Array.from({ length: 300 }, (_, i) => signal(`weak${i}`, 95, sameIp))]);
-  const seen = await storedSignals(db).recall("login", payment);
-  assert.deepEqual([seen.length, seen.slice(0, 2)], [101, strong], "100 of the rule's elsewhere, the strongest first, and the account's own");
+  const everywhere = { accountId: "acc_1", entities: { deviceId: "dev_1", ip: "1.1.1.1" } };
+  const before = [signal("stronger", 90, { ...everywhere, score: 0.8 }), signal("weaker", 90, { ...everywhere, score: 0.3 }), signal("rule", 90, { ...everywhere, ruleId: "device.shared" }),
+    signal("payee", 90, { entities: { payeeId: "bnk_1" } })];
+  const flood = Array.from({ length: 300 }, (_, i) => signal(`flood${i}`, 91 + i / 100, everywhere));
+  await openJournal(db).signals([...before, ...flood]);
+  assert.deepEqual(await storedSignals(db).recall("login", payment), [...before, ...flood.slice(-100)]);
   await db.close();
 });

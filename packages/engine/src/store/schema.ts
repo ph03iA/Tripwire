@@ -58,8 +58,28 @@ ${SAVED.map((table) => `create table ${table} (n bigint generated always as iden
 alter table denials add column event json;
 alter table waiting_codes add column asked_at timestamptz not null default now();`,
 
-  // Speed (PRD P4): a pattern check finds the last hour's failed logins with one browser string without reading everyone's.
-  `create index events_failed_browser_ts on events (user_agent, ts) where kind = 'login' and not success;`,
+  // Speed (PRD P4): each question about the past has an index of just what it asks for, so a flood of other events neither slows it down nor hides the answer.
+  `create index events_failed_browser_ts on events (user_agent, ts) where kind = 'login' and not success;
+create index events_failed_ts on events (account_id, ts) where kind = 'login' and not success;
+create index events_activity_ts on events (account_id, ts, seq) where city is not null and not refused and not (kind = 'login' and not success)
+  and (body->>'status') is distinct from 'declined';
+create index events_reset_ts on events (account_id, channel, ts) where kind = 'password_reset' and not refused;
+create index events_device_used on events (account_id, device_id) where not refused and not (kind = 'login' and not success);
+create index events_small_charge_ts on events (account_id, ts) where type = 'card_charge' and amount_minor < 5000;
+create index events_payment_ts on events (account_id, ts) where kind = 'transaction' and not refused;
+
+create table device_accounts ( -- the accounts each device was on, and when it last was
+  device_id text not null, account_id text not null, last_ts timestamptz not null,
+  primary key (device_id, account_id)
+);
+insert into device_accounts select device_id, account_id, max(ts) from events where device_id is not null group by device_id, account_id;
+create index device_accounts_ts on device_accounts (device_id, last_ts);
+
+drop index signals_account_ts, signals_device_ts, signals_ip_ts, signals_payee_ts;
+create index signals_account on signals (account_id, rule_id, score, ts);
+create index signals_device on signals (device_id, rule_id, score, ts);
+create index signals_ip on signals (ip, rule_id, score, ts);
+create index signals_payee on signals (payee_id, rule_id, score, ts);`,
 
   // Meko in the background (PRD P4): the last signal it has confirmed.
   `create table sharing (upto bigint not null);

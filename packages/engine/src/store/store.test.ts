@@ -45,6 +45,8 @@ test("history queries answer from inserted events only", async () => {
     assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_b"), false);
     assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_1", at(0)), 1);
     assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_2", at(0)), 1);
+    const since = (minutes: number) => store.otherAccountsOnDevice("dev_c", "acc_1", at(minutes));
+    assert.deepEqual([await since(11), await since(12)], [1, 0], "acc_3 was last on it at minute 11: neither its first event nor the one heard of late says otherwise");
     assert.deepEqual(await store.smallCharges("acc_1", at(0)), { count: 2, merchants: ["m1", "m2"] });
     assert.deepEqual(await store.smallCharges("acc_9", at(0)), { count: 0, merchants: [] });
     // A failed login doesn't count as using a device; a charge with no merchant counts as a charge, not a merchant.
@@ -87,13 +89,25 @@ test("L1: a case is measured on its account's hour and its browser's failed logi
   }
 });
 
-test("P4: a question looks at the newest 1,000 events, so an attacker who floods an account or a device can't slow down the next one", async () => {
+test("P4: whoever floods an account and its device hides nothing that came before, and counts stop at 1,000", async () => {
   const store = await openStore();
-  await store.insert({ ...base("in", 0), ...client, kind: "login", success: true, method: "password" });
-  for (let i = 0; i < 1_100; i++) await store.insert({ ...base(`f${i}`, 1 + i / 100), ...client, accountId: i < 100 ? "acc_2" : "acc_1", kind: "login", success: false, method: "password" });
-  assert.deepEqual([await store.failedLogins("acc_1", at(0)), await store.failedLogins("acc_2", at(0))], [1_000, 100]);
-  assert.equal(await store.lastActivity("acc_1"), null, "the login before the flood is out of reach");
-  assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_1", at(0)), 0);
+  const paid = { ...client, kind: "transaction", currency: "INR", status: "approved" } as const;
+  await store.insert({ ...base("other", 0), accountId: "acc_2", ...client, kind: "login", success: true, method: "password" });
+  await store.insert({ ...base("reset", 1), ...client, kind: "password_reset", channel: "support" });
+  await store.insert({ ...base("small", 2), ...paid, type: "card_charge", amountMinor: 200, merchantId: "m1" });
+  await store.insert({ ...base("large", 3), ...paid, type: "transfer", amountMinor: 1_000, payeeId: "p1" });
+  for (let i = 0; i < 1_100; i++) {
+    await store.insert({ ...base(`guess${i}`, 4 + i / 100), ...client, kind: "login", success: false, method: "password" });
+    await store.insert({ ...base(`chat${i}`, 4 + i / 100), kind: "support_contact", channel: "chat", intent: "other", callerPhone: "+910",
+      callerGeo: { country: "IN", city: "Goa" }, verification: { method: "otp", passed: true } });
+  }
+  assert.equal(await store.failedLogins("acc_1", at(0)), 1_000);
+  assert.deepEqual(await store.lastActivity("acc_1"), { ts: new Date(at(3)), geo: client.geo });
+  assert.equal(await store.resetSince("acc_1", at(0), "support"), true);
+  assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_a"), true);
+  assert.equal(await store.otherAccountsOnDevice("dev_a", "acc_1", at(0)), 1);
+  assert.deepEqual(await store.smallCharges("acc_1", at(0)), { count: 1, merchants: ["m1"] });
+  assert.deepEqual(await store.medianAmount("acc_1"), { median: 600, count: 2 });
   await store.close();
 });
 
