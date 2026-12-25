@@ -7,6 +7,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
@@ -154,10 +155,10 @@ test("calls are handled in the order they came, and one that can't be right chan
   await assert.rejects(service.handle(payment), /shutting down/);
 });
 
-/** How long a caller waited to hear that there's no answer yet. */
+/** How long a caller waited to hear that there's no answer yet. One who never hears fails the test, rather than hanging it. */
 async function lateAfter(call: Promise<unknown>) {
   const from = performance.now();
-  await assert.rejects(call, LateError);
+  await assert.rejects(Promise.race([call, sleep(5_000, undefined, { ref: false })]), LateError);
   return performance.now() - from;
 }
 
@@ -167,7 +168,7 @@ test("P4: while the database hangs, every caller hears within the deadline; a ca
   for (const id of [first!.accountId, second!.accountId]) await service.account(accounts.find((a) => a.id === id)!);
   const [{ query }, hang] = [PGlite.prototype, Promise.withResolvers<void>()];
   const hanging = t.mock.method(PGlite.prototype, "query", function (this: PGlite, ...a: Parameters<typeof query>) { return hang.promise.then(() => query.apply(this, a)); });
-  const waits = await Promise.all([service.handle(first!), service.handle(second!), service.resolve("evt_1", true), service.lost("evt_1", first!.ts), service.account(accounts[0]!)].map(lateAfter));
+  const waits = await Promise.all([service.handle(first!), service.handle(second!), service.resolve("evt_1", true), service.lost("evt_1", first!.ts), service.account(accounts[0]!), service.waiting()].map(lateAfter));
   assert.ok(waits.every((ms) => ms < 1_000), `${waits.map(Math.round)}`);
   hanging.mock.restore();
   hang.resolve();

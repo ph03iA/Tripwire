@@ -23,7 +23,7 @@ const keysIn = (meko: ReturnType<typeof dryMeko>) => [...meko.memories.values()]
 
 /** Sends to a stand-in for Meko, without the real waits. */
 const sharing = (outbox: Outbox, mcp: Mcp, over: Partial<Sharing> = {}) =>
-  shareSignals({ outbox, idKey: ID_KEY, log: () => {}, now: () => START, wait: () => sleep(1), connect: async () => ({ datapackId: "pack-live", mcp }), ...over });
+  shareSignals({ outbox, idKey: ID_KEY, log: { info() {}, error() {} }, now: () => START, wait: () => sleep(1), connect: async () => ({ datapackId: "pack-live", mcp }), ...over });
 
 async function emptied(outbox: Outbox) {
   for (const until = performance.now() + 20_000; await outbox.unshared(START); await sleep(2)) assert.ok(performance.now() < until, "signals are still waiting");
@@ -131,7 +131,11 @@ test("P4: while Meko takes a call and never answers, events are answered as ever
   const stopping = performance.now();
   await stop();
   assert.ok(performance.now() - stopping < 100);
-  assert.equal((await engine.unshared(START))!.signal!.eventId, "evt_1", "it goes out after the next start");
+  const next = (await engine.unshared(START))!;
+  assert.equal(next.signal!.eventId, "evt_1", "it goes out after the next start");
+  const { unsent } = await engine.waiting();
+  await engine.shared(next.n);
+  assert.equal((await engine.waiting()).unsent, unsent - 1, "what the metrics call unsent is what Meko hasn't confirmed (P6)");
   await store.close();
 });
 
@@ -156,11 +160,11 @@ test("P4: it waits longer after each failure, up to a minute, and says once that
     if (waits.length < 8) throw new Error("no connection");
     return { datapackId: "pack-live", mcp: meko };
   };
-  const { stop } = sharing(outbox, meko, { connect, log: (line) => lines.push(line), wait: async (ms) => (waits.push(ms), sleep(1)) });
+  const { stop } = sharing(outbox, meko, { connect, log: { info: (msg) => void lines.push(`info: ${msg}`), error: (msg) => void lines.push(`error: ${msg}`) }, wait: async (ms) => (waits.push(ms), sleep(1)) });
   await emptied(outbox);
   await stop();
   assert.deepEqual(waits.slice(0, 8), [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
-  assert.deepEqual(lines, ["sharing signals with Meko failed, and is tried again until it works: no connection", "signals reach Meko again"]);
+  assert.deepEqual(lines, ["error: sharing signals with Meko failed, and is tried again until it works: no connection", "info: signals reach Meko again"]);
   await close();
 });
 

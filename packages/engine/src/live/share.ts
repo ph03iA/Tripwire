@@ -8,6 +8,7 @@ import { openConversation, sessionId } from "../runner/trace.js";
 import { asMemory } from "../signals/meko.js";
 import type { Db } from "../store/db.js";
 import type { RiskSignal } from "../types.js";
+import type { Log } from "./log.js";
 
 export const LIVE_DATAPACK = "tripwire-live"; // apart from the replays', which empty theirs before each run
 
@@ -43,7 +44,7 @@ export type Sharing = {
   outbox: Outbox;
   connect(wait: Wait): Promise<Meko>;
   idKey: string;
-  log(line: string): void;
+  log: Log;
   now?: () => Date;
   wait?: (ms: number, until: AbortSignal) => Promise<void>;
 };
@@ -73,7 +74,7 @@ export function shareSignals({ outbox, connect, idKey, log, now = () => new Date
   async function send(s: RiskSignal) {
     const { mcp, datapackId } = meko ?? (await open());
     await mcp.call("memory_add", { datapack_id: datapackId, conversation_id: conversationIn({ datapackId }), ...asMemory(anonymous(s, idKey)) }, "write-once");
-    if (failures) log("signals reach Meko again");
+    if (failures) log.info("signals reach Meko again");
     failures = 0;
   }
 
@@ -93,7 +94,7 @@ export function shareSignals({ outbox, connect, idKey, log, now = () => new Date
 
   async function failed(err: Error) {
     if (stopping.signal.aborted) return;
-    if (failures === 0) log(`sharing signals with Meko failed, and is tried again until it works: ${err.message}`);
+    if (failures === 0) log.error(`sharing signals with Meko failed, and is tried again until it works: ${err.message}`);
     await hangUp();
     await pause(Math.min(1_000 * 2 ** failures++, LONGEST_WAIT_MS)).catch(() => {});
   }
