@@ -12,13 +12,13 @@ Risk is the noisy-OR of the strongest signal of each type on the account, and on
 
 ## Caps
 
-- **Known device, travel only.** When the only risk is impossible travel, on a device in the account's profile, the action is capped at STEP-UP. Real customers travel with their own phones, and a code to that phone settles it.
 - **The agents' models alone.** When only the signals the agents' models added put the risk at 0.8 or more, the action is capped at STEP-UP. A block needs the rules' own evidence; a step-up still stops an attacker, who can't enter the code.
 - **A boost after a loss.** A boost can't block. When the signals don't reach 0.8 without it, the action is capped at STEP-UP (see "After a loss").
 - **A learned pattern on probation.** A pattern on probation can't block. When the other signals don't reach 0.8 without it, the action is capped at STEP-UP (see "Learned patterns").
 - **Signals a code has answered.** Once a device passes a one-time code on the account, the signals raised up to then can still ask for another code, but they can't block. A block needs the rules' own signals since that code to reach 0.8. A code asked at the door (see "After a stop") answers for that event's own signals too.
+- **Known device.** On a device in the account's profile, the action is capped at STEP-UP, whatever the risk. The owner enters the code and carries on, where a block would lock them out of their own phone. Someone who only has the password can't enter it.
 - **Weak model signals.** A STEP-UP that leans on a signal from the agents' models needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more. Otherwise the action is allowed and listed in the allow ledger.
-- **What the rules would block.** A model can't allow an event the rules alone would block. The least it gets is a STEP-UP, on the rules' own signals and risk, so nothing that talks a model round can undo a block.
+- **What the rules would block.** A model can't allow an event the rules alone would block, or would on a device outside the account's profile. The least it gets is a STEP-UP, on the rules' own signals and risk, so nothing that talks a model round can undo a block.
 
 ## Learned patterns
 

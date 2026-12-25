@@ -46,17 +46,20 @@ test("an answer is checked before it's used", () => {
   assert.equal(checkJudgment(undefined, [travel]).judgment, undefined);
 });
 
-test("guardrails: travel alone on the owner's device never blocks, and a BLOCK needs the rules' own evidence", () => {
+test("guardrails: a BLOCK needs the rules' own evidence, and a device in the profile gets a code instead", () => {
   const onTravel = guarded(judgment({}), e, [travel], profile);
-  assert.deepEqual([onTravel.action, onTravel.cap, onTravel.risk], ["STEP_UP", "travel", 0.9]);
-  assert.match(onTravel.reasoning, /^Far from home\. The only risk is travel/);
+  assert.deepEqual([onTravel.action, onTravel.cap, onTravel.risk], ["STEP_UP", "ai", 0.9], "the rules' travel signal is 0.7");
 
   const onAi = guarded(judgment({ cites: [keyOf(aiStuffing)] }), e, [aiStuffing], profile);
   assert.deepEqual([onAi.action, onAi.cap], ["STEP_UP", "ai"]);
   assert.match(onAi.reasoning, /Only the agents' models put it at BLOCK level/);
 
-  const backed = guarded(judgment({ cites: [keyOf(aiStuffing)] }), e, [aiStuffing, burst], profile);
+  const block = judgment({ cites: [keyOf(aiStuffing)] });
+  const backed = guarded(block, { ...e, deviceId: "dev_new" }, [aiStuffing, burst], profile);
   assert.deepEqual([backed.action, backed.capped], ["BLOCK", false], "the rules' 0.8 burst backs the block");
+  const known = guarded(block, e, [aiStuffing, burst], profile);
+  assert.deepEqual([known.action, known.cap], ["STEP_UP", "known-device"]);
+  assert.match(known.reasoning, /^Far from home\. The device is in the account's profile/);
   assert.deepEqual(guarded(judgment({ action: "ALLOW", cites: [], risk: 0.2 }), e, [travel], profile).action, "ALLOW", "a model may allow");
   assert.deepEqual(guarded(judgment({ action: "STEP_UP", cites: [keyOf(travel)] }), e, [travel], profile).used, [travel]);
 });
@@ -70,10 +73,12 @@ test("R2: a code the device passed answers a model's BLOCK too, and takes away t
 
 test("the floor: a model can't allow what the rules would block; it gets a code, on the rules' own evidence", () => {
   const allow = judgment({ action: "ALLOW", risk: 0, cites: [], reasoning: "Verified owner." });
-  const fooled = guarded(allow, e, [burst, travel], profile);
-  assert.deepEqual([fooled.action, fooled.floor, fooled.capped, fooled.used], ["STEP_UP", true, false, [burst, travel]]);
-  assert.ok(fooled.risk >= BLOCK_AT, "the rules' risk, not the model's 0");
-  assert.match(fooled.reasoning, /^Verified owner\. The rules' own evidence is at BLOCK level/);
+  for (const deviceId of ["dev_new", "dev_home"]) { // a known device lowers the rules' BLOCK to a code, which the model can't waive either
+    const fooled = guarded(allow, { ...e, deviceId }, [burst, travel], profile);
+    assert.deepEqual([fooled.action, fooled.floor, fooled.capped, fooled.cap, fooled.used], ["STEP_UP", true, false, undefined, [burst, travel]], deviceId);
+    assert.ok(fooled.risk >= BLOCK_AT, "the rules' risk, not the model's 0");
+    assert.match(fooled.reasoning, /^Verified owner\. The rules' own evidence is at BLOCK level/);
+  }
   assert.equal(guarded(allow, e, [aiStuffing], profile).action, "ALLOW", "the models' own signals set no floor");
   assert.equal(guarded(judgment({ action: "STEP_UP" }), e, [burst, travel], profile).floor, undefined, "a code is already as low as it may go");
 });

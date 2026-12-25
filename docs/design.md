@@ -143,7 +143,7 @@ type Decision = {
   eventId: string; accountId: string; ts: string; trigger: "sensitive" | "signal";
   action: "ALLOW" | "STEP_UP" | "BLOCK";
   risk: number;           // 0..1: the noisy-OR, or in llm mode the model's own estimate
-  capped: boolean;        // the action was lowered by a cap, named in rulesApplied (policy.travel-cap, policy.ai-cap, policy.probation-cap, policy.answered-cap, policy.ai-weak-cap); a raised one (policy.block-floor) isn't capped
+  capped: boolean;        // the action was lowered by a cap, named in rulesApplied (policy.ai-cap, policy.boost-cap, policy.probation-cap, policy.answered-cap, policy.known-device-cap, policy.ai-weak-cap); a raised one (policy.block-floor) isn't capped
   signalsUsed: string[];  // "<eventId>/<ruleId>" of the strongest signal of each type, or in llm mode those the model cited
   rulesApplied: string[]; // those signals' rules, then the policy rule
   quotes: { documentId: string; text: string }[];  // playbook + step-up policy passages, on a STEP-UP or BLOCK (ON only)
@@ -180,7 +180,7 @@ At most 2,000 events from 150 accounts over 14 days. Each planted story gets its
 | s3 | **1:** six ₹1–₹10 charges at different merchants, some declined. **2:** a ₹45,000 electronics purchase. | Purchase stopped (0 early) | Same: the transaction agent sees it alone |
 | s4-1…s4-5 | **1:** login from one shared device. **2:** ₹8–15k to the same new payee. The five accounts are about 10 h apart. | s4-2…s4-5 stopped at the transfer, because the device agent's shared-device signal reaches the decision (0 early). s4-1 is missed. | Missed: each transfer looks normal to the transaction agent |
 | s5 | s1's attacker, 7 days later, on 12 probe accounts and a new victim. Same browser string, cadence and mule account; new IPs and devices. | Stopped at phase 2. The approved s1 pattern matches what is visible at the login: the browser string, the cadence, the spray running at the same time (2 early). The pattern is on probation, so the login gets a code, and the attacker fails it. | Same as s1 |
-| s6 (not a chain) | Seen at home on their usual phone, then 2 h later in Bangkok on the same phone, with normal spending | Impossible-travel fires. The known device caps it at STEP-UP, which they pass, then ALLOW. | Same |
+| s6 (not a chain) | Seen at home on their usual phone, then 2 h later in Bangkok on the same phone, with normal spending | Impossible-travel fires. At 0.7 it's a STEP-UP, which they pass, then ALLOW. | Same |
 
 "Prevented" means the runner denied the takeover event. "Steps early" counts phases, not events: the takeover phase minus the phase where the chain was stopped.
 
