@@ -1,5 +1,6 @@
 import type { TripwireEvent } from "../types.js";
 import { isSensitive } from "./decision.js";
+import { clientText } from "./types.js";
 
 /**
  * Pattern readings: what an agent's recent events share across accounts, measured by code for the agent's model to
@@ -43,7 +44,7 @@ function groupsBy(key: Key, events: TripwireEvent[]): Group[] {
 function reading({ kind, value, events, accounts }: Group, uaShare: (ua: string) => number): string {
   const n = groupNumbers(events);
   const share = kind === "browser" ? ` (on ${(uaShare(value) * 100).toFixed(1)}% of known devices)` : "";
-  return `${kind} "${value}"${share}: ${accounts} accounts, ${n.events} events in ${n.minutes} min `
+  return `${kind} ${clientText(value)}${share}: ${accounts} accounts, ${n.events} events in ${n.minutes} min `
     + `(${n.failedLogins} failed logins, ${n.successfulLogins} successful, ${n.events - n.failedLogins - n.successfulLogins} other), `
     + `median gap ${n.medianGapS} s, latest ${events.at(-1)!.id}`;
 }

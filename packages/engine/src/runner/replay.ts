@@ -1,4 +1,4 @@
-import { type Action, decide, triggerOf, type Trigger, type Verdict } from "../agents/decision.js";
+import { type Action, decide, policyRule, triggerOf, type Trigger, type Verdict } from "../agents/decision.js";
 import { agentBatch, type AgentBatch, type Closer } from "../agents/batch.js";
 import { guarded } from "../agents/judgment.js";
 import { AGENTS, agentsFor, detect, OWNER, toSignals } from "../agents/index.js";
@@ -362,7 +362,14 @@ async function judge(e: TripwireEvent, owner: AgentName, signals: RiskSignal[], 
   const asked: How = { ...base, modelCalls: r.calls, ...(r.tokens && { tokens: r.tokens }), ...(r.needMore && { needMore: r.needMore }) };
   if (!r.judgment) return { verdict: rules, how: { ...asked, decidedBy: "rules", guardrails: [r.fallback ?? "no judgment"] } };
   const verdict = guarded(r.judgment, e, r.signals, profile);
-  return { verdict, how: { ...asked, decidedBy: r.model, ...(verdict.cap && { guardrails: [`${r.judgment.action.replace("_", "-")} lowered to ${verdict.action.replace("_", "-")}: policy.${verdict.cap}-cap`] }) } };
+  return { verdict, how: { ...asked, decidedBy: r.model, ...guardrailOn(r.judgment.action, verdict) } };
+}
+
+/** What code did to the model's answer, for the record: a cap lowered it, the floor raised it, or nothing. */
+function guardrailOn(want: Action, v: Verdict): Pick<How, "guardrails"> {
+  if (!v.cap && !v.floor) return {};
+  const name = (a: Action) => a.replace("_", "-");
+  return { guardrails: [`${name(want)} ${v.floor ? "raised" : "lowered"} to ${name(v.action)}: ${policyRule(v)}`] };
 }
 
 /**
@@ -391,8 +398,7 @@ function searchLine(r: Retrieval): string {
   return `${r.tool} returned ${r.returnedIds.length}, used ${r.usedIds.length}${used}${late}`;
 }
 
-const rulesOf = (v: Verdict) =>
-  [...v.used.map((s) => s.ruleId), v.cap ? `policy.${v.cap}-cap` : `policy.${v.action.toLowerCase().replace("_", "-")}`];
+const rulesOf = (v: Verdict) => [...v.used.map((s) => s.ruleId), policyRule(v)];
 
 /** A BLOCK stops. A STEP-UP sends a code to the registered phone, and a failed one stops. */
 async function settle(e: TripwireEvent, action: Action, w: World): Promise<Outcome> {

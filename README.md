@@ -31,7 +31,7 @@ flowchart TD
 ```
 
 - **Detection agents.** The login, device, transaction and support agents each score the events they own, with rules over the event store. When a score is high enough, the agent writes a risk signal to Meko memory, where the other agents read it. With `--agents llm`, a free-tier model also reviews every event in batches and adds what the rules miss. The rules stay the floor.
-- **The decision agent** runs on sensitive events and strong signals. It searches Meko for the signals on the account, device, IP and payee, combines their risk, and answers by the step-up policy. With `--agents llm`, a model weighs the same evidence inside guardrails that code enforces.
+- **The decision agent** runs on sensitive events and strong signals. It searches Meko for the signals on the account, device, IP and payee, combines their risk, and answers by the step-up policy. With `--agents llm`, a model weighs the same evidence inside guardrails that code enforces: it can't block without the rules' evidence, it can't allow what the rules would block, and it never sees the browser string, which an attacker could write instructions into.
 - **The runner** replays the stream and plays out each answer. A BLOCK freezes the account. A STEP-UP sends a code, which the owner passes and the attacker fails.
 - **The learning loop.** When a case closes, the analyst agent drafts its pattern as a Meko artifact. Once a person approves it, it's promoted to a Meko learning. The device agent recalls approved patterns at logins from a rare browser, and code checks the match.
 - **The dashboard** plays a recorded run back. It has the live feed, each decision taken apart, each account's timeline, the patterns, and Meko ON against OFF.

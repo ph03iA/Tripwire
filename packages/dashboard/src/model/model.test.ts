@@ -2,7 +2,7 @@
 // git-ignored, and a dry run calls no Meko.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCK_AT as ENGINE_BLOCK_AT, CAP_REASON, STEP_UP_AT as ENGINE_STEP_UP_AT } from "../../../engine/src/agents/decision";
+import { BLOCK_AT as ENGINE_BLOCK_AT, CAP_REASON, FLOOR_REASON, STEP_UP_AT as ENGINE_STEP_UP_AT } from "../../../engine/src/agents/decision";
 import { generate } from "../../../engine/src/generator/generate";
 import { dryDocuments, dryMeko } from "../../../engine/src/meko/dry";
 import { replayStream } from "../../../engine/src/runner/replay";
@@ -99,6 +99,7 @@ test("U3 in words: each policy rule as the engine's reasoning words it, a live p
     assert.ok(d.reasoning.includes(POLICY_TEXT[rule]!), `${d.eventId}: ${rule}`);
   }
   for (const [cap, text] of Object.entries(CAP_REASON)) assert.equal(POLICY_TEXT[`policy.${cap}-cap`], text.trim());
+  assert.equal(POLICY_TEXT["policy.block-floor"], FLOOR_REASON.trim());
   assert.deepEqual(splitQuote("Section: Step-up policy > Actions by risk\n\nBLOCK at 0.8."),{ section: "Step-up policy > Actions by risk", body: "BLOCK at 0.8." });
   assert.deepEqual(splitQuote("(dry run) a passage"), { body: "(dry run) a passage" });
   assert.equal(traceUrl("https://portal.example/observe?project=p1", "abc"), "https://portal.example/observe?project=p1&session=abc");
