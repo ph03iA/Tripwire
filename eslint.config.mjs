@@ -2,6 +2,16 @@ import js from "@eslint/js";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
+/** PRD R3: only the replay, which plays the world, and the metrics read ground truth. */
+const noGroundTruth = (group) => ({
+  "no-restricted-imports": ["error", {
+    patterns: [
+      { group: ["**/generator/**", "**/metrics*", "**/labels.json", "**/data/**", ...group], message: "The engine must not see labels (PRD R3)." },
+      { group: ["**/types.js"], importNames: ["Label"], message: "The engine must not see labels (PRD R3)." },
+    ],
+  }],
+});
+
 export default defineConfig(
   { ignores: ["**/node_modules/**", "data/**", "runs/**", "handoff/**", "**/dist/**"] },
   js.configs.recommended,
@@ -13,18 +23,16 @@ export default defineConfig(
     },
   },
   {
-    // PRD R3: agents never see ground truth: no generator, runner, metrics, labels file or data folder. The analyst's
-    // prompt and the indicators it reads are in learning/, whose tests replay seed 42. Checked by packages/engine/src/lint.test.ts.
+    // The analyst's prompt and the indicators it reads are in learning/, whose tests replay seed 42. Checked by packages/engine/src/lint.test.ts.
     files: ["packages/engine/src/agents/**", "packages/engine/src/learning/**"],
     ignores: ["packages/engine/src/learning/**/*.test.ts"],
-    rules: {
-      "no-restricted-imports": ["error", {
-        patterns: [{
-          group: ["**/generator/**", "**/runner/**", "**/metrics*", "**/labels.json", "**/data/**"],
-          message: "Agents must not see labels (PRD R3).",
-        }],
-      }],
-    },
+    rules: noGroundTruth(["**/runner/**"]),
+  },
+  {
+    // The engine and everything it runs. The replay calls it, and the commands and promote.ts work on a replay's record.
+    files: ["packages/engine/src/runner/**"],
+    ignores: ["replay", "cli", "approve-cli", "promote", "*.test"].map((name) => `packages/engine/src/runner/${name}.ts`),
+    rules: noGroundTruth(["**/replay*"]),
   },
   {
     // PRD §9: the page gets the engine's types, never its code: the engine runs in Node and holds the keys. Tests may run it.

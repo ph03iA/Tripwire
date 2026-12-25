@@ -1,0 +1,75 @@
+# Taking Tripwire to production
+
+**Status:** approved on 2026-12-25. Part 1 is built; the others aren't yet.
+
+It changed the PRD, which listed "production deployment or scale" as a non-goal. The parts are requirements P1–P6 there.
+
+## Where this gets you
+After these six parts, a payments company could run Tripwire as a service beside its own system, first in shadow mode, where it decides but nothing acts on it.
+
+It still won't be **proven on real fraud**. The rules were tuned on one synthetic seed, and only real traffic can show how well they do.
+
+## What was missing on 2026-12-25
+
+| Gap | Where it was | Part |
+| --- | --- | --- |
+| Nothing takes one event and returns a decision | `replayEvent` returned nothing; it added to a run's record | 1 and 3 |
+| The engine needs the answer key | Codes and losses were answered from the labels, and an event without a label stopped the run | 1 |
+| Everything is lost on a restart | Locks, cases, signals and events live in memory, and they grow for as long as the process runs | 2 |
+| Starting up wipes the shared memory | Each run begins by emptying the signals datapack ([trace.ts](../packages/engine/src/runner/trace.ts)) | 4 |
+| Too slow | Live decisions took 1.1 s at the median, 2.7 s at p95 and 11.5 s at worst, almost all of it waiting for Meko (Dec 5, rules) | 4 |
+| If Meko fails, everything stops | Any Meko error ends the run | 4 |
+| No sign-in | The API answers only on localhost, and anyone there can approve a pattern | 3 and 5 |
+
+## The parts
+One PR each, in this order.
+
+**1. One engine, two callers.** *Built.* The engine ([engine.ts](../packages/engine/src/runner/engine.ts)) answers one event at a time: `handle(event)` says ALLOW, STEP-UP, BLOCK or refused. It hears what happened next through `resolve(event, passed)`, a code's result, and `lost(event, when)`, a loss the customer reported. The replay is now a caller that plays the world from the labels, and a lint rule keeps labels out of the engine.
+- *Done when:* seeds 42 and 101–105 give exactly the same decisions as before, OFF and dry. They do: their whole run records are the same, with and without learning, and with scripted models in place of the AI ones.
+- *Fixed on the way:* a payment waiting for its code was stored as if it had gone through. A replay answers every code at once, so it never mattered there. Live, a thief could have ignored the code, waited three days for the signals to expire, and paid from a device that by then looked familiar. A ₹20,000 payout got through that way in a test, and now gets a code again.
+- *Left for part 3:* a code nobody answers. Its event stays held back, but its decision gets an outcome and a trace turn only when the code expires.
+
+**2. State that survives a restart.** Events, signals, decisions, codes, locks and cases go into Postgres tables with migrations. On a laptop that's PGlite in a folder. In production it's any Postgres, through `DATABASE_URL`. This adds one dependency, `pg`.
+- *Done when:* killing the process mid-stream and restarting it ends in the same decisions as an unbroken run.
+
+**3. The live API.** `npm run live` serves:
+- `POST /v1/events`: one event in, the answer and its reasons out;
+- `POST /v1/outcomes`: a code's result, a chargeback, or a customer's fraud report;
+- `PUT /v1/accounts/:id`: a customer's known devices, payees and home.
+
+Every request needs an API key and passes a strict check: IDs must look like IDs, so no free text hides in them. An event sent twice gets the same answer. Events on one account or device are handled in order.
+- *Done when:* seed 42 sent over HTTP gives the same decisions as `npm run replay`, duplicates included.
+
+**4. Fast, and safe when something fails.**
+- **Decide from the local copy.** Signals are saved in Postgres and shared with Meko in the background. A decision waits for Meko only up to a deadline (800 ms), then answers with what it has and says so.
+- **If Meko is down,** decisions carry on, and the signals are sent when it's back.
+- **If Tripwire itself fails,** logins are allowed, and payouts and credential changes get a code.
+- **Three modes:** `shadow` (decides, never acts), `step-up` (codes, no blocks) and `enforce`. Shadow is the default.
+- **Privacy:** Meko gets keyed hashes instead of real account, device, IP and payee IDs. Live mode runs the rules only, because Google may use free-tier prompts to improve its products.
+- *Done when:* p95 is under 300 ms at 20 events a second on your laptop without Meko, no decision passes the deadline with Meko, and a test that cuts Meko off mid-stream loses nothing.
+
+**5. Analysts sign in.** The dashboard gets a live view of the service, with accounts, two roles (viewer and reviewer) and a log of who approved what.
+- *Done when:* nobody can read a case without signing in, or approve one without the reviewer role.
+
+**6. Running it.** A Docker image, health checks, JSON logs without secrets or customer data, metrics, clean shutdown, backup and restore steps, a load test and a runbook. In CI: dependency updates, code scanning and an audit.
+- *Done when:* CI builds the image, starts it and gets a decision out of it.
+
+## What code can't give you
+- **Real traffic with known fraud cases,** to tune the rules and measure false blocks.
+- **A bigger Meko plan.** The free 5,000 memory searches a month cover about 34,000 events (292 searches for 1,999 events on Dec 5), and the free tier ends on Jan 31, 2027.
+- **A host, and an SMS provider.** Tripwire asks for a code and is told the result; it doesn't send one.
+- **A security review and legal advice** before real customer data goes in.
+
+## Order and timing
+- **First, the self-learning work** you already approved (Parts 1–3), since the live batch should test it.
+- **Then these six,** on their own branches, not merged until the live batch has run. That keeps the held-out results on frozen code.
+- **Effort:** roughly 30–60 minutes of my working time per part, so 3–6 hours in all, spread over several usage windows. You'd have six PRs to review.
+- **If time runs short,** cut from the end: 6, then 5. Parts 1–4 make the service.
+- **For the hackathon,** none of this is needed. The live batch, the walkthroughs and the video matter more to the judges, so those win any clash.
+
+## Two choices the plan makes for you
+1. **Decisions use a local copy of the signals** (part 4), with Meko as the shared memory behind it. The other way is to wait for Meko on every decision: simpler, but at today's speed it's too slow for a login page.
+2. **Postgres, with PGlite for laptops** (part 2). The SQL stays the same, and it costs nothing to run locally.
+
+## Left out
+Several companies on one install, Kafka, a mobile app, training models, and sending the codes.

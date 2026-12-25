@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RiskSignal, TripwireEvent } from "../types.js";
 import { templateAnalyst } from "./analyst.js";
-import { type Approve, caseTracker, type FileArtifact, reviewCase } from "./cases.js";
+import { type Approve, type Cases, caseTracker, type FileArtifact, reviewCase } from "./cases.js";
 
 const client = { ip: "27.55.1.1", geo: { country: "IN", city: "Mumbai" }, deviceId: "dev_x", userAgent: "ua" };
 const at = (min: number) => new Date(Date.UTC(2026, 10, 5, 10, min)).toISOString();
@@ -13,8 +13,12 @@ const payout = (id: string, accountId: string, min: number) => ({ ...client, id,
   amountMinor: 100, currency: "INR", payeeId: "bnk_1", payeeIsNew: true, status: "approved" }) as TripwireEvent;
 const DAY = 24 * 60;
 
-/** A tracker on made-up outcomes: whether each event's code was passed, and the payments reported lost. */
-function tracker({ codes = {}, lost = [], share = 0.5 }: { codes?: Record<string, boolean>; lost?: string[]; share?: number } = {}) {
+/** An event the agents saw: it went through, or it was stopped. */
+const through = async (t: Cases, e: TripwireEvent) => (t.stored(e), t.settled(e, false));
+const stopped = async (t: Cases, e: TripwireEvent) => (t.stored(e), t.settled(e, true));
+
+/** A tracker on made-up answers to each event's code. */
+function tracker({ codes = {}, share = 0.5 }: { codes?: Record<string, boolean>; share?: number } = {}) {
   const filed: string[] = [];
   const approved: { accountId: string; text: string }[] = [];
   const searched: string[] = []; // each pattern search: its event, the agent, and the quoted value it asked for
@@ -37,7 +41,6 @@ function tracker({ codes = {}, lost = [], share = 0.5 }: { codes?: Record<string
       return { eventId: e.id, agent: `tripwire:${agent}`, tool: "knowledgebase_search", datapack: "p", conversationId: "", query, returnedIds: [...returned], usedIds: [] };
     },
     code: (id) => codes[id],
-    reportsLoss: (e) => lost.includes(e.id),
     missed: (e, events) => missed.push([e.id, ...events.map((x) => x.id)]),
     known: { share: (userAgent) => (userAgent === "common" ? 0.5 : share), device: () => false },
   });
@@ -46,32 +49,29 @@ function tracker({ codes = {}, lost = [], share = 0.5 }: { codes?: Record<string
 
 test("a stop on a failed login closes no case; a failed code at the door closes one, with the refused event last in it", async () => {
   const { t, filed } = tracker();
-  await t.settled(failed, { stored: true, stopped: true });
-  await t.settled(login, { stored: true, stopped: false });
-  await t.settled(change, { stored: false, stopped: true });
+  await stopped(t, failed);
+  await through(t, login);
+  await t.settled(change, true);
   assert.deepEqual(t.cases.map((c) => [c.closedBy, c.reason, c.indicators.sequence]), [["c1", "stopped", ["failed login", "login", "email change"]]]);
   assert.deepEqual(t.cases[0]!.versions, { draft: ["hash-1"], report: ["hash-2"] });
   assert.deepEqual(filed, ["case-acc_1-draft.json", "case-acc_1-report.md"]);
-  await t.settled({ ...change, id: "c2", ts: at(3) }, { stored: true, stopped: true });
+  await stopped(t, { ...change, id: "c2", ts: at(3) });
   assert.equal(t.cases.length, 1, "one case per account");
 });
 
-test("money that left is reported a simulated day later, or at the end of the stream; a refused payment lost nothing", async () => {
-  const { t } = tracker({ lost: ["p1", "p2", "p3"] });
-  await t.settled(payout("p1", "acc_1", 0), { stored: true, stopped: false });
-  await t.settled(payout("p2", "acc_2", 5), { stored: false, stopped: false }); // refused by a device lock, so it never went through
-  await t.settled(payout("p3", "acc_3", 10), { stored: true, stopped: false });
-  await t.due(at(DAY - 1));
+test("a payment that went through closes a case when the customer reports it lost, and only an event on record can be", async () => {
+  const { t } = tracker();
+  await through(t, payout("p1", "acc_1", 0));
+  await t.settled(payout("p2", "acc_2", 5), false); // refused by a device lock, so it never went through and isn't on record
   assert.equal(t.cases.length, 0, "not reported yet");
-  await t.due(at(DAY));
-  assert.deepEqual(t.cases.map((c) => [c.closedBy, c.reason, c.closedAt]), [["p1", "money lost", "2026-11-06T10:00:00.000Z"]]);
-  await t.due();
-  assert.deepEqual(t.cases.map((c) => c.closedBy), ["p1", "p3"]);
+  await t.lost("p1", at(DAY));
+  assert.deepEqual(t.cases.map((c) => [c.closedBy, c.reason, c.closedAt]), [["p1", "money lost", at(DAY)]]);
+  await assert.rejects(t.lost("p2", at(DAY)), /p2, which isn't an event on record/);
 });
 
 test("L3: a failed code or a reported loss confirms a case, so Tripwire approves its pattern at once, on probation", async () => {
-  const { t, filed, approved } = tracker({ codes: { l1: false }, lost: ["p2"] });
-  await t.settled(login, { stored: true, stopped: true });
+  const { t, filed, approved } = tracker({ codes: { l1: false } });
+  await stopped(t, login);
   const k = t.cases[0]!;
   assert.deepEqual([k.status, k.standing, k.waits], ["approved", "probation", undefined]);
   assert.deepEqual(k.review, { at: at(1), by: "Tripwire", reason: "from evidence: code failed at l1", memoryId: "mem-1", approvalConversation: "approval-acc_1" });
@@ -81,15 +81,14 @@ test("L3: a failed code or a reported loss confirms a case, so Tripwire approves
   assert.match(text, /^\[pattern\] Approved attack pattern from case acc_1, closed at 2026-11-05T10:01:00.000Z \(stopped\): /);
   assert.deepEqual(JSON.parse(text.slice(text.lastIndexOf("Pattern: ") + "Pattern: ".length)), { keys: ["newDevice"], indicators: { newDevice: true } });
 
-  await t.settled(payout("p2", "acc_2", 5), { stored: true, stopped: false });
-  await t.due();
+  await through(t, payout("p2", "acc_2", 5));
+  await t.lost("p2", at(DAY + 5));
   assert.deepEqual([t.cases[1]!.status, t.cases[1]!.review!.at, t.cases[1]!.review!.reason], ["approved", at(DAY + 5), "from evidence: loss reported for p2"]);
 });
 
 test("L3: a BLOCK confirms nothing, so its draft waits for a person, whose approval needs no probation", async () => {
   const { t, approved, deps } = tracker();
-  await t.settled(login, { stored: true, stopped: true });
-  await t.due(at(2 * DAY));
+  await stopped(t, login);
   const k = t.cases[0]!;
   assert.deepEqual([k.status, k.waits, k.standing, approved.length], ["draft", "it closed on a BLOCK, which gets no answer back, so nothing confirms it was an attack", undefined, 0]);
   await reviewCase(k, { approve: true, at: at(5), by: "person" }, deps);
@@ -98,8 +97,8 @@ test("L3: a BLOCK confirms nothing, so its draft waits for a person, whose appro
 
 test("L3, L6: a pattern that would have matched other accounts starts on probation, a person's approval included", async () => {
   const { t, deps } = tracker({ share: 0.001 });
-  await t.settled(loginOn("l9", "acc_9", 0), { stored: true, stopped: false });
-  await t.settled(login, { stored: true, stopped: true });
+  await through(t, loginOn("l9", "acc_9", 0));
+  await stopped(t, login);
   const k = t.cases[0]!;
   await reviewCase(k, { approve: true, at: at(5), by: "person" }, deps);
   assert.deepEqual([k.wouldHaveMatched, k.status, k.standing], [["l9"], "approved", "probation"], "l9 may be a customer, so the pattern earns its BLOCK first");
@@ -107,7 +106,7 @@ test("L3, L6: a pattern that would have matched other accounts starts on probati
 
 test("R2, L3: the recovery code of a blocked device settles its case: a failed one approves the pattern on probation, a passed one rejects the draft", async () => {
   const { t, filed, approved, codes } = tracker();
-  await t.settled(login, { stored: true, stopped: true });
+  await stopped(t, login);
   codes["r1"] = false;
   await t.recovered("l1", { ...login, id: "r1", ts: at(9) });
   const [k] = t.cases;
@@ -115,7 +114,7 @@ test("R2, L3: the recovery code of a blocked device settles its case: a failed o
     ["approved", "probation", undefined, at(9), "Tripwire", "from evidence: recovery code failed at r1"]);
   assert.deepEqual([approved.length, k!.versions.draft.length], [1, 2]);
 
-  await t.settled(payout("p2", "acc_2", 10), { stored: true, stopped: true });
+  await stopped(t, payout("p2", "acc_2", 10));
   codes["r2"] = true;
   await t.recovered("p2", payout("r2", "acc_2", 15));
   const mistake = t.cases[1]!;
@@ -132,9 +131,9 @@ const loginOn = (id: string, accountId: string, min: number, deviceId = `dev_${a
 
 test("L3: a pattern that would have matched a login whose owner passed a code isn't approved, whatever confirms the case", async () => {
   const { t, approved } = tracker({ codes: { c9: true, l1: false }, share: 0.001 });
-  await t.settled(loginOn("l9", "acc_9", 0), { stored: true, stopped: false });
-  await t.settled({ ...loginOn("c9", "acc_9", 0), kind: "account_change", field: "email", channel: "web" } as unknown as TripwireEvent, { stored: true, stopped: false });
-  await t.settled(login, { stored: true, stopped: true });
+  await through(t, loginOn("l9", "acc_9", 0));
+  await through(t, { ...loginOn("c9", "acc_9", 0), kind: "account_change", field: "email", channel: "web" } as unknown as TripwireEvent);
+  await stopped(t, login);
   const k = t.cases[0]!;
   assert.deepEqual([k.keys, k.wouldHaveMatched], [["browser", "newDevice"], ["l9"]]);
   assert.deepEqual([k.status, k.waits, approved.length], ["draft", "its pattern would have matched l9, whose owner passed a code", 0]);
@@ -142,14 +141,14 @@ test("L3: a pattern that would have matched a login whose owner passed a code is
 
 test("L6: a match whose code fails proves the pattern; one its owner passes retires it, and neither it nor its signal counts again", async () => {
   const { t, filed, returned, codes } = tracker({ codes: { l1: false }, share: 0.001 });
-  await t.settled(login, { stored: true, stopped: true });
+  await stopped(t, login);
   returned.push("mem-1");
   const k = t.cases[0]!;
   const match = async (id: string, min: number, passed: boolean) => {
     const e = loginOn(id, `acc_${id}`, min);
     const found = await t.recall(e);
     codes[id] = passed;
-    await t.settled(e, { stored: true, stopped: false });
+    await through(t, e);
     return found?.ruleId;
   };
   assert.equal(await match("m1", 10, false), "device.pattern-probation");
@@ -166,9 +165,9 @@ test("L6: a match whose code fails proves the pattern; one its owner passes reti
 
 test("L3: a failed recovery code doesn't approve a pattern that would have matched an owner's login", async () => {
   const { t, approved } = tracker({ codes: { c9: true, r1: false }, share: 0.001 });
-  await t.settled(loginOn("l9", "acc_9", 0), { stored: true, stopped: false });
-  await t.settled({ ...loginOn("c9", "acc_9", 0), kind: "account_change", field: "email", channel: "web" } as unknown as TripwireEvent, { stored: true, stopped: false });
-  await t.settled(login, { stored: true, stopped: true });
+  await through(t, loginOn("l9", "acc_9", 0));
+  await through(t, { ...loginOn("c9", "acc_9", 0), kind: "account_change", field: "email", channel: "web" } as unknown as TripwireEvent);
+  await stopped(t, login);
   await t.recovered("l1", { ...login, id: "r1", ts: at(9) });
   const k = t.cases[0]!;
   assert.deepEqual([k.status, k.waits, approved.length, k.versions.draft.length], ["draft", "its pattern would have matched l9, whose owner passed a code", 0, 2]);
@@ -176,13 +175,13 @@ test("L3: a failed recovery code doesn't approve a pattern that would have match
 
 test("L6: a proven pattern blocks, so the blocked owner's recovery code is what retires it", async () => {
   const { t, returned, codes, deps } = tracker({ share: 0.001 });
-  await t.settled(login, { stored: true, stopped: true });
+  await stopped(t, login);
   const k = t.cases[0]!;
   await reviewCase(k, { approve: true, at: at(5), by: "person" }, deps);
   returned.push("mem-1");
   const blocked = loginOn("m1", "acc_m1", 10);
   assert.equal((await t.recall(blocked))?.ruleId, "device.pattern-match");
-  await t.settled(blocked, { stored: true, stopped: true });
+  await stopped(t, blocked);
   assert.equal(k.standing, "proven", "a BLOCK answers nothing");
   codes["r1"] = true;
   await t.recovered("m1", loginOn("r1", "acc_m1", 20, blocked.kind === "login" ? blocked.deviceId : ""));
@@ -193,7 +192,7 @@ test("A6: an agent searches only while the run holds a pattern the event could m
   const { t, searched, returned } = tracker({ codes: { l1: false }, share: 0.001 });
   const next = loginOn("l2", "acc_2", 5);
   assert.equal(await t.recall(next), undefined);
-  await t.settled(login, { stored: true, stopped: true }); // approves a pattern on the browser and the new device
+  await stopped(t, login); // approves a pattern on the browser and the new device
   const others = [{ ...next, success: false }, { ...next, userAgent: "common" }, { ...change, accountId: "acc_3" }, payout("p1", "acc_4", 6)] as TripwireEvent[];
   for (const e of others) assert.equal(await t.recall(e), undefined);
   assert.deepEqual(searched, [], "nothing approved yet; then a failed login, a common browser, and events no approved pattern could match");
@@ -204,7 +203,7 @@ test("A6: an agent searches only while the run holds a pattern the event could m
 
 test("A6: the txn agent matches a payment to a pattern's new payee, whatever device it comes from", async () => {
   const { t, searched, returned, codes } = tracker({ codes: { p1: false } });
-  await t.settled(payout("p1", "acc_1", 0), { stored: true, stopped: true });
+  await stopped(t, payout("p1", "acc_1", 0));
   assert.deepEqual([t.cases[0]!.keys, t.cases[0]!.status], [["newDevice", "payees"], "approved"]);
   returned.push("mem-1");
   const other = { ...payout("p2", "acc_2", 5), payeeId: "bnk_2" } as TripwireEvent;
@@ -215,7 +214,7 @@ test("A6: the txn agent matches a payment to a pattern's new payee, whatever dev
   assert.deepEqual([match?.agent, match?.ruleId, match?.type, match?.score], ["txn", "txn.pattern-probation", "pattern_match", 0.9]);
   assert.deepEqual(searched, ["p2 txn bnk_2", "p4 txn bnk_1"], "no search for a payee the account had paid before");
   codes["p4"] = false;
-  await t.settled(e, { stored: true, stopped: true });
+  await stopped(t, e);
   assert.deepEqual([t.cases[0]!.standing, t.cases[0]!.provenBy], ["proven", "p4"]);
 });
 
@@ -226,12 +225,12 @@ const loginThenChange = (accountId: string, min: number): [TripwireEvent, Tripwi
 test("A6: the agent that owns a payment or credential change matches it when it completes a pattern's sequence", async () => {
   const { t, searched, returned } = tracker({ codes: { "acc_1-change": false } });
   const [first, closing] = loginThenChange("acc_1", 0);
-  await t.settled(first, { stored: true, stopped: false });
-  await t.settled(closing, { stored: true, stopped: true });
+  await through(t, first);
+  await stopped(t, closing);
   assert.deepEqual([t.cases[0]!.keys, t.cases[0]!.indicators.sequence, t.cases[0]!.status], [["sequence"], ["login", "email change"], "approved"]);
   returned.push("mem-1");
   const [again, last] = loginThenChange("acc_2", 10);
-  await t.settled(again, { stored: true, stopped: false });
+  await through(t, again);
   assert.equal(await t.recall({ ...last, id: "phone", field: "phone" } as TripwireEvent), undefined);
   assert.equal(await t.recall({ ...last, id: "alone", accountId: "acc_3" } as TripwireEvent), undefined);
   assert.deepEqual([(await t.recall(last))?.agent, (await t.recall(last))?.ruleId], ["support", "support.pattern-probation"]);
@@ -242,8 +241,8 @@ test("L3: evidence never approves a sequence other accounts already followed: cu
   const { t, approved, deps } = tracker({ codes: { "acc_1-change": false } });
   for (const [accountId, min] of [["acc_2", 0], ["acc_1", 5]] as const) {
     const [first, last] = loginThenChange(accountId, min);
-    await t.settled(first, { stored: true, stopped: false });
-    await t.settled(last, { stored: true, stopped: accountId === "acc_1" });
+    await through(t, first);
+    await (accountId === "acc_1" ? stopped : through)(t, last);
   }
   const k = t.cases[0]!;
   assert.deepEqual([k.keys, k.wouldHaveMatched, k.status, approved.length], [["sequence"], ["acc_2-change"], "draft", 0]);
@@ -253,16 +252,16 @@ test("L3: evidence never approves a sequence other accounts already followed: cu
 });
 
 test("L7: every reported loss is passed on with its account's events in the hour up to it, whether or not the account has a case", async () => {
-  const { t, missed } = tracker({ lost: ["p1", "p2"] });
-  for (const e of [login, loginOn("elsewhere", "acc_2", 2), payout("p1", "acc_1", 5), payout("p2", "acc_1", 90)]) await t.settled(e, { stored: true, stopped: false });
-  await t.due();
+  const { t, missed } = tracker();
+  for (const e of [login, loginOn("elsewhere", "acc_2", 2), payout("p1", "acc_1", 5), payout("p2", "acc_1", 90)]) await through(t, e);
+  for (const id of ["p1", "p2"]) await t.lost(id, at(2 * DAY));
   assert.deepEqual(missed, [["p1", "l1", "p1"], ["p2", "p2"]]);
   assert.equal(t.cases.length, 1);
 });
 
 test("L4: rejecting only marks the draft, with a new version; a case is reviewed once", async () => {
   const { t, filed, approved, deps } = tracker();
-  await t.settled(login, { stored: true, stopped: true });
+  await stopped(t, login);
   const k = t.cases[0]!;
   assert.equal(await reviewCase(k, { approve: false, at: at(5), by: "person" }, deps), true);
   assert.deepEqual([k.status, k.review, approved.length, filed.length], ["rejected", { at: at(5), by: "person" }, 0, 3]);

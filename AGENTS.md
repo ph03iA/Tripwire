@@ -11,6 +11,7 @@ Read these before doing anything:
 - [docs/engineering-spec.md](docs/engineering-spec.md): how it's built: modules, contracts, rules, testing, CI and the PR workflow.
 - [docs/design.md](docs/design.md): layout, agents, event schema, scenarios.
 - [docs/meko-api.md](docs/meko-api.md): how Meko is called from TypeScript, and the plan's limits.
+- [docs/production-plan.md](docs/production-plan.md): the six parts that take Tripwire from a replay to a service (P1–P6). Their branches stay unmerged until the live batch has run.
 
 If something you find here conflicts with those docs, the docs win. Update them when a decision changes.
 

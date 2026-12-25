@@ -345,6 +345,14 @@ async function dryReplay(stream: TripwireEvent[], attacks: string[], learning = 
 }
 const outcomes = (r: RunRecord) => r.decisions.map((d) => [d.eventId, d.action, d.outcome, d.risk]);
 
+test("R3: a payment that went through is reported lost a day later, also when the stream ends first; one that was refused lost nothing", async () => {
+  const caught = payout("p1", "2026-11-03T04:00:00.000Z", { deviceId: "dev_thief" }); // fails its code, which locks the device
+  const stream = [caught, ...visit("t1", 3, other, "dev_thief"), ...visit("t2", 4, accounts[2]!, "dev_thief2")];
+  const record = await dryReplay(stream, stream.map((e) => e.id));
+  assert.deepEqual(record.denied.map((d) => d.eventId), ["t1-in", "t1-out"]);
+  assert.deepEqual(record.cases!.map((c) => [c.closedBy, c.reason, c.closedAt]), [["p1", "stopped", caught.ts], ["t2-out", "money lost", "2026-11-05T05:01:00.000Z"]]);
+});
+
 test("ON (dry), learning: a stopped attacker's payee gets a code on the next account, long after the signals about it are forgotten (A6)", async () => {
   const mule = { payeeId: "bnk_mule", payeeIsNew: true };
   const stream = [payout("p1", "2026-11-03T05:00:00.000Z", { ...mule, deviceId: "dev_thief" }), ...visit("t2", 9, other, "dev_thief2", mule)];

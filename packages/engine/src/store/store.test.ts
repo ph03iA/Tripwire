@@ -90,7 +90,7 @@ test("a refused event stays an attempt, but never counts as something that happe
     await store.insert({ ...base("r3", 11), ...bangkok, kind: "transaction", type: "card_charge", amountMinor: 100, currency: "INR", merchantId: "m1",
       status: "approved" }, 2);
     await store.insert({ ...base("r4", 12), ...bangkok, kind: "password_reset", channel: "support" }, 3);
-    for (const id of ["r2", "r3", "r4"]) await store.markRefused(id);
+    for (const id of ["r2", "r3", "r4"]) await store.setRefused(id, true);
     assert.equal((await store.lastActivity("acc_1"))?.city, "Mumbai", "the refused payout didn't move the customer");
     assert.equal(await store.deviceSeenOnAccount("acc_1", "dev_x"), false, "the refused device never got in");
     assert.equal(await store.deviceFirstUsed("acc_1", "dev_x"), null);

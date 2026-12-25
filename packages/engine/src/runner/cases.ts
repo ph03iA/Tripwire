@@ -42,10 +42,12 @@ export type SearchPatterns = (agent: AgentName, e: TripwireEvent, query: string)
 export type Match = Finding & { agent: AgentName };
 
 export type Cases = {
-  /** After each event: a stop closes its account's case, and a payment that went through is reported a simulated day later. */
-  settled(e: TripwireEvent, how: { stored: boolean; stopped: boolean }): Promise<void>;
-  /** Before each event: the losses the world reports by then. With no time, at the end of the stream: the rest of them. */
-  due(ts?: string): Promise<void>;
+  /** The agents have seen the event, and it's in the store. */
+  stored(e: TripwireEvent): void;
+  /** The event went through or was refused, any code for it answered. A stop closes its account's case. */
+  settled(e: TripwireEvent, stopped: boolean): Promise<void>;
+  /** At `at`, the customer reported a payment that went through as money lost. */
+  lost(eventId: string, at: string): Promise<void>;
   /** A blocked device came back to its account and answered its recovery code at `e` (R2): what that says about the BLOCK. */
   recovered(blockedId: string, e: TripwireEvent): Promise<void>;
   /** A6, before the agents' findings are shared: an agent's match of an approved pattern, by its browser, payee or sequence (learning/recall.ts). */
@@ -54,26 +56,22 @@ export type Cases = {
   counts(s: RiskSignal): boolean;
 };
 /** A run that doesn't learn closes no case, and recalls no pattern. */
-export const noCases: Cases = { settled: async () => {}, due: async () => {}, recovered: async () => {}, recall: async () => undefined, counts: () => true };
+export const noCases: Cases = { stored: () => {}, settled: async () => {}, lost: async () => {}, recovered: async () => {}, recall: async () => undefined,
+  counts: () => true };
 
-const DAY_MS = 24 * 60 * 60_000;
 const PATTERN_MATCH = { type: "pattern_match", score: 0.9 } as const;
 const TRIPWIRE = "Tripwire";
 const UNCONFIRMED = "it closed on a BLOCK, which gets no answer back, so nothing confirms it was an attack";
 /** A stop on a failed login closes no case: the password check had already refused that login. */
 const closesCase = (e: TripwireEvent) => (e.kind === "login" ? e.success : isGuarded(e));
 
-/**
- * What the tracker needs from the run. Learning never sees a label (R3): `code` and `reportsLoss` are the outcomes the
- * app would see for itself.
- */
+/** What the tracker needs from the engine. */
 type TrackerDeps = {
   analyst: Analyst;
   file: FileArtifact;
   approve: Approve;
   search: SearchPatterns;
   code(eventId: string): boolean | undefined; // whether the one-time code for an event was passed, once it's answered
-  reportsLoss(e: TripwireEvent): boolean; // whether the world will report a payment that went through as money lost
   missed(e: TripwireEvent, events: TripwireEvent[], at: string): void; // a reported loss, with its account's events in the hour up to it (L7)
   known: Known;
   progress?: (line: string) => void;
@@ -81,17 +79,15 @@ type TrackerDeps = {
 
 /**
  * A learning run's cases (L1–L4, L6), one per account at most. A case closes at the account's first stop on a successful
- * login or a payment or credential change, or when money leaves it: the world reports a payment that went through a
- * simulated day later, as a chargeback would. Code measures the case, the analyst drafts its pattern, and code counts
- * the events the pattern would have matched. The draft and the incident report are filed as artifacts, never as memories
- * (R8). A failed code or a reported loss confirms the case, so Tripwire approves its pattern at once, on probation;
- * every other draft waits for a person, unless the blocked device comes back: its recovery code confirms the case, or
- * rejects it when the owner passes. An approved pattern that Meko recalls at a later event counts only if this run
- * approved it and hasn't retired it, and only on what's visible there (A6).
+ * login or a payment or credential change, or when a customer reports the money lost. Code measures the case, the analyst
+ * drafts its pattern, and code counts the events the pattern would have matched. The draft and the incident report are
+ * filed as artifacts, never as memories (R8). A failed code or a reported loss confirms the case, so Tripwire approves
+ * its pattern at once, on probation; every other draft waits for a person, unless the blocked device comes back: its
+ * recovery code confirms the case, or rejects it when the owner passes. An approved pattern that Meko recalls at a later
+ * event counts only if this run approved it and hasn't retired it, and only on what's visible there (A6).
  */
-export function caseTracker({ analyst, file, approve, search, code, reportsLoss, missed, known, progress }: TrackerDeps): Cases & { cases: Case[] } {
+export function caseTracker({ analyst, file, approve, search, code, missed, known, progress }: TrackerDeps): Cases & { cases: Case[] } {
   const seen: TripwireEvent[] = []; // every stored event, in order
-  const lost: { e: TripwireEvent; reportedAt: number }[] = []; // payments that went through, in time order, until the world reports them
   const closed = new Set<string>();
   const cases: Case[] = [];
   const matches = new Map<string, Case>(); // event → the case whose pattern it matched
@@ -175,20 +171,16 @@ export function caseTracker({ analyst, file, approve, search, code, reportsLoss,
 
   return {
     cases,
-    async settled(e, { stored, stopped }) {
-      if (stored) seen.push(e);
+    stored: (e) => void seen.push(e),
+    async settled(e, stopped) {
       await answerFor(e.id);
-      if (stopped && closesCase(e)) return close(e, "stopped", e.ts);
-      if (stored && !stopped && reportsLoss(e)) lost.push({ e, reportedAt: Date.parse(e.ts) + DAY_MS });
+      if (stopped && closesCase(e)) await close(e, "stopped", e.ts);
     },
-    async due(ts) {
-      const now = ts === undefined ? Infinity : Date.parse(ts);
-      while (lost.length > 0 && lost[0]!.reportedAt <= now) {
-        const { e, reportedAt } = lost.shift()!;
-        const at = new Date(reportedAt).toISOString();
-        missed(e, caseEvents(seen, e), at);
-        await close(e, "money lost", at);
-      }
+    async lost(eventId, at) {
+      const e = seen.find((x) => x.id === eventId);
+      if (!e) throw new Error(`a loss was reported for ${eventId}, which isn't an event on record`);
+      missed(e, caseEvents(seen, e), at);
+      await close(e, "money lost", at);
     },
     async recovered(blockedId, e) {
       await answerFor(blockedId, e.id);
