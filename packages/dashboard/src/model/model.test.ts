@@ -9,7 +9,7 @@ import { replayStream } from "../../../engine/src/runner/replay";
 import { defaultRun, reviewCase } from "../data";
 import type { RunSummary, TripwireEvent } from "../engine";
 import { accountView } from "./account";
-import { decisionAnatomy, POLICY_TEXT, riskSegments, splitQuote, traceUrl } from "./anatomy";
+import { decisionAnatomy, POLICY_TEXT, recoveryNote, riskSegments, splitQuote, traceUrl } from "./anatomy";
 import { chains } from "./chains";
 import { agentScores, chapters, feedRows, newestAlert, rowOf, ticks } from "./feed";
 import { field } from "./field";
@@ -82,6 +82,12 @@ test("U3: s5's login gets a code on a pattern_match whose pattern came from s1's
   assert.deepEqual([a.pattern?.case.accountId, a.pattern?.memoryId], [s1Victim, run.caseOf.get(s1Victim)!.review!.memoryId]);
   assert.deepEqual([a.combined, a.policyRule, a.modelDecided], [a.decision.risk, "policy.probation-cap", false]);
   assert.equal(decisionAnatomy(run, "evt_nope"), undefined);
+});
+
+test("U3: a BLOCK says what its device's recovery code proved, once the device came back (R2)", () => {
+  const notes = record.decisions.filter((d) => d.action === "BLOCK").map((d) => [d.accountId, recoveryNote(d)]);
+  assert.deepEqual(notes, [["acc_0081", "failed at evt_000797: the block was right"], ["acc_0066", undefined], ["acc_0113", undefined],
+    ["acc_0129", "passed at evt_001951: the block was a mistake"]]);
 });
 
 test("U3: every decision's signals run end to end from 0 to its risk", () => {

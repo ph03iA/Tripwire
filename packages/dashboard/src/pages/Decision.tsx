@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { Decision, Outcome, Retrieval, RunRecord } from "../engine";
 import { RiskBar } from "../figures/RiskBar";
-import { decisionAnatomy, POLICY_TEXT, splitQuote, traceUrl, type Anatomy, type UsedSignal } from "../model/anatomy";
+import { decisionAnatomy, POLICY_TEXT, recoveryNote, REFUSED, splitQuote, traceUrl, type Anatomy, type UsedSignal } from "../model/anatomy";
 import { ACTION_LABEL, AGENT_LABEL, AGENTS, count, detailLabel, fmtClock, fmtCount, fmtDate, fmtRisk, fmtTime, kindLabel, runLabel, sentence } from "../model/format";
 import { approver, onEvidence } from "../model/patterns";
 import type { RunIndex } from "../model/run";
@@ -70,7 +70,7 @@ function NoDecision({ run, eventId, to }: { run: RunIndex; eventId: string; to: 
     <div className="page wrap">
       <section className="notice card" role="alert">
         <h1 className="h3">No decision on {eventId} in this run</h1>
-        {denial && <p className="muted">It was refused at the door: its account had been stopped (R2), so it was never scored.</p>}
+        {denial && <p className="muted">{REFUSED[denial.rule]}</p>}
         {e && !denial && <p className="muted">The decision agent didn't review it: not a sensitive event, and no strong signal on it.</p>}
         {denial ? (
           <PillLink href={to({ name: "decision", eventId: denial.stopEventId })} ghost>Open the stop</PillLink>
@@ -127,6 +127,7 @@ function Record({ run, a, to }: Ctx) {
         <Row n={6} label="Searches">{run.record.meko === "off" ? "none: Meko off" : count(d.retrievals.length, "search", "searches")}</Row>
         <Row label="Action"><Mark kind={d.action} /></Row>
         <Row label="Outcome">{OUTCOME[d.outcome]}</Row>
+        {d.recovery && <Row label="Recovery code">{recoveryNote(d)}</Row>}
         <Row n={7} label="Trace"><span className="mono">{d.conversationId ? `${d.conversationId.slice(0, 12)}…` : "none"}</span></Row>
       </dl>
     </aside>
