@@ -86,6 +86,7 @@ export const POLICY_TEXT: Record<string, string> = {
   "policy.ai-cap": "Only the agents' models put it at BLOCK level, so it's capped at STEP-UP: a block needs the rules' own evidence.",
   "policy.boost-cap": "Without the boost its rules got after a loss, the signals don't reach 0.8, so it's capped at STEP-UP.",
   "policy.probation-cap": "Without the learned pattern, which is still on probation, the other signals don't reach 0.8, so it's capped at STEP-UP.",
+  "policy.ip-cap": "Without the signals on other accounts that share only its IP address, the rest don't reach 0.8, so it's capped at STEP-UP.",
   "policy.answered-cap": "The device has passed a one-time code on the account, and the signals since then don't reach 0.8, so it's capped at STEP-UP.",
   "policy.ai-weak-cap":
     "It leans on weak signals from the agents' models, so it's allowed: a code needs the rules' own signals to reach 0.5, or a model signal of 0.7 or more.",

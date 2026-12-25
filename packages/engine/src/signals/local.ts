@@ -1,4 +1,4 @@
-import { entitiesOf, type Recall } from "../agents/index.js";
+import { isCloselyLinked, type Recall, sharesIp } from "../agents/index.js";
 import { namesEntity } from "../agents/judgment.js";
 import type { AgentName, RiskSignal, TripwireEvent } from "../types.js";
 
@@ -22,14 +22,7 @@ export function inWindow(s: RiskSignal, e: TripwireEvent): boolean {
 }
 
 /** Same account, or a shared device, IP or payee, inside the recall window. ON mode (M2) applies the same test to Meko results. */
-export function isRelevant(s: RiskSignal, e: TripwireEvent): boolean {
-  if (!inWindow(s, e)) return false;
-  const ent = entitiesOf(e);
-  return s.accountId === e.accountId || sharedValue(s.entities.deviceId, ent.deviceId) || sharedValue(s.entities.ip, ent.ip)
-    || sharedValue(s.entities.payeeId, ent.payeeId);
-}
-
-const sharedValue = (a: string | undefined, b: string | undefined) => a !== undefined && a === b;
+export const isRelevant = (s: RiskSignal, e: TripwireEvent): boolean => inWindow(s, e) && (isCloselyLinked(s, e) || sharesIp(s, e));
 
 /** OFF mode (PRD R4): each agent keeps its own signals in process and recalls only those. */
 export function localSignals(): SignalStore {
