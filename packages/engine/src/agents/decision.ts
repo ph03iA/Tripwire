@@ -127,7 +127,7 @@ function strongestPerType(signals: Weighed[]): Weighed[] {
 const stronger = (a: RiskSignal, b: RiskSignal) =>
   a.score !== b.score ? a.score > b.score : a.ts !== b.ts ? a.ts > b.ts : a.eventId < b.eventId;
 
-function isKnownDevice(e: TripwireEvent, profile: AccountProfile | undefined): boolean {
+export function isKnownDevice(e: TripwireEvent, profile: AccountProfile | undefined): boolean {
   return hasClient(e) && profile?.knownDevices.some((d) => d.id === e.deviceId) === true;
 }
 
