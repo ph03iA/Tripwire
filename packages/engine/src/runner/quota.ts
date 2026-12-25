@@ -10,8 +10,8 @@ export const SPIKE_LOG = fileURLToPath(new URL("../../../../runs/spike/attempts.
 export type Usage = { conversationMessages: number; memorySearches: number; kbSearches: number };
 /** The Standard tier's caps on the portal's Usage page, 2026-12-05 (Meko's free upgrade for ContextCon). Memory adds (30,000) and datapacks (50) are far from theirs. */
 export const LIMITS: Usage = { conversationMessages: 10_000, memorySearches: 5_000, kbSearches: 5_000 };
-// No new quota comes before the hackathon ends (the owner, 2026-12-06), so the guard counts every call ever logged, not
-// a month's. If Meko does reset, it refuses runs that would fit: the safe side.
+// Meko counts per calendar month (its Usage page, 2026-12-11), but the guard counts every call ever logged: it refuses
+// runs that would fit, which is the safe side.
 /** PRD §9: what one ON run may spend. */
 export const CEILING = { conversationMessages: 120, searches: 800 };
 /** The dry run's search is ideal, while a live one repeats a search that misses a fresh signal (A7), so the estimate gets headroom. */
