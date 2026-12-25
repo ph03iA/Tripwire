@@ -23,7 +23,7 @@ For background only, `handoff/claude-session.md` holds the original planning con
 - **Don't use CarryOn.**
 - **Only risk signals and approved patterns are saved as Meko memories** (PRD R8). Pattern drafts are artifacts until approved: by evidence (a failed code or a reported loss) or by a person (L3).
 - **Meko OFF means no Meko calls at all.** Develop in OFF mode to save the free quota.
-- **Secrets:** the keys live in `.env`: `MEKO_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, and for the live API `TRIPWIRE_API_KEYS`, `TRIPWIRE_ID_KEY` and `DATABASE_URL`. They're never committed, printed or sent to the browser, and each goes only to its own provider.
+- **Secrets:** the keys live in `.env`: `MEKO_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, and for the live service `TRIPWIRE_API_KEYS`, `TRIPWIRE_ID_KEY`, `TRIPWIRE_ANALYSTS` and `DATABASE_URL`. They're never committed, printed or sent to the browser, and each goes only to its own provider.
 
 ## Commands
 ```bash
@@ -40,9 +40,10 @@ npm run upload-knowledge   # knowledge/ → tripwire-patterns on the real Meko a
 npm run spike -- k9  # one week-1 check against the real Meko account: spends quota, so only when asked
 npm run llm-check    # the same test calls to each Groq and Gemini candidate model (needs GROQ_API_KEY, GEMINI_API_KEY): free-tier quota, so only when asked
 npm run serve        # the dashboard's API on 127.0.0.1:8787: reads runs/; only a person's review of a live learning run's draft calls Meko
-npm run live         # the live API on 127.0.0.1:8788 (docs/live-api.md): events in, answers out; rules only, in shadow mode unless TRIPWIRE_MODE says otherwise; no Meko calls unless TRIPWIRE_MEKO=on; needs TRIPWIRE_API_KEYS
-npm run dashboard    # the dashboard on http://127.0.0.1:5173 (Vite, proxies /api to npm run serve)
-npm run build        # the dashboard's static build → packages/dashboard/dist
+npm run live         # the live API on 127.0.0.1:8788 (docs/live-api.md): events in, answers out; rules only, in shadow mode unless TRIPWIRE_MODE says otherwise; no Meko calls unless TRIPWIRE_MEKO=on; needs TRIPWIRE_API_KEYS. With TRIPWIRE_ANALYSTS set, also the analysts' desk on 127.0.0.1:8789 (docs/desk.md)
+npm run analyst -- asha reviewer   # a new password for the desk, shown once, and the TRIPWIRE_ANALYSTS entry to add; writes nothing
+npm run dashboard    # the dashboard on http://127.0.0.1:5173 (Vite, proxies /api to npm run serve, and /desk to npm run live: the desk is at /live.html)
+npm run build        # the dashboard's static build → packages/dashboard/dist, with the desk's pages
 npm run build:demo   # the static demo (U7): the build in demo mode plus the run records in recorded/ as files; GitHub Pages deploys it from main
 npm run results      # the README's held-out results (seeds 101–105), rendered from recorded/; a test fails while they disagree
 npm test

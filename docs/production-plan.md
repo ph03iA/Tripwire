@@ -1,6 +1,6 @@
 # Taking Tripwire to production
 
-**Status:** approved on 2026-12-25. Parts 1 to 4 are built; the others aren't yet.
+**Status:** approved on 2026-12-25. Parts 1 to 5 are built; part 6 isn't yet.
 
 It changed the PRD, which listed "production deployment or scale" as a non-goal. The parts are requirements P1–P6 there.
 
@@ -42,7 +42,7 @@ Every request needs an API key and passes a strict check: IDs must look like IDs
 - *Done when:* seed 42 sent over HTTP gives the same decisions as `npm run replay`, duplicates included. It does: seeds 42 and 101–105, with every request sent twice at once, gave the findings, codes, refusals, decisions and cases of a dry learning replay. So did `npm run live` itself, killed 12 times on seed 42 (a folder) and 8 times on seed 103 (Postgres 18), with a client that only sends again.
 - *Speed on a laptop, one request at a time:* an answer took 4 ms at the median and 12 ms at p95 on a folder, and 2 ms and 4 ms on Postgres.
 - *Settled on the way:* an event's ID can't be used again for another event, a loss counts only on a payment that went through, a code nobody answers expires after 30 minutes, and travel is measured from an event's own coordinates.
-- *Limits:* analysts can't sign in yet (part 5). Every customer's profile is held in memory, which is fine up to about 200,000. A customer's "this login wasn't me" isn't taken yet, only a lost payment.
+- *Limits:* every customer's profile is held in memory, which is fine up to about 200,000. A customer's "this login wasn't me" isn't taken yet, only a lost payment.
 
 **4. Fast, and safe when something fails.** *Built.*
 - **Decisions use the database's own signals, and never wait for Meko.** The plan let one wait up to 800 ms, but the database has every signal, so there was nothing to wait for. Meko gets them in the background ([share.ts](../packages/engine/src/live/share.ts)), if you turn that on.
@@ -58,8 +58,11 @@ Every request needs an API key and passes a strict check: IDs must look like IDs
   - PGlite crashed Node 24 now and then.
 - *Limits:* when a case closes, its pattern is checked against the last 30 days of events. On a busy database that takes about 0.4 s, and the calls behind it wait. Sharing sends one signal at a time, and has only met a stand-in so far, never the real Meko.
 
-**5. Analysts sign in.** The dashboard gets a live view of the service, with accounts, two roles (viewer and reviewer) and a log of who approved what.
-- *Done when:* nobody can read a case without signing in, or approve one without the reviewer role.
+**5. Analysts sign in.** *Built.* The dashboard gets a live view of the service ([guide](desk.md)), with accounts, two roles (viewer and reviewer) and a log of who approved what. It has a port of its own, so the app's keys don't open it and an analyst's session doesn't open the app's API.
+- *Done when:* nobody can read a case without signing in, or approve one without the reviewer role. A test asks for every route without a session, and for every change as a viewer.
+- *Added on the way:* a reviewer can also take a pattern out of use, and give a stopped device one more code. The first version let a reviewer unlock the device outright. That would have been a way in for anyone who can talk a reviewer into it, so now the code decides.
+- *Speed:* a page takes 1 to 5 ms at the median with 100,000 events on record, and 15 ms at worst, so the events behind it hardly wait.
+- *Limits:* no single sign-on, and no log of who looked at what. A restart signs everyone out. The replay's dashboard (`npm run serve`) has no sign-in, so it still answers only on this computer.
 
 **6. Running it.** A Docker image, health checks, JSON logs without secrets or customer data, metrics, clean shutdown, backup and restore steps, a load test and a runbook. In CI: dependency updates, code scanning and an audit.
 - *Done when:* CI builds the image, starts it and gets a decision out of it.

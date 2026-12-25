@@ -72,8 +72,10 @@ packages/engine/src/
   live/accounts.ts         the customers a service knows, and how rare a browser string is among their devices (P3)
   live/input.ts app.ts serve.ts   the live API (P3): strict checks, Hono routes, npm run live
   live/share.ts            sends the signals to Meko in the background, under hashed IDs (P4)
+  live/desk.ts desk-app.ts what analysts see of a live service, and the desk's routes (P5)
+  live/analysts.ts analyst-cli.ts   who may sign in and their sessions, npm run analyst (P5)
   server/                  M4: the dashboard's API (Hono): the run records, and a person's review of a draft
-packages/dashboard/        M4–M5: React + Vite. model/ (pure view models, tested), figures/, pages/, ui/, styles/
+packages/dashboard/        M4–M5: React + Vite. model/ (pure view models, tested), figures/, pages/, ui/, styles/, and live/ (the desk's pages, P5)
 knowledge/                 risk-rules.md (generated), fraud playbooks, step-up policy
 ```
 
@@ -99,6 +101,7 @@ Everything is in Postgres. `openDb(where)` opens it one of three ways, and the S
 | --- | --- |
 | `events` | Every stored event in replay order: the columns agents query, whether it's `refused`, what the agents found on it, and the full event in `body` |
 | `signals`, `decisions`, `denials`, `artifacts` | What the engine wrote down (`runner/journal.ts`), in order. A denial holds the refused event too, since that's stored nowhere else |
+| `review_log` | Who approved, rejected, proved, retired or reopened what, when and why, Tripwire included (P5). Lines are only ever added |
 | `accounts` | The customers a live service knows (`live/accounts.ts`), as their app last described them |
 | `device_accounts` | The accounts each device was on, and when it last was, kept by the statement that stores an event |
 | `sharing` | The last signal Meko has confirmed (`live/share.ts`) |
@@ -211,6 +214,7 @@ type Engine = {
   finish(): Promise<void>;                                      // no more events: the models' last batches are reviewed
   answerTo(e: TripwireEvent): Promise<Reply | undefined>;       // what the app does now with an event already handled, and why
   expire(minutes: number): Promise<void>;                       // codes nobody answered in that time: their events stay refused
+  act(a: Act): Promise<void>;                                   // what a reviewer does: approve or reject a draft, retire a pattern, reopen a device's lock (P5)
   journal(): Promise<Journal>;                                  // everything written down so far
 };
 ```
@@ -227,7 +231,8 @@ Other events may come between a STEP_UP and its `resolve`. The code's answer is 
 A caller that got no answer may ask again: the same code answer returns the recorded result, and a loss counts once. These are a `CallerError`, and change nothing:
 - a different answer to a code, or one that nobody waits for;
 - a loss on anything but a payment that went through;
-- an event whose ID is already on record for another one. Only its time may differ. Otherwise, whoever picks the IDs could replay a small allowed payment's ID for a large one.
+- an event whose ID is already on record for another one. Only its time may differ. Otherwise, whoever picks the IDs could replay a small allowed payment's ID for a large one;
+- an act on something that isn't there: no draft, no pattern in use, or no failed code to try again.
 
 A code nobody answers in time (`expire`) leaves its event refused. Its decision goes on record as `unanswered`, or its refusal at the door is written down. Nothing is locked and no case closes, because silence says nothing about who holds the phone. A replay answers every code at once, so it never happens there.
 
@@ -249,6 +254,14 @@ A code nobody answers in time (`expire`) leaves its event refused. Its decision 
 - **A `CallerError` is a 409.** Any other failure is a 503: the caller sends the request again, and about an event the body says what to do meanwhile (`withoutAnswer`). The log names the route and the error, and never a path, since that can hold a customer's ID.
 - **Codes** older than 30 minutes are expired once a minute.
 
+**The desk (P5, `live/desk-app.ts`).** The same process serves it on 127.0.0.1:8789, once `TRIPWIRE_ANALYSTS` names someone. [The desk](desk.md) is the guide for whoever uses it. What the guide doesn't say:
+- **Every route under `/desk` but signing in needs a session,** and `POST /desk/acts` a reviewer's. The act is logged under the session's name, whatever the page sends.
+- **The session's cookie** is `__Host-tripwire`: only over https (or on this computer), out of reach of scripts, and never sent with another site's request. On top of that, a POST has to be JSON, which another site's form can't send.
+- **The pages** are the dashboard's own, built as `live.html`. They load nothing from anywhere else (the content security policy says so).
+- **A page asks for a slice** (`live/desk.ts`): some events, with everything on record about them, straight from the database. `asRun` hands it to the replay's views as a run without labels, so a live decision is drawn as a recorded one is. It's read again every 15 seconds while someone's looking.
+- **Reads wait their turn behind the events,** and the events behind them, so each takes a fixed number of queries, and lists only the newest 100 of anything (the log, 200).
+- **Passwords are made, not chosen:** 160 random bits, kept as a SHA-256 hash and compared in constant time. That's why tries aren't limited.
+
 **Failure policy:**
 - **Input is validated before anything is scored.** Timestamps must parse and never go backwards; equal times keep their input order. Every account needs a profile, and every event a label (the runner answers step-ups from them).
 - **Results are published only after the event is stored.** An event's findings and signals are staged, the event is stored, and only then do they reach the record and the signal store. A failed insert therefore leaves nothing from that event behind.
@@ -268,12 +281,13 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 
   A missing or malformed value fails at startup with a message naming the variable, never its value. Both URLs must be https. The key is never logged.
 
-  `npm run live` (P3, P4) reads five more:
+  `npm run live` (P3–P5) reads six more:
   - `TRIPWIRE_API_KEYS`: required, comma-separated, each at least 32 characters
   - `DATABASE_URL`: a `postgres://` URL, or a folder relative to the repo root. Default `live-db`
   - `TRIPWIRE_MODE`: `shadow`, `step-up` or `enforce`. Default `shadow`
   - `TRIPWIRE_MEKO`: `on` or `off`. Default `off`, and only `on` needs `MEKO_API_KEY`
   - `TRIPWIRE_ID_KEY`: the key for the hashed IDs Meko gets, at least 32 characters. Required when `TRIPWIRE_MEKO` is `on`
+  - `TRIPWIRE_ANALYSTS`: who may sign in to the desk, comma-separated, each entry as `npm run analyst` prints it (`name:role:hash`). Without any, there's no desk
 
   The working datapacks have fixed names (`tripwire-signals`, `tripwire-patterns`) and are looked up by name with `GET /datapacks?name=…`, so no datapack IDs need configuring.
 - **Meko client (M0):**
@@ -377,6 +391,8 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 | Integration | Sharing with Meko, against a stand-in that's cut off, hangs, or is away for days: no signal is lost, no decision changes, no ID or sentence gets out | `live/share.test.ts` |
 | Unit | What the live API takes and refuses, and that no message repeats what was sent | `live/input.test.ts` |
 | Integration | Seed 42 over HTTP, every call sent twice at once, gets a dry learning replay's decisions; keys, statuses, what a 503 says to do meanwhile, and the guide's example | `live/app.test.ts` |
+| Unit | The desk: every route without a session, every change as a viewer, how sessions end, and what it takes and refuses | `live/desk.test.ts` |
+| Integration | The desk's slices on seed 42: each page has every event, signal, case and customer it speaks of, and the views draw it | `live/desk.test.ts`, `packages/dashboard/src/live/live.test.ts` |
 | Unit | The agents, the learning loop, the engine and the live service can't import ground truth | `lint.test.ts` |
 | Unit | Learning: what a case measures, what a pattern matches, who approves it, what proves, retires or rejects it, and a rule's boost and its undoing | `learning/*.test.ts`, `runner/cases.test.ts`, `runner/boosts.test.ts` |
 | Integration | OFF replay of seed 42: completes, writes the planted scenarios' expected signals, stops each chain where the design's OFF column expects; locks and step-ups on a hand-built stream | `runner/replay.test.ts` |
@@ -394,7 +410,8 @@ GitHub Actions on every push to `main` and every PR, Node 22 and 24:
 2. `npm run lint`: ESLint, with complexity ≤ 10 and the agent import boundary
 3. `npm run typecheck`
 4. `npm test`, with a Postgres 18 server for the live service's test
-5. The committed `data/` matches `npm run generate` (`git diff --exit-code`). `knowledge/risk-rules.md` is checked by a unit test.
+5. `npm run build` and `npm run build:demo`
+6. The committed `data/` matches `npm run generate` (`git diff --exit-code`). `knowledge/risk-rules.md` is checked by a unit test.
 
 TypeScript stays on 6.0.x until typescript-eslint supports 7 (it needs the TypeScript JavaScript API, which 7.0 dropped). Node 20 reached end of life in April 2026, so the floor is Node 22 (`engines`).
 
