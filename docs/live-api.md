@@ -172,7 +172,7 @@ Tripwire decides from its own database, which has every signal. It can also copy
 
 **When Meko is down, or its quota is used up,** answers go on as before. Tripwire tries again, a minute apart at most, and carries on where it stopped. It passes over signals older than 72 hours, since they no longer count in any decision. Meko may hold a signal twice, under the same `key`.
 
-**The quota runs out sooner than you'd think.** In our synthetic streams, 7 events in 100 raise a signal. At that rate, the Standard plan's 30,000 new memories a month last for about 430,000 events: a day's worth is about 14,000.
+**The quota runs out sooner than you'd think.** In our synthetic streams, 7 events in 100 raise a signal. At that rate, the Standard plan's 30,000 new memories a month cover about 14,000 events a day. A flood of failed logins on one account uses it up faster: from the fifth in 15 minutes, each raises a signal.
 
 ## Good to know
 

@@ -1,6 +1,6 @@
 # Taking Tripwire to production
 
-**Status:** approved on 2026-12-25. Parts 1 to 3 are built; the others aren't yet.
+**Status:** approved on 2026-12-25. Parts 1 to 4 are built; the others aren't yet.
 
 It changed the PRD, which listed "production deployment or scale" as a non-goal. The parts are requirements P1–P6 there.
 
@@ -42,15 +42,21 @@ Every request needs an API key and passes a strict check: IDs must look like IDs
 - *Done when:* seed 42 sent over HTTP gives the same decisions as `npm run replay`, duplicates included. It does: seeds 42 and 101–105, with every request sent twice at once, gave the findings, codes, refusals, decisions and cases of a dry learning replay. So did `npm run live` itself, killed 12 times on seed 42 (a folder) and 8 times on seed 103 (Postgres 18), with a client that only sends again.
 - *Speed on a laptop, one request at a time:* an answer took 4 ms at the median and 12 ms at p95 on a folder, and 2 ms and 4 ms on Postgres.
 - *Settled on the way:* an event's ID can't be used again for another event, a loss counts only on a payment that went through, a code nobody answers expires after 30 minutes, and travel is measured from an event's own coordinates.
-- *Limits:* it doesn't have the modes, deadlines or sign-in of parts 4 and 5, so it isn't ready to guard real customers. Every customer's profile is held in memory, which is fine up to about 200,000. A customer's "this login wasn't me" isn't taken yet, only a lost payment.
+- *Limits:* analysts can't sign in yet (part 5). Every customer's profile is held in memory, which is fine up to about 200,000. A customer's "this login wasn't me" isn't taken yet, only a lost payment.
 
-**4. Fast, and safe when something fails.**
-- **Decide from the local copy.** Signals are saved in Postgres and shared with Meko in the background. A decision waits for Meko only up to a deadline (800 ms), then answers with what it has and says so.
+**4. Fast, and safe when something fails.** *Built.*
+- **Decisions use the database's own signals, and never wait for Meko.** The plan let one wait up to 800 ms, but the database has every signal, so there was nothing to wait for. Meko gets them in the background ([share.ts](../packages/engine/src/live/share.ts)), if you turn that on.
 - **If Meko is down,** decisions carry on, and the signals are sent when it's back.
-- **If Tripwire itself fails,** logins are allowed, and payouts and credential changes get a code.
+- **If Tripwire itself fails or is late,** every caller still hears within 800 ms, and is told what to do meanwhile: logins go on, and a code comes before money or control of an account moves.
 - **Three modes:** `shadow` (decides, never acts), `step-up` (codes, no blocks) and `enforce`. Shadow is the default.
-- **Privacy:** Meko gets keyed hashes instead of real account, device, IP and payee IDs. Live mode runs the rules only, because Google may use free-tier prompts to improve its products.
-- *Done when:* p95 is under 300 ms at 20 events a second on your laptop without Meko, no decision passes the deadline with Meko, and a test that cuts Meko off mid-stream loses nothing.
+- **Privacy:** Meko gets keyed hashes instead of real account, device, IP and payee IDs, and none of the sentences. Live mode runs the rules only, because Google may use free-tier prompts to improve its products.
+- *Done when:* p95 is under 300 ms at 20 events a second on your laptop without Meko, no decision passes the deadline with Meko, and a test that cuts Meko off mid-stream loses nothing. All three hold. At 22 events a second for a minute, with 100,000 events and 370,000 signals on record and a stand-in for Meko that stopped answering, p95 was 12 ms on Postgres 18 and 10 ms on a folder. The slowest answer took 447 ms. In the test, a stand-in cut off again and again still got every signal, and no decision changed.
+- *Fixed on the way:*
+  - Strangers behind the same IP address could get a customer blocked. They can still get them asked for a code.
+  - Asking for a code on a failed login would let anyone who guesses passwords text the owner over and over. No mode does.
+  - An attacker's flood of failed logins slowed down every event after it. Now it doesn't, and it can't bury what came before it either.
+  - PGlite crashed Node 24 now and then.
+- *Limits:* when a case closes, its pattern is checked against the last 30 days of events. On a busy database that takes about 0.4 s, and the calls behind it wait. Sharing sends one signal at a time, and has only met a stand-in so far, never the real Meko.
 
 **5. Analysts sign in.** The dashboard gets a live view of the service, with accounts, two roles (viewer and reviewer) and a log of who approved what.
 - *Done when:* nobody can read a case without signing in, or approve one without the reviewer role.
@@ -60,7 +66,7 @@ Every request needs an API key and passes a strict check: IDs must look like IDs
 
 ## What code can't give you
 - **Real traffic with known fraud cases,** to tune the rules and measure false blocks.
-- **A bigger Meko plan.** The free 5,000 memory searches a month cover about 34,000 events (292 searches for 1,999 events on Dec 5), and the free tier ends on Jan 31, 2027.
+- **A bigger Meko plan,** if the signals of more than about 14,000 events a day should go there. The Standard plan takes 30,000 new memories a month, and it's free only until Jan 31, 2027.
 - **A host, and an SMS provider.** Tripwire asks for a code and is told the result; it doesn't send one.
 - **A security review and legal advice** before real customer data goes in.
 

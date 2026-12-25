@@ -150,7 +150,7 @@ type Decision = {
   retrievals: Retrieval[];                          // every Meko search made for this event
   reasoning: string;      // the plain-English "why", also sent to Meko: a template over the fields above, or in llm mode the model's own
   conversationId?: string;
-  outcome: "allowed" | "passed" | "failed" | "blocked" | "unanswered";  // unanswered: only live, when a code expires
+  outcome: "allowed" | "watched" | "passed" | "failed" | "blocked" | "unanswered";  // watched: not acted on, on a failed login or in a softer mode (P4); unanswered: only live, when a code expires
   recovery?: { eventId: string; passed: boolean }; // a BLOCK's, once its device came back and answered its recovery code
   latencyMs: number;
   // llm mode only
