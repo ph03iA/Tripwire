@@ -130,7 +130,7 @@ Tripwire learns by itself, only from outcomes it can see. Each part is its own P
 
 | Task | Req |
 | --- | --- |
-| M3's live learning run of seed 42 with the rules: the first run of the live batch, when the owner says. It checks M3's exit criterion. If it blocks a look-alike on a device in the account's profile, a known-device cap follows, checked on seed 42 OFF and dry before the held-out runs ([results](results.md)) | §8 |
+| ✅ M3's live learning run of seed 42 with the rules (2026-12-25). It met M3's exit criterion. It also blocked a look-alike on a device in the account's profile, so the known-device cap followed, checked on seed 42 OFF and dry before the held-out runs ([results](results.md)) | §8 |
 | Then, on frozen code: seeds 101–105, one OFF and one live learning run each with the rules, plus a stability re-run of one seed from the same starting state if the quota allows. Dry runs put the batch at 1,672 memory searches and 609 knowledge-base searches (2026-12-25, after self-learning Part 3; 1,653 memory searches on 2026-12-06) | D5, R5 |
 | Dropped for quota (2026-12-06): the "ON without learnings" run (a Could) and the AI agents' live learning run of seed 42 | §8 |
 | ✅ Results table and method in the README: `npm run results` renders the tables from `recorded/`, and a test keeps the README in sync (#40). The method, the architecture and how Meko is used are in the README. The tables fill after the live batch | DOC1, DOC3 |

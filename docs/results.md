@@ -68,6 +68,23 @@ What it shows:
 
 So what these two are for shows only on hand-built streams, in `runner/replay.test.ts`: a second victim's payment to the same mule account from another device, and a second attacker that gets a code only because of the boost.
 
+## A known device gets a code, not a block (2026-12-25)
+
+Seed 42's live learning run with the rules (`42-on-2026-12-25T06-45-30-173Z`) met M3's exit criterion: s5's login matched s1's pattern and failed its code, and no other login matched a pattern. It also blocked acc_0129 again, at 0.82, on a device in their profile. The plan had already said what follows: a BLOCK on a device in the account's profile becomes a STEP-UP (PRD C2). This replaces the cap on travel alone, which never fired in a recorded run, since the travel rule's 0.7 is a STEP-UP anyway. The decision rests on seed 42 alone (D5).
+
+| Seed 42, rules | OFF before | OFF after | Dry before | Dry after |
+| --- | --- | --- | --- | --- |
+| Attack chains prevented (of 9) | 4 | 4 | 8 | 8 |
+| Phases early, average | 0.25 | 0.25 | 1.00 | 1.00 |
+| BLOCKs on legit events | 0 | 0 | 2 | **0** |
+| Codes on legit events | 15 | 15 | 34 | 36 |
+
+What it shows:
+- **Both wrong BLOCKs become codes the owners pass.** acc_0113's was at 0.86 and acc_0129's at 0.82. acc_0129's next login gets a code of its own, where it used to get the recovery code.
+- **No attack changes.** Every chain stops at the same phase. The two BLOCKs on attacks (s2, s3) are on devices new to the account, so they stand.
+- **A model still can't wave such an event through.** Where the rules' own evidence is at BLOCK level, a model's ALLOW gets a code, on a known device too.
+- **The limit is a stolen phone.** A thief who holds the owner's phone gets the code as well, where a BLOCK would have stopped them. No attacker in the streams does that, so these runs can't show what it costs.
+
 ## Seed 42, M3: the learning loop (2026-12-05)
 
 On the M3 stack (#25–#29). A learning run closes cases, drafts each one's pattern, approves confirmed attacks a simulated day later, promotes their patterns, and recalls them at rare-browser logins. A run without learning (`--learning off`) does none of it. The learning runs are dry: live runs wait until the whole app is built (M6), to keep the Meko quota for them.
@@ -282,5 +299,4 @@ The dry run's estimate held, apart from the A7 repeat searches. Fewer flagged de
 ## Open items
 
 - **Retrieval recall:** done for the AI agents. Model signals now go under their own conversation, and the limit is 50: recall went from 0.17 to 0.76 (above). It costs friction: legit sensitive step-ups went from 14 to 26.
-- **Look-alikes:** ideal retrieval still blocks 3, and the live run without learning blocked 1 (acc_0129). All 4 were on a device in the account's profile. Capping a BLOCK there at STEP-UP would remove them and change no attack on seed 42; it waits until the M6 live runs show whether the held-out seeds need it.
-- **Locks on known devices:** seen live. acc_0129's block locked the owner's own device, and one later event was refused. The cap above would also stop this.
+- **Look-alikes, and locks on known devices:** done. A device in the account's profile gets a code, never a BLOCK (above).
