@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { type Mode, MODES } from "./runner/modes.js";
 
 /** The repo-root .env, git-ignored. */
 export const ENV_FILE = fileURLToPath(new URL("../../../.env", import.meta.url));
@@ -34,8 +35,17 @@ export function llmKey(keyVar: string, env: Record<string, string | undefined> =
   return key;
 }
 
-/** What `npm run live` needs (PRD P3): the keys its callers send, and its database: a postgres:// URL, or a folder in the repo. */
-export const liveConfig = (env: Record<string, string | undefined> = loadEnv()) => ({ keys: apiKeys(env.TRIPWIRE_API_KEYS), database: databaseAt(env.DATABASE_URL) });
+/** What `npm run live` needs (PRD P3, P4): the keys its callers send, its database (a postgres:// URL, or a folder in the repo), and its mode. */
+export const liveConfig = (env: Record<string, string | undefined> = loadEnv()) =>
+  ({ keys: apiKeys(env.TRIPWIRE_API_KEYS), database: databaseAt(env.DATABASE_URL), mode: modeNamed(env.TRIPWIRE_MODE) });
+
+/** Shadow unless it's told otherwise, so nobody's customers are stopped by a setting that was forgotten. */
+function modeNamed(name = ""): Mode {
+  const mode = name.trim() || "shadow";
+  const known = MODES.find((m) => m === mode);
+  if (!known) throw new ConfigError(`TRIPWIRE_MODE must be one of ${MODES.join(", ")}`);
+  return known;
+}
 
 function apiKeys(list = ""): string[] {
   const keys = list.split(",").map((key) => key.trim()).filter(Boolean);

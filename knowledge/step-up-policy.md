@@ -10,6 +10,8 @@ Risk is the noisy-OR of the strongest signal of each type on the account, and on
 - **STEP-UP** at risk from 0.5 up to 0.8. A one-time code goes to the account's registered phone. The action continues only if the code is entered.
 - **ALLOW** below 0.5.
 
+A failed login never gets a code. The password check has already refused it, and a code would only let whoever is guessing send the owner one text after another. Its risk still counts: at 0.8 its device is locked out.
+
 ## Caps
 
 - **Known device, travel only.** When the only risk is impossible travel, on a device in the account's profile, the action is capped at STEP-UP. Real customers travel with their own phones, and a code to that phone settles it.
@@ -61,6 +63,6 @@ The code goes to the phone on file, not to the person asking. Someone who passed
 ## After a stop
 
 - The device that triggered the stop is refused on every account.
-- A block gets no answer back, so nobody knows yet whether it was right. When the blocked device comes back to that account, it gets one recovery code. The owner enters it: the device is unlocked everywhere, and the block counts as a mistake. An attacker can't, and the device is refused from then on without another code. A failed login gets no recovery code, because the password check has already refused it.
+- A block gets no answer back, so nobody knows yet whether it was right. When the blocked device comes back to that account, it gets one recovery code. The owner enters it: the device is unlocked everywhere, and the block counts as a mistake. An attacker can't, and the device is refused from then on without another code.
 - The account asks for a one-time code before payments, password resets and account changes from any device that isn't in its profile and hasn't passed a step-up on it. An owner on a new phone enters the code, and that phone is trusted on the account from then on. An attacker can't, and the failed step-up is another stop.
 - The owner's own phone keeps working without a code.

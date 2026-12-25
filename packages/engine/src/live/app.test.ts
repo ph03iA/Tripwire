@@ -32,7 +32,7 @@ function whatHappened({ findings, denied, stepUps, boosts, decisions, cases }: J
 
 test("P3: seed 42 sent over HTTP, every call twice at once, gets the decisions of a replay that shares signals and learns", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "tripwire-live-"));
-  const service = await openService({ database: join(dir, "db") });
+  const service = await openService({ database: join(dir, "db"), mode: "enforce" });
   let clock = new Date(0);
   const server = serve({ fetch: liveApp({ service, keys: [KEY], log: assert.fail, now: () => clock }).fetch, hostname: "127.0.0.1", port: 0 });
   t.after(async () => {
@@ -83,10 +83,10 @@ test("P3: nothing gets in without a key, and each key opens it, so one can be re
       assert.deepEqual([res.status, await res.json()], [401, { error: "send an API key: Authorization: Bearer <key>" }], `${path} with "${wrong}"`);
     }
   }
-  const open = liveApp({ service: only({ handle: async () => ({ answer: "ALLOW", rules: [] }) }), keys: [KEY, NEXT_KEY], log: assert.fail });
+  const open = liveApp({ service: only({ handle: async () => ({ answer: "ALLOW", action: "ALLOW", rules: [] }) }), keys: [KEY, NEXT_KEY], log: assert.fail });
   for (const key of [KEY, NEXT_KEY]) {
     const res = await open.request("/v1/events", sending("POST", login, `Bearer ${key}`));
-    assert.deepEqual([res.status, await res.json()], [200, { eventId: login.id, answer: "ALLOW", rules: [] }]);
+    assert.deepEqual([res.status, await res.json()], [200, { eventId: login.id, answer: "ALLOW", action: "ALLOW", rules: [] }]);
   }
 });
 
@@ -115,7 +115,7 @@ test("P3: a caller's mistake is a 4xx that says what's wrong, and any other fail
 test("docs/live-api.md: its example, sent as it's written, gets the replies it shows", async (t) => {
   const store = await openStore();
   t.after(() => store.close());
-  const app = liveApp({ service: only(await liveEngine(store)), keys: [KEY], log: assert.fail });
+  const app = liveApp({ service: only(await liveEngine(store, { mode: "enforce" })), keys: [KEY], log: assert.fail });
   const guide = readFileSync(new URL("../../../../docs/live-api.md", import.meta.url), "utf8");
   const [customer, event, reply, outcome, after] = [...guide.matchAll(/```json\n(.*?)```/gs)].map(([, json]) => JSON.parse(json!));
   const send = async (method: string, path: string, body: unknown) => (await app.request(path, sending(method, body))).json();
@@ -128,9 +128,11 @@ test("the live API's settings: keys long enough to be keys, a database, and no v
   const env = (more: Record<string, string>) => ({ TRIPWIRE_API_KEYS: KEY, ...more });
   assert.deepEqual(liveConfig(env({ TRIPWIRE_API_KEYS: ` ${KEY}, ${NEXT_KEY},` })).keys, [KEY, NEXT_KEY]);
   assert.match(liveConfig(env({})).database, /live-db$/);
+  assert.equal(liveConfig(env({})).mode, "shadow", "it stops nobody until it's told to");
+  assert.equal(liveConfig(env({ TRIPWIRE_MODE: " enforce " })).mode, "enforce");
   assert.equal(liveConfig(env({ DATABASE_URL: "postgres://me:pass@db/tripwire" })).database, "postgres://me:pass@db/tripwire");
   for (const [bad, problem] of [[{ TRIPWIRE_API_KEYS: "" }, /TRIPWIRE_API_KEYS is missing/], [{ TRIPWIRE_API_KEYS: `${KEY},s3cret` }, /at least 32 characters/],
-    [{ DATABASE_URL: "mysql://me:s3cret@db/x" }, /DATABASE_URL must be a postgres/]] as const) {
+    [{ DATABASE_URL: "mysql://me:s3cret@db/x" }, /DATABASE_URL must be a postgres/], [{ TRIPWIRE_MODE: "s3cret" }, /TRIPWIRE_MODE must be one of shadow, step-up, enforce/]] as const) {
     assert.throws(() => liveConfig(env(bad)), (err: Error) => problem.test(err.message) && !err.message.includes("s3cret"));
   }
 });

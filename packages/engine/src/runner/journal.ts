@@ -13,8 +13,11 @@ import type { Quote } from "./trace.js";
 
 export type RunFinding = Finding & { agent: AgentName; eventId: string };
 
-/** What became of a reviewed event: allowed, through or stopped at its step-up, blocked, or refused because nobody answered its code. */
-export type Outcome = "allowed" | "passed" | "failed" | "blocked" | "unanswered";
+/**
+ * What became of a reviewed event: allowed, through or stopped at its step-up, blocked, refused because nobody answered
+ * its code, or only watched: it called for a code or a stop, and got neither in its mode, or as a failed login (P4).
+ */
+export type Outcome = "allowed" | "passed" | "failed" | "blocked" | "unanswered" | "watched";
 
 /** One decision and why (PRD C3). OFF mode has no quotes, retrievals or trace. */
 export type Decision = {

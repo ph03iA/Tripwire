@@ -10,10 +10,10 @@ import { openService } from "./service.js";
 const PORT = 8788;
 const CODE_MINUTES = 30; // a one-time code nobody has answered by then no longer counts
 
-const { keys, database } = liveConfig();
-const service = await openService({ database, progress: console.log });
+const { keys, database, mode } = liveConfig();
+const service = await openService({ database, mode, progress: console.log });
 const server = serve({ fetch: liveApp({ service, keys, log: console.error }).fetch, hostname: "127.0.0.1", port: PORT },
-  () => console.log(`Tripwire's live API on http://127.0.0.1:${PORT}`));
+  () => console.log(`Tripwire's live API on http://127.0.0.1:${PORT}, in ${mode} mode`));
 const expiry = setInterval(() => service.expire(CODE_MINUTES).catch((err: Error) => console.error(`expiring codes failed: ${err.message}`)), 60_000);
 
 /** The calls already here are answered, and then the database is closed. */

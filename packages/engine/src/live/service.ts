@@ -1,5 +1,6 @@
 import { CallerError, type Engine, openEngine, type Reply } from "../runner/engine.js";
 import { openJournal } from "../runner/journal.js";
+import type { Mode } from "../runner/modes.js";
 import { noTrace } from "../runner/trace.js";
 import { storedSignals } from "../signals/stored.js";
 import { oneAtATime, transaction } from "../store/db.js";
@@ -7,9 +8,9 @@ import { type EventStore, openStore } from "../store/store.js";
 import type { AccountProfile, TripwireEvent } from "../types.js";
 import { openAccounts } from "./accounts.js";
 
-type Progress = (line: string) => void;
+type EngineOptions = { mode: Mode; progress?: (line: string) => void };
 /** `database` is a folder, or a postgres:// URL (store/db.ts). */
-export type ServiceOptions = { database: string; progress?: Progress };
+export type ServiceOptions = EngineOptions & { database: string };
 export type Service = Pick<Engine, "resolve" | "lost" | "expire" | "journal"> & {
   /** A customer the app has, or what changed about one. Their events are refused until the service knows them. */
   account(profile: AccountProfile): Promise<void>;
@@ -19,9 +20,9 @@ export type Service = Pick<Engine, "resolve" | "lost" | "expire" | "journal"> & 
 };
 
 /** The engine as a service runs it: on its own, without Meko. Drafts are filed in the database, and code looks for an approved pattern. */
-export async function liveEngine(store: EventStore, progress?: Progress): Promise<Omit<Service, "close">> {
+export async function liveEngine(store: EventStore, { mode, progress }: EngineOptions): Promise<Omit<Service, "close">> {
   const { put, ...known } = await openAccounts(store.db);
-  const engine = await openEngine({ store, signals: storedSignals(store.db), trace: noTrace, ...known,
+  const engine = await openEngine({ mode, store, signals: storedSignals(store.db), trace: noTrace, ...known,
     learning: { file: openJournal(store.db).artifact, approve: async () => ({}), progress } });
   return {
     ...engine,
@@ -41,7 +42,7 @@ export async function liveEngine(store: EventStore, progress?: Progress): Promis
  * each is saved before it's answered: a process killed at any moment and started again carries on from the last one saved.
  * A caller that got no answer sends its call again, and one that was already handled gets the recorded answer.
  */
-export async function openService({ database, progress }: ServiceOptions): Promise<Service> {
+export async function openService({ database, ...options }: ServiceOptions): Promise<Service> {
   type Running = Awaited<ReturnType<typeof liveEngine>> & { close(): Promise<void> };
   let running: Running | undefined = await start();
   let closed = false;
@@ -50,7 +51,7 @@ export async function openService({ database, progress }: ServiceOptions): Promi
   async function start(): Promise<Running> {
     const store = await openStore(database);
     try {
-      return { ...(await liveEngine(store, progress)), close: store.close };
+      return { ...(await liveEngine(store, options)), close: store.close };
     } catch (err) {
       await store.close();
       throw err;

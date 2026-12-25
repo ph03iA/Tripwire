@@ -2,17 +2,33 @@
 
 How a payments app asks Tripwire about its own events (PRD P3). It runs on the rules alone, learns from what it's told, and makes no Meko call.
 
-**It isn't ready to guard real customers yet.** Shadow mode, a deadline for each answer, sign-in for analysts and deployment are [parts 4–6 of the production plan](production-plan.md).
+**Start in shadow mode,** where it stops nobody (see [Three modes](#three-modes)). Sign-in for analysts and deployment are still to come: [parts 5 and 6 of the production plan](production-plan.md).
 
 ## Start it
 
 1. Make a key: `node -p "require('crypto').randomBytes(32).toString('hex')"`
 2. Put it in `.env` as `TRIPWIRE_API_KEYS=<the key>`. Several keys, separated by commas, all work, so one can be replaced without a gap.
-3. Run `npm run live`. It answers on http://127.0.0.1:8788.
+3. Run `npm run live`. It answers on http://127.0.0.1:8788, in shadow mode unless `TRIPWIRE_MODE` in `.env` says otherwise.
 
 Everything it knows is kept in the folder `live-db/`. For real data, set `DATABASE_URL` to a Postgres server (`postgres://…`), connected directly and not through a pooler.
 
 Call it from your server, never from a browser or a phone: the key opens everything. Every request sends `Authorization: Bearer <the key>` and a JSON body.
+
+## Three modes
+
+| `TRIPWIRE_MODE` | What your app is told |
+| --- | --- |
+| `shadow`, the default | Always `ALLOW`. Tripwire writes down what it would have done, and asks for no codes. |
+| `step-up` | `STEP_UP` wherever Tripwire would ask for a code, block or refuse. Only a failed code stops anything. |
+| `enforce` | Everything: codes, blocks and refusals. |
+
+Each reply has both sides: `answer` is what your app does, and `action` is what Tripwire decided, whatever the mode.
+
+1. **In shadow mode,** look at the events whose `action` isn't `ALLOW`. How many would you have stopped or slowed down, and whose were they? Keep reporting losses: Tripwire learns from them here too. It doesn't play out what a stop leads to (a locked device, more codes on that account), so the real numbers will differ somewhat.
+2. **In step-up mode,** every `BLOCK` gets a code first. One whose code was passed would have been a mistake, so their share is your false-block rate.
+3. **Move to enforce** once you can live with that rate.
+
+Changing the mode takes a restart, and nothing is lost. What a stricter mode had locked is kept, and counts again when that mode is back.
 
 ## The three calls
 
@@ -51,12 +67,13 @@ Send every login, password reset, account change, support contact and payment, f
 }
 ```
 
-The answer comes with its reasons:
+The answer comes with its reasons. In shadow mode, this one's `answer` would be `ALLOW`:
 
 ```json
 {
   "eventId": "evt_1",
   "answer": "STEP_UP",
+  "action": "STEP_UP",
   "risk": 0.76,
   "rules": ["txn.payout-new-bank", "device.new-device", "policy.step-up"],
   "reasoning": "STEP-UP: risk 0.76 from payout_new_bank 0.6 (txn.payout-new-bank: ₹60,000 payout to a new bank account); new_device 0.4 (device.new-device: first time dev_9 is used on the account). Policy: risk from 0.5 up to 0.8 gets a one-time code to the registered phone."
@@ -69,6 +86,8 @@ The answer comes with its reasons:
 | `STEP_UP` | Holds the event, sends a one-time code to the registered phone, and reports how it went (call 3). |
 | `BLOCK` | Stops the event. |
 | `REFUSED` | Stops the event: an earlier stop still counts against this device or account, or its code failed. |
+
+A failed login never gets `STEP_UP`. Your password check has already refused it, and a code would only let whoever is guessing send your customer one text after another.
 
 ### 3. `POST /v1/outcomes`: what happened next
 

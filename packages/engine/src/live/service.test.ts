@@ -30,6 +30,8 @@ function folder(t: TestContext) {
   return join(dir, "db");
 }
 
+const ENFORCE = { mode: "enforce" } as const; // what a replay does
+
 type Calls = Pick<Service, "account" | "handle" | "resolve" | "lost" | "journal">;
 
 /** Sends the service its customers and then a stream, with codes and losses answered from its labels as in a replay. */
@@ -50,7 +52,7 @@ async function play(service: Calls, stream: TripwireEvent[]) {
 /** What an engine kept open writes for a stream. */
 async function unbroken(stream: TripwireEvent[]) {
   const store = await openStore();
-  const written = await play(await liveEngine(store), stream);
+  const written = await play(await liveEngine(store, ENFORCE), stream);
   await store.close();
   for (const [what, list] of Object.entries(written)) assert.ok(list.length > 0, `something of everything: ${what}`);
   return written;
@@ -109,8 +111,8 @@ test("P2: a process killed mid-stream and started again ends in the same decisio
 
 test("P2: nothing the engine decides on is only in its memory: opened again every third call, it writes the same as one kept open", async () => {
   const store = await openStore();
-  let [engine, calls] = [await liveEngine(store), 0];
-  const reopened = async () => (calls++ % 3 === 0 ? (engine = await liveEngine(store)) : engine);
+  let [engine, calls] = [await liveEngine(store, ENFORCE), 0];
+  const reopened = async () => (calls++ % 3 === 0 ? (engine = await liveEngine(store, ENFORCE)) : engine);
   const written = await play({ account: async (p) => (await reopened()).account(p), handle: async (e) => (await reopened()).handle(e), resolve: async (id, passed) => (await reopened()).resolve(id, passed),
     lost: async (id, at) => (await reopened()).lost(id, at), journal: async () => (await reopened()).journal() }, events);
   assert.deepEqual(written, await unbroken(events));
@@ -130,7 +132,7 @@ test("P2: a call whose database fails partway changes nothing, one saved just be
   const { query, exec } = PGlite.prototype;
   t.mock.method(PGlite.prototype, "query", function (this: PGlite, ...a: Parameters<typeof query>) { return unlessItFails(() => query.apply(this, a)); });
   t.mock.method(PGlite.prototype, "exec", function (this: PGlite, ...a: Parameters<typeof exec>) { return unlessItFails(() => exec.apply(this, a), a[0] === "commit"); });
-  const failing = await openService({ database: folder(t) });
+  const failing = await openService({ database: folder(t), ...ENFORCE });
   const again = async <T>(call: () => Promise<T>): Promise<T> => call().catch(() => again(call));
   const got = await play({ account: (p) => again(() => failing.account(p)), handle: (e) => again(() => failing.handle(e)), resolve: (id, passed) => again(() => failing.resolve(id, passed)),
     lost: (id, at) => again(() => failing.lost(id, at)), journal: () => again(() => failing.journal()) }, planted);
@@ -140,7 +142,7 @@ test("P2: a call whose database fails partway changes nothing, one saved just be
 });
 
 test("calls are handled in the order they came, and one that can't be right changes nothing for the others", async (t) => {
-  const service = await openService({ database: folder(t) });
+  const service = await openService({ database: folder(t), ...ENFORCE });
   const payment = events.find((e) => e.kind === "transaction")!;
   await assert.rejects(service.handle(payment), new CallerError(`${payment.accountId} isn't an account on record: send it first`));
   await service.account(accounts.find((a) => a.id === payment.accountId)!);
@@ -154,7 +156,7 @@ test("calls are handled in the order they came, and one that can't be right chan
 test("P3: a passed code lets its event through, whatever an attacker did on the account while the owner typed it in", async (t) => {
   const store = await openStore();
   t.after(() => store.close());
-  const service = await liveEngine(store);
+  const service = await liveEngine(store, ENFORCE);
   const [owner, other] = [accounts[0]!, accounts[1]!];
   for (const a of [owner, other]) await service.account(a);
   const from = (deviceId: string, second: number, what: object) => ({ id: `${deviceId}_${second}`, ts: new Date(Date.UTC(2026, 10, 3, 5, 0, second)).toISOString(),
@@ -207,9 +209,9 @@ test("P2: on a Postgres server, a stream ends as it does in a folder, a lost con
     const warnings: string[] = [];
     process.on("warning", (w) => warnings.push(w.message));
     const { database, disconnect } = await databaseOn(SERVER!, t);
-    const service = await openService({ database });
+    const service = await openService({ database, ...ENFORCE });
     await send(service, planted.slice(0, 50));
-    await assert.rejects(openService({ database }), /another Tripwire is using this database/);
+    await assert.rejects(openService({ database, ...ENFORCE }), /another Tripwire is using this database/);
     await disconnect();
     await assert.rejects(service.journal(), "the call that finds the connection gone fails, and the next one opens a new one");
     assert.deepEqual(await play(service, planted), expected, "what was sent twice counts once");
