@@ -28,15 +28,18 @@ export const approver = (k: Case) => sentence(k.review?.by ?? "a person");
 /** The outcome Tripwire approved a pattern on (L3), to follow "approved". A person's approval has none: their reason is their own. */
 export const onEvidence = (k: Case) => (k.review?.by === "Tripwire" && k.review.reason ? `, ${k.review.reason}` : "");
 
+/** Why a pattern matches nothing any more: a person's word, or a passed code, on the stop it came from or on one of its matches. */
+const whyRetired = (k: Case) => (!k.retiredBy ? "a person took it out of use" : k.retiredBy === k.closedBy ? "the stop it came from was a mistake" : "a customer it matched passed the code");
+
 /** Where an approved pattern stands (L6), and the event that settled it. None in a record from before patterns had a standing. */
 export function standingOf(k: Case): { word: string; note: string; eventId?: string } | undefined {
   if (!k.standing) return undefined;
   const says = {
     probation: { word: "On probation", note: "a match asks for a code, and can't block until one fails it" },
     proven: { word: "Proven", note: k.provenBy ? "an event it matched failed the code, so its matches block" : "a person approved it, so its matches block" },
-    retired: { word: "Retired", note: "a customer it matched passed the code, so it matches nothing now" },
+    retired: { word: "Retired", note: `${whyRetired(k)}, so it matches nothing now` },
   }[k.standing];
-  const eventId = k.retiredBy ?? k.provenBy;
+  const eventId = k.standing === "retired" ? k.retiredBy : k.provenBy;
   return { ...says, ...(eventId ? { eventId } : {}) };
 }
 

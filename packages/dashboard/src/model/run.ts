@@ -16,7 +16,14 @@ export type RunIndex = {
   account: Map<string, AccountProfile>;
   eventsOf: Map<string, TripwireEvent[]>;
   caseOf: Map<string, Case>;
+  // The desk's only (live/desk.ts): a replay's searches name the pattern an event matched, and every code in it is answered.
+  matched?: Map<string, string>; // event → the account whose case's pattern it matched
+  waiting?: Set<string>; // the events whose one-time code nobody has answered yet
 };
+
+/** What the desk's pages are of, where a replay's have a run's ID: the service as it is now. */
+export const LIVE = "live";
+export const isLive = (run: RunIndex) => run.record.runId === LIVE;
 
 export const signalKey = (s: { eventId: string; ruleId: string }) => `${s.eventId}/${s.ruleId}`;
 

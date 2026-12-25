@@ -8,7 +8,7 @@ import { eventsUpTo, signalKey, type RunIndex } from "./run";
 export type ActionFilter = "all" | "flagged" | Action;
 export type FeedFilter = { action: ActionFilter; agent?: AgentName };
 /** One event as the run saw it, with its ground truth beside it for the views that show it. */
-export type FeedRow = { event: TripwireEvent; decision?: Decision; denial?: Denial; findings: RunFinding[]; label?: Label };
+export type FeedRow = { event: TripwireEvent; decision?: Decision; denial?: Denial; waiting?: boolean; findings: RunFinding[]; label?: Label };
 /** A mark on the playback strip: a decision, or an event refused at the door after a stop. */
 export type Tick = { t: number; eventId: string; action: Action | "REFUSED"; risk: number };
 
@@ -16,13 +16,14 @@ export const rowOf = (run: RunIndex, e: TripwireEvent): FeedRow => ({
   event: e,
   decision: run.decision.get(e.id),
   denial: run.denial.get(e.id),
+  waiting: run.waiting?.has(e.id),
   findings: run.findings.get(e.id) ?? [],
   label: run.label.get(e.id),
 });
 
 const ACTION_TEST: Record<ActionFilter, (r: FeedRow) => boolean> = {
   all: () => true,
-  flagged: (r) => r.denial !== undefined || (r.decision !== undefined && r.decision.action !== "ALLOW"),
+  flagged: (r) => r.waiting === true || r.denial !== undefined || (r.decision !== undefined && r.decision.action !== "ALLOW"),
   ALLOW: (r) => r.decision?.action === "ALLOW",
   STEP_UP: (r) => r.decision?.action === "STEP_UP",
   BLOCK: (r) => r.decision?.action === "BLOCK",

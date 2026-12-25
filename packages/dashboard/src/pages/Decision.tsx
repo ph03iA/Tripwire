@@ -4,7 +4,7 @@ import { RiskBar } from "../figures/RiskBar";
 import { decisionAnatomy, POLICY_TEXT, recoveryNote, REFUSED, splitQuote, traceUrl, type Anatomy, type UsedSignal } from "../model/anatomy";
 import { ACTION_LABEL, AGENT_LABEL, AGENTS, count, detailLabel, fmtClock, fmtCount, fmtDate, fmtRisk, fmtTime, kindLabel, runLabel, sentence } from "../model/format";
 import { approver, onEvidence } from "../model/patterns";
-import type { RunIndex } from "../model/run";
+import { isLive, type RunIndex } from "../model/run";
 import { href, type Page } from "../route";
 import { FigLabel, Mark, markClass, Meter, PillLink, Shape } from "../ui/marks";
 import { useTitle } from "../ui/motion";
@@ -32,6 +32,7 @@ export function DecisionPage({ run, eventId }: { run: RunIndex; eventId: string 
   if (!a) return <NoDecision run={run} eventId={eventId} to={to} />;
   const ctx = { run, a, to };
   const mode = run.record.meko;
+  const live = isLive(run); // it quotes nothing and searches nothing before it answers, so those notes are a replay's
   return (
     <div className="page wrap anatomy-page">
       <Head {...ctx} />
@@ -47,32 +48,43 @@ export function DecisionPage({ run, eventId }: { run: RunIndex; eventId: string 
           <Note n={3} title="The policy, and who decided">
             <Policy a={a} />
           </Note>
-          <Note n={4} title="What it quotes">
-            <Quotes a={a} mode={mode} />
-          </Note>
-          <Note n={5} title="The pattern it matched">
+          <Note n={4} title="The pattern it matched">
             <Pattern {...ctx} />
           </Note>
-          <Note n={6} title="The searches">
-            <Searches a={a} mode={mode} />
-          </Note>
-          <Note n={7} title="The trace">
-            <Trace a={a} mode={mode} />
-          </Note>
+          {!live && (
+            <>
+              <Note n={5} title="What it quotes">
+                <Quotes a={a} mode={mode} />
+              </Note>
+              <Note n={6} title="The searches">
+                <Searches a={a} mode={mode} />
+              </Note>
+              <Note n={7} title="The trace">
+                <Trace a={a} mode={mode} />
+              </Note>
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
+/** Why there's nothing to take apart. */
+function whyNone(run: RunIndex, eventId: string): string | undefined {
+  const denial = run.denial.get(eventId);
+  if (denial) return REFUSED[denial.rule];
+  if (run.waiting?.has(eventId)) return "It's waiting for its one-time code. What's decided on it goes on record once the code is answered or runs out.";
+  return run.event.has(eventId) ? "The decision agent didn't review it: not a sensitive event, and no strong signal on it." : undefined;
+}
+
 function NoDecision({ run, eventId, to }: { run: RunIndex; eventId: string; to: To }) {
-  const [e, denial] = [run.event.get(eventId), run.denial.get(eventId)];
+  const [e, denial, why] = [run.event.get(eventId), run.denial.get(eventId), whyNone(run, eventId)];
   return (
     <div className="page wrap">
       <section className="notice card" role="alert">
-        <h1 className="h3">No decision on {eventId} in this run</h1>
-        {denial && <p className="muted">{REFUSED[denial.rule]}</p>}
-        {e && !denial && <p className="muted">The decision agent didn't review it: not a sensitive event, and no strong signal on it.</p>}
+        <h1 className="h3">No decision on {eventId}{isLive(run) ? "" : " in this run"}</h1>
+        {why && <p className="muted">{why}</p>}
         {denial ? (
           <PillLink href={to({ name: "decision", eventId: denial.stopEventId })} ghost>Open the stop</PillLink>
         ) : (
@@ -87,7 +99,7 @@ function Head({ run, a, to }: Ctx) {
   const d = a.decision;
   return (
     <header className="anatomy-head">
-      <FigLabel n="3.1">{`Anatomy of a decision · ${runLabel({ ...run.record, learning: Boolean(run.record.learning) })}`}</FigLabel>
+      <FigLabel n="3.1">{`Anatomy of a decision · ${isLive(run) ? "live" : runLabel({ ...run.record, learning: Boolean(run.record.learning) })}`}</FigLabel>
       <h1 className={`anatomy-head__verdict mark--${markClass(d.action)}`}>
         <span className="sr-only">Decision: </span>
         <Shape kind={d.action} />
@@ -123,17 +135,24 @@ function Record({ run, a, to }: Ctx) {
         <Row n={1} label="Signals"><span className="mono">{a.used.map((s) => s.ruleId).join(", ") || "none"}</span></Row>
         <Row n={2} label="Risk"><Meter risk={d.risk} /></Row>
         <Row n={3} label="Policy"><span className="mono">{a.policyRule ?? "none"}</span></Row>
-        <Row n={4} label="Quotes">{count(d.quotes.length, "passage")}</Row>
-        <Row n={5} label="Pattern">{a.pattern ? <span className="chip chip--meko">{a.pattern.memoryId}</span> : "none"}</Row>
-        <Row n={6} label="Searches">{run.record.meko === "off" ? "none: Meko off" : count(d.retrievals.length, "search", "searches")}</Row>
+        <Row n={4} label="Pattern">{a.pattern ? <span className="chip chip--meko">{a.pattern.memoryId ?? a.pattern.case.accountId}</span> : "none"}</Row>
         <Row label="Action"><Mark kind={d.action} /></Row>
         <Row label="Outcome">{OUTCOME[d.outcome]}</Row>
         {d.recovery && <Row label="Recovery code">{recoveryNote(d)}</Row>}
-        <Row n={7} label="Trace"><span className="mono">{d.conversationId ? `${d.conversationId.slice(0, 12)}…` : "none"}</span></Row>
+        {!isLive(run) && <MekoRows d={d} mode={run.record.meko} />}
       </dl>
     </aside>
   );
 }
+
+/** What the record took from Meko. A live decision takes nothing: it never waits for Meko. */
+const MekoRows = ({ d, mode }: { d: Decision; mode: Mode }) => (
+  <>
+    <Row n={5} label="Quotes">{count(d.quotes.length, "passage")}</Row>
+    <Row n={6} label="Searches">{mode === "off" ? "none: Meko off" : count(d.retrievals.length, "search", "searches")}</Row>
+    <Row n={7} label="Trace"><span className="mono">{d.conversationId ? `${d.conversationId.slice(0, 12)}…` : "none"}</span></Row>
+  </>
+);
 
 function Row({ n, label, children }: { n?: number; label: string; children: ReactNode }) {
   return (
@@ -221,7 +240,7 @@ function Policy({ a }: { a: Anatomy }) {
 
 /** M2.5: with --agents llm a model decides inside the guardrails, and the record keeps what the rules alone would have done. */
 function WhoDecided({ d }: { d: Decision }) {
-  if (d.decidedBy === undefined) return <p className="muted">The rules decided: this run asks no model.</p>;
+  if (d.decidedBy === undefined) return <p className="muted">The rules decided: no model was asked.</p>;
   const model = d.decidedBy !== "rules";
   return (
     <div className="who">
@@ -256,17 +275,17 @@ function Quotes({ a, mode }: { a: Anatomy; mode: Mode }) {
 
 function Pattern({ run, a, to }: Ctx) {
   const p = a.pattern;
-  if (!p) return <p className="muted">{run.record.learning ? "No learned pattern matched this event." : "No learned pattern matched: this run doesn't learn."}</p>;
+  if (!p) return <p className="muted">{run.record.cases ? "No learned pattern matched this event." : "No learned pattern matched: this run doesn't learn."}</p>;
   const k = p.case;
   return (
     <div className="pattern card">
       <p className="pattern__title">
-        <span className="chip chip--meko">{p.memoryId}</span> {k.title}
+        {p.memoryId && <span className="chip chip--meko">{p.memoryId}</span>} {k.title}
       </p>
       <p>
         Learned from <a className="link mono" href={to({ name: "account", accountId: k.accountId })}>{k.accountId}</a>'s case, closed{" "}
         <span className="num">{fmtTime(k.closedAt)}</span> {k.reason === "stopped" ? "after the stop" : "after the money was lost"}.{" "}
-        {approver(k)} approved the draft{k.review ? ` on ${fmtTime(k.review.at)}` : ""}{onEvidence(k)}, and only then was it saved as a memory.
+        {approver(k)} approved the draft{k.review ? ` on ${fmtTime(k.review.at)}` : ""}{onEvidence(k)}, and only then {p.memoryId ? "was it saved as a memory" : "did it count"}.
       </p>
       {k.reason === "stopped" && <PillLink href={to({ name: "decision", eventId: k.closedBy })} ghost>Take that stop apart</PillLink>}
     </div>

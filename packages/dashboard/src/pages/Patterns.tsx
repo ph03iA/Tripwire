@@ -4,7 +4,7 @@ import type { Case, RunSummary } from "../engine";
 import { count, fmtCount, fmtTime, kindLabel, runLabel } from "../model/format";
 import { approver, INDICATOR, onEvidence, patternBook, reviewable, standingOf, type BoostedRule, type LearnedPattern, type PatternBook, type PatternUse } from "../model/patterns";
 import type { Decoys } from "../model/repeat";
-import type { RunIndex } from "../model/run";
+import { isLive, type RunIndex } from "../model/run";
 import { href, type Page } from "../route";
 import { FigLabel, Mark, PillLink, SectionHead } from "../ui/marks";
 import { useTitle } from "../ui/motion";
@@ -121,13 +121,13 @@ function Draft({ run, to, k, onDone }: Ctx & { k: Case; onDone: Done }) {
   );
 }
 
-const Chips = ({ k }: { k: Case }) => (
+export const Chips = ({ k }: { k: Case }) => (
   <ul className="beat__chips" aria-label="What the pattern looks for">
     {k.keys.map((key) => <li key={key} className="chip">{INDICATOR[key](k)}</li>)}
   </ul>
 );
 
-const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
+export const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="facts__row">
     <dt className="caps muted">{label}</dt>
     <dd>{children}</dd>
@@ -135,7 +135,7 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /** The event that closed the case: the stop, or the payment that went through, linked to its decision. */
-function Closing({ run, to, k }: Ctx & { k: Case }) {
+export function Closing({ run, to, k }: Ctx & { k: Case }) {
   const [e, d] = [run.event.get(k.closedBy), run.decision.get(k.closedBy)];
   if (!e) return <span className="mono">{k.closedBy}</span>;
   const what = <>{kindLabel(e)} <span className="muted num">{fmtTime(e.ts)}</span></>;
@@ -151,12 +151,13 @@ function Closing({ run, to, k }: Ctx & { k: Case }) {
 const EXAMPLES = 5;
 
 /** What the approver sees (L3): events on other accounts, up to the close, that the pattern would have matched. A broad one matches a hundred. */
-function WouldHave({ run, to, ids }: Ctx & { ids: string[] }) {
+export function WouldHave({ run, to, ids }: Ctx & { ids: string[] }) {
   if (ids.length === 0) return <span className="muted">nothing on another account</span>;
   const accounts = new Set(ids.map((id) => run.event.get(id)?.accountId)).size;
+  const where = isLive(run) ? "other accounts" : count(accounts, "other account"); // the desk has only the examples below
   return (
     <ul className="would">
-      <li>{count(ids.length, "event")} on {count(accounts, "other account")}</li>
+      <li>{count(ids.length, "event")} on {where}</li>
       {ids.slice(0, EXAMPLES).map((id) => {
         const e = run.event.get(id);
         if (!e) return <li key={id} className="mono">{id}</li>;
@@ -290,7 +291,7 @@ function Learned({ run, to, p, searches }: Ctx & { p: LearnedPattern; searches: 
 }
 
 /** Where the pattern stands (L6), linked to the event that proved or retired it. */
-function StandingFact({ to, k }: { to: To; k: Case }) {
+export function StandingFact({ to, k }: { to: To; k: Case }) {
   const s = standingOf(k);
   if (!s) return null;
   return (
