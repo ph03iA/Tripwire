@@ -8,7 +8,7 @@ export type Decoys = { accounts: number; logins: number; matched: number };
 export type RepeatStory = {
   source: Case;
   stop?: Decision; // the decision that closed the case
-  memoryId: string;
+  memoryId?: string;
   match: { signal: RiskSignal; event: TripwireEvent; decision?: Decision };
   decoys?: Decoys;
 };

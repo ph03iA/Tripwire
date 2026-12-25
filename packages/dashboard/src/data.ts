@@ -43,14 +43,14 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export type Loaded<T> = { data?: T; error?: Error; reload: () => void };
 
-/** The load for one key, and only for that key: a stale answer never shows under a new one. A reload keeps showing the old answer until the new one is in. */
+/** The load for one key, and only for that key: a stale answer never shows under a new one. A reload keeps the old answer until the new one is in, and next to its error if it fails. */
 export function useLoad<T>(key: string | undefined, load: (key: string) => Promise<T>): Loaded<T> {
   const [state, setState] = useState<{ key?: string; data?: T; error?: Error }>({});
   const [round, setRound] = useState(0); // a reload asks again for the same key
   useEffect(() => {
     if (key === undefined) return;
     let live = true;
-    load(key).then((data) => live && setState({ key, data }), (error: Error) => live && setState({ key, error }));
+    load(key).then((data) => live && setState({ key, data }), (error: Error) => live && setState((was) => ({ ...(was.key === key && was), key, error })));
     return () => {
       live = false;
     };
@@ -64,9 +64,8 @@ const onHashChange = (cb: () => void) => {
   return () => removeEventListener("hashchange", cb);
 };
 
-export function useRoute(): Route {
-  return parseRoute(useSyncExternalStore(onHashChange, () => location.hash));
-}
+export const useHash = () => useSyncExternalStore(onHashChange, () => location.hash);
+export const useRoute = (): Route => parseRoute(useHash());
 
 /** The run a bare link opens: the newest finished learning run, else the newest finished one, else the newest. A held-out stream's run comes last. */
 export function defaultRun(runs: RunSummary[]): RunSummary | undefined {

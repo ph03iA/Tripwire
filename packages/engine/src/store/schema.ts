@@ -84,4 +84,17 @@ create index signals_payee on signals (payee_id, rule_id, score, ts);`,
   // Meko in the background (PRD P4): the last signal it has confirmed.
   `create table sharing (upto bigint not null);
 insert into sharing values (0);`,
+
+  // The analysts' desk (PRD P5): who did what to a pattern or a stopped device, only ever added to, and an index for each thing the desk looks up.
+  `create table review_log (
+  n bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  account_id text not null, event_id text not null,
+  body json not null
+);
+create index review_log_account on review_log (account_id, n);
+create index review_log_event on review_log (event_id);
+create index decisions_flagged on decisions (n) where action <> 'ALLOW';
+create index denials_account on denials (account_id, n);
+create index locked_devices_account on locked_devices ((body->>'accountId'));`,
 ];

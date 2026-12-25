@@ -1,10 +1,10 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-import { type Context, Hono, type MiddlewareHandler } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { routePath } from "hono/route";
 import { type Answer, CallerError } from "../runner/engine.js";
 import { type Mode, withoutAnswer } from "../runner/modes.js";
-import { accountFrom, eventFrom, InputError, type OutcomeReport, outcomeFrom } from "./input.js";
+import { fits, hashOf } from "./analysts.js";
+import { accountFrom, bodyOf, eventFrom, InputError, type OutcomeReport, outcomeFrom } from "./input.js";
 import type { Service } from "./service.js";
 
 export type LiveDeps = {
@@ -60,17 +60,11 @@ async function passOn({ eventId, outcome }: OutcomeReport, now: Date, service: S
   return {};
 }
 
-/** Compared by hash, in constant time, so neither a key nor its length leaks through how long a wrong one takes. */
 function withKey(keys: string[]): MiddlewareHandler {
-  const hash = (key: string) => createHash("sha256").update(key).digest();
-  const known = keys.map(hash);
+  const known = keys.map(hashOf);
   return async (c, next) => {
-    const given = hash(/^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "");
-    if (known.filter((key) => timingSafeEqual(key, given)).length === 0) return c.json({ error: "send an API key: Authorization: Bearer <key>" }, 401);
+    const given = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1] ?? "";
+    if (known.filter((key) => fits(given, key)).length === 0) return c.json({ error: "send an API key: Authorization: Bearer <key>" }, 401);
     await next();
   };
 }
-
-const bodyOf = (c: Context): Promise<unknown> => c.req.json().catch(() => {
-  throw new InputError("the body must be JSON");
-});

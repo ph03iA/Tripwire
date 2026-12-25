@@ -171,6 +171,46 @@ async function sharedByThree(engine: Engine, id: string) {
 }
 const failedLogin = (id: string, min: number, who: ReturnType<typeof from>) => ({ ...login(id, min, who), success: false, failureReason: "bad_password" }) as TripwireEvent;
 
+test("P5: a customer who failed their code gets one more from a reviewer, and passing it clears them", () => withEngine(async (engine) => {
+  const reopen = () => engine.act({ do: "reopen", deviceId: "dev_new", by: "asha", at: at(20), reason: "called the customer" });
+  const caseOf = async () => (await engine.journal()).cases!.find((k) => k.accountId === acc.id)!;
+  await assert.rejects(reopen(), CallerError, "it isn't stopped");
+  assert.equal(await engine.handle(payout("p1", 0, from(acc, "dev_new"))), "STEP_UP");
+  assert.equal(await engine.resolve("p1", false), "REFUSED");
+  assert.equal(await engine.handle(login("l1", 1, from(acc, "dev_new"))), "REFUSED");
+  await reopen();
+  await assert.rejects(reopen(), CallerError, "it gets a code already");
+  assert.equal(await engine.handle(login("l2", 21, from(other, "dev_new"))), "REFUSED", "only on the account it was stopped on, where the code goes to its owner");
+  assert.equal(await engine.handle(payout("p2", 22, from(acc, "dev_new"))), "STEP_UP");
+  assert.equal(await engine.resolve("p2", true), "ALLOW", "one code, and the payment goes through");
+  assert.deepEqual([(await caseOf()).standing, (await engine.journal()).decisions[0]!.recovery], ["retired", { eventId: "p2", passed: true }]);
+  assert.equal(await engine.handle(login("l3", 23, from(other, "dev_new"))), "ALLOW");
+}, LEARNING));
+
+test("P5: an attacker who talks a reviewer into another code still needs the customer's phone", () => withEngine(async (engine) => {
+  const reopen = () => engine.act({ do: "reopen", deviceId: "dev_thief", by: "asha", at: at(20), reason: "the caller said it was them" });
+  assert.equal((await sharedByThree(engine, "p1")).answer, "BLOCK");
+  await assert.rejects(reopen(), CallerError, "after a BLOCK it gets a code anyway");
+  assert.equal(await engine.handle(login("l1", 3, from(acc, "dev_thief"))), "STEP_UP");
+  assert.equal(await engine.resolve("l1", false), "REFUSED");
+  await reopen();
+  assert.equal(await engine.handle(login("l2", 21, from(acc, "dev_thief"))), "STEP_UP");
+  assert.equal(await engine.resolve("l2", false), "REFUSED");
+  assert.equal(await engine.handle(login("l3", 22, from(acc, "dev_thief"))), "REFUSED");
+  assert.deepEqual((await engine.journal()).cases!.map((k) => [k.status, k.standing]), [["approved", "probation"]]);
+}, LEARNING));
+
+test("P5: a person can only do what's left to do, and an error changes nothing", () => withEngine(async (engine) => {
+  const asha = { by: "asha", at: at(20), reason: "called the customer" };
+  for (const what of ["approve", "reject", "retire"] as const) await assert.rejects(engine.act({ do: what, accountId: acc.id, ...asha }), CallerError);
+  await sharedByThree(engine, "p1");
+  await assert.rejects(engine.act({ do: "retire", accountId: acc.id, ...asha }), CallerError);
+  await engine.act({ do: "approve", accountId: acc.id, ...asha });
+  await assert.rejects(engine.act({ do: "reject", accountId: acc.id, ...asha }), CallerError);
+  await engine.act({ do: "retire", accountId: acc.id, ...asha });
+  assert.deepEqual((await engine.journal()).cases!.map((k) => [k.status, k.standing, k.review!.by]), [["approved", "retired", "asha"]]);
+}, LEARNING));
+
 test("P4: shadow mode stops nobody and asks for nothing, and the record says what Tripwire would have done", () => withEngines(async (open) => {
   const engine = await open("shadow");
   const { event, answer } = await sharedByThree(engine, "p1");

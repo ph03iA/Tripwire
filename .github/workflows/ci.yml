@@ -33,6 +33,7 @@ jobs:
       - run: npm test
         env:
           TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      - run: npm run build # with the analysts' desk (PRD P5), which the demo leaves out
       - run: npm run build:demo
       - name: Committed data matches the generator
         run: npm run generate && git diff --exit-code data/

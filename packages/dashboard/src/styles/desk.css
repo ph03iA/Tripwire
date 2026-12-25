@@ -1,0 +1,130 @@
+/* The analysts' desk (PRD P5): signing in, the desk's nav, and what a reviewer can act on. The rest is the replay pages' own. */
+.field {
+  display: grid;
+  gap: 8px;
+}
+
+.field input,
+.nav__search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 14px;
+}
+
+.signin {
+  max-width: 400px;
+  gap: 20px;
+}
+
+.signin .pill {
+  justify-content: center;
+}
+
+/* ---------- nav ---------- */
+.nav__search input {
+  width: 190px;
+  height: 34px;
+  margin: 0 8px 0 6px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.nav__search input::placeholder {
+  color: var(--muted);
+}
+
+.nav__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border-left: 1px solid var(--hairline);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* ---------- pages ---------- */
+.stale {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  z-index: 90;
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  border: 1px solid var(--stepup);
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 13.5px;
+  transform: translateX(-50%);
+}
+
+.desk-more {
+  margin: 40px 0 16px;
+}
+
+.desk-now {
+  display: grid;
+  gap: 16px;
+  max-width: 920px;
+  margin-bottom: 40px;
+}
+
+.desk-now:empty {
+  display: none;
+}
+
+.desk-now__item {
+  display: grid;
+  gap: 14px;
+  padding: 18px 24px;
+  font-size: 14px;
+}
+
+.desk-now__item p {
+  max-width: 78ch;
+}
+
+.desk-log {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 96px;
+}
+
+.entries--log .entries__row {
+  grid-template-columns: 130px minmax(0, 1.2fr) minmax(0, 1fr) auto;
+}
+
+@media (max-width: 960px) {
+  .nav {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 6px;
+    border-radius: 22px;
+  }
+  .page {
+    padding-top: 150px; /* under the two-row nav */
+  }
+}
+
+@media (max-width: 560px) {
+  .nav-wrap {
+    position: absolute; /* three rows are too much to keep on a phone's screen */
+  }
+  .nav__who {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .page {
+    padding-top: 176px;
+  }
+}
+
+@media (max-width: 760px) {
+  .entries--log .entries__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -63,6 +63,7 @@ function EventItem({ run, row, truth, account }: { run: RunIndex; row: FeedRow; 
 
 /** The decision, linked to its anatomy; a refusal links to the stop it follows (R2). */
 function Verdict({ row, to }: { row: FeedRow; to: (page: Page) => string }) {
+  if (row.waiting) return <a className="verdict caps muted" href={to({ name: "decision", eventId: row.event.id })}>code asked</a>;
   if (row.decision) {
     return (
       <a className="verdict" href={to({ name: "decision", eventId: row.event.id })}>

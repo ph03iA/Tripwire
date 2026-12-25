@@ -8,7 +8,7 @@ export type DenyRule = "lock.device" | "lock.recovery" | "lock.unverified-device
  */
 export type Denial = { eventId: string; accountId: string; rule: DenyRule; stopEventId: string };
 
-/** The stop that locked a device. A BLOCK leaves it open whether it was right, until a code answers. */
+/** The stop that locked a device. A BLOCK leaves it open whether it was right, until a code answers, and so does a person who reopens it (P5). */
 export type Lock = { stopEventId: string; accountId: string; answered: boolean };
 /** Locked devices, by device; locked accounts, with each one's first stop; and when a device last passed a code on an account. */
 export type LockState = { devices: Map<string, Lock>; accounts: Map<string, string>; passed: Map<string, string> };
@@ -55,6 +55,13 @@ export function locks(profile: (accountId: string) => AccountProfile | undefined
       if (!hasClient(e)) return;
       passed.set(pair(e.accountId, e.deviceId), e.ts);
       lockedDevices.delete(e.deviceId);
+    },
+    /** A person gives a device that failed its code one more recovery code (P5). Returns its lock, or nothing when no such lock is on it. */
+    reopen(deviceId: string): Lock | undefined {
+      const lock = lockedDevices.get(deviceId);
+      if (!lock?.answered) return undefined;
+      lockedDevices.set(deviceId, { ...lock, answered: false });
+      return lock;
     },
     /** Whether a device has passed a code on an account. */
     verified: (accountId: string, deviceId: string) => passed.has(pair(accountId, deviceId)),

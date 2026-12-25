@@ -15,7 +15,7 @@ export type UsedSignal = {
   from: number; // its share of the combined risk: [from, to]
   to: number;
 };
-export type PatternLink = { case: Case; memoryId: string };
+export type PatternLink = { case: Case; memoryId?: string }; // no memory in a live service: it looks for patterns in its own database
 /** One decision, taken apart (U3): what it weighed, how the risk adds up, and what Meko gave it. */
 export type Anatomy = {
   event: TripwireEvent;
@@ -69,8 +69,14 @@ function usedSignal(run: RunIndex, { boosted }: Decision, key: string): Omit<Use
 /** An agent's search for approved patterns (A6). The decision agent searches the same datapack, for passages to quote. */
 export const isPatternSearch = (r: Retrieval) => r.tool === "knowledgebase_search" && r.agent !== "tripwire:decision";
 
-/** The approved pattern behind a pattern_match: the pattern search on its event names the memory it matched (A6). */
+/** The approved pattern behind a pattern_match. A live service names its case. */
 export function patternBehind(run: RunIndex, eventId: string): PatternLink | undefined {
+  const own = run.caseOf.get(run.matched?.get(eventId) ?? "");
+  return own ? { case: own } : patternFound(run, eventId);
+}
+
+/** In a replay, the pattern search on its event names the memory it matched (A6). */
+function patternFound(run: RunIndex, eventId: string): PatternLink | undefined {
   const search = (run.record.retrievals ?? []).find((r) => r.eventId === eventId && isPatternSearch(r) && r.usedIds.length > 0);
   const memoryId = search?.usedIds[0];
   const k = memoryId === undefined ? undefined : (run.record.cases ?? []).find((c) => c.review?.memoryId === memoryId);
@@ -93,15 +99,17 @@ export const POLICY_TEXT: Record<string, string> = {
   "policy.block-floor": "The rules' own evidence is at BLOCK level, so a model can't allow it: it gets a one-time code.",
 };
 
-/** What a blocked device's recovery code said about the BLOCK, once the device came back (R2). */
-export const recoveryNote = ({ recovery }: Decision): string | undefined =>
-  recovery && (recovery.passed ? `passed at ${recovery.eventId}: the block was a mistake` : `failed at ${recovery.eventId}: the block was right`);
+/** What a stopped device's recovery code said about the stop, once the device came back (R2). */
+export function recoveryNote({ recovery, action }: Decision): string | undefined {
+  const stop = action === "BLOCK" ? "block" : "stop";
+  return recovery && (recovery.passed ? `passed at ${recovery.eventId}: the ${stop} was a mistake` : `failed at ${recovery.eventId}: the ${stop} was right`);
+}
 
 /** Why an event with no decision was refused at the door (R2). */
 export const REFUSED: Record<Denial["rule"], string> = {
   "lock.device": "It was refused at the door: its device had been stopped, so it was never scored.",
-  "lock.recovery": "Its device had been blocked on this account, so it was asked for a one-time code at the door. The code failed, so it was never scored.",
-  "lock.unverified-device": "Its account had been stopped and doesn't trust this device, so it was asked for a one-time code at the door. The code failed, so it was never scored.",
+  "lock.recovery": "Its device had been stopped on this account, so it was asked for a one-time code at the door. It didn't pass, so it was never scored.",
+  "lock.unverified-device": "Its account had been stopped and doesn't trust this device, so it was asked for a one-time code at the door. It didn't pass, so it was never scored.",
 };
 
 /** A quoted passage: a live one starts with its place in the document ("Section: Step-up policy > Actions by risk"). */

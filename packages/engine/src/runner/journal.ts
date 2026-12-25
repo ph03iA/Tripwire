@@ -37,7 +37,7 @@ export type Decision = {
   retrievals: Retrieval[]; // every Meko search made for the event
   conversationId?: string; // the account's case, which holds the trace turn (C4)
   outcome: Outcome;
-  recovery?: { eventId: string; passed: boolean }; // a BLOCK's: the code its device got when it came back (R2). Passed, the block was a mistake
+  recovery?: { eventId: string; passed: boolean }; // a stop's: the code its device got when it came back (R2). Passed, the stop was a mistake
   latencyMs: number; // wall time, searches included; reported only: no decision reads the clock
   // llm mode (M2.5): who decided, what the rules alone decided, and every guardrail or fallback that shaped it.
   decidedBy?: string; // the model, or "rules" when no model decided (the reason is in guardrails)
@@ -58,6 +58,16 @@ export type Journal = {
   reviews?: Review[]; // llm mode: every batch the agents' models reviewed, who answered, and what it added
   cases?: Case[]; // a learning run's closed cases: each one's draft, its review, and its artifacts' hashes (L1–L4)
   boosts?: Boost[]; // a learning run's rules boosted after a loss, and the passed code that undid each boost (L7)
+};
+
+/** A line of the log (P5): who approved, rejected, proved or retired a pattern, or reopened a lock, and why. Lines are only ever added. */
+export type LogLine = {
+  by: string; // an analyst, or Tripwire itself, from evidence
+  did: "approved" | "rejected" | "proved" | "retired" | "reopened";
+  accountId: string; // whose case it is, or where the device was stopped
+  eventId: string; // the event it's about: what closed the case, the match whose code was answered, or the stop behind the lock
+  deviceId?: string; // the locked one
+  reason?: string;
 };
 
 /**
@@ -82,11 +92,12 @@ export function openJournal(db: Db) {
     decided: async (d: Decision) => void (await db.query("insert into decisions (event_id, account_id, ts, action, outcome, body) values ($1, $2, $3, $4, $5, $6)",
       [d.eventId, d.accountId, d.ts, d.action, d.outcome, JSON.stringify(d)])),
     decision,
-    /** The code a blocked device got when it came back says whether the block was right (R2). */
-    async recovered(blockedId: string, recovery: NonNullable<Decision["recovery"]>) {
-      const answered = { ...(await decision(blockedId))!, recovery };
-      await db.query("update decisions set body = $2 where event_id = $1", [blockedId, JSON.stringify(answered)]);
+    /** The code a stopped device got when it came back says whether the stop was right (R2). A stop at the door has no decision to say it on. */
+    async recovered(stopId: string, recovery: NonNullable<Decision["recovery"]>) {
+      const stop = await decision(stopId);
+      if (stop) await db.query("update decisions set body = $2 where event_id = $1", [stopId, JSON.stringify({ ...stop, recovery })]);
     },
+    log: async (line: LogLine) => void (await db.query("insert into review_log (account_id, event_id, body) values ($1, $2, $3)", [line.accountId, line.eventId, JSON.stringify(line)])),
     /** A learning service's drafts and reports (L2), every version of them. Returns the text's SHA-256, as Meko does for a run's. */
     async artifact(accountId: string, filename: string, contentType: string, text: string): Promise<string> {
       const sha256 = createHash("sha256").update(text).digest("hex");
