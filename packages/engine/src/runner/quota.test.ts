@@ -7,7 +7,7 @@ import { logUsage, overCeiling, overQuota, preflight, usageOf, usedSoFar, withHe
 
 test("the quota guard adds up every run and spike check ever logged, and refuses a run that wouldn't fit (R7)", () => {
   // Regression: it counted the calendar month, but Meko's count ran on past Dec 1, so on 2026-12-02 it let a run start that
-  // Meko refused at its 11th search. Then it counted the last 31 days, but no new quota comes (2026-12-06), so old calls count too.
+  // Meko refused at its 11th search. It has counted every call ever logged since 2026-12-06: stricter than Meko, never looser.
   const dir = mkdtempSync(join(tmpdir(), "tripwire-quota-"));
   const spike = join(dir, "attempts.jsonl");
   const runs = join(dir, "quota.jsonl");

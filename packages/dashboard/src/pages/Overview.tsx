@@ -5,7 +5,7 @@ import { ChainsFigure } from "../figures/ChainsFigure";
 import { FlowFigure } from "../figures/FlowFigure";
 import { Marquee } from "../figures/Marquee";
 import { RepeatFigure } from "../figures/RepeatFigure";
-import { fmtCount } from "../model/format";
+import { fmtCount, MODE_NOTE } from "../model/format";
 import { featuredDecision, runFacts } from "../model/overview";
 import { repeatStories, type RepeatStory } from "../model/repeat";
 import type { RunIndex } from "../model/run";
@@ -82,7 +82,7 @@ function Hero({ run, story, featured }: { run: RunIndex; story?: RepeatStory; fe
         <FigLabel n="0.1">
           The run as a field · {fmtCount(run.events.length)} events · {fmtCount(run.account.size)} accounts · {days} days
         </FigLabel>
-        {run.record.meko === "off" && <p className="hero__note caps">Meko is off in this run: the baseline, each agent alone</p>}
+        <p className="hero__note caps">{MODE_NOTE[run.record.meko]}</p>
         <h1 id="hero-title" className="display hero__title">
           <span>Remember</span>
           <span className="hero__indent">the attacker.</span>

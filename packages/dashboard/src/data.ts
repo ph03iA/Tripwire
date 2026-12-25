@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import type { ReviewAnswer, RunDetail, RunSummary } from "./engine";
+import { isHeldOut } from "./model/format";
 import { parseRoute, type Route } from "./route";
 
 /**
@@ -67,8 +68,9 @@ export function useRoute(): Route {
   return parseRoute(useSyncExternalStore(onHashChange, () => location.hash));
 }
 
-/** The run a bare link opens: the newest finished learning run, else the newest finished one, else the newest. */
+/** The run a bare link opens: the newest finished learning run, else the newest finished one, else the newest. A held-out stream's run comes last. */
 export function defaultRun(runs: RunSummary[]): RunSummary | undefined {
   const ok = runs.filter((r) => r.status === "ok");
-  return ok.find((r) => r.learning) ?? ok[0] ?? runs[0];
+  const tuned = ok.filter((r) => !isHeldOut(r));
+  return tuned.find((r) => r.learning) ?? tuned[0] ?? ok[0] ?? runs[0];
 }
