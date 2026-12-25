@@ -41,6 +41,6 @@ In shadow mode the same pages show what Tripwire would have done.
 
 ## With real customers
 
-- **Put it behind a proxy with https,** on a host name of its own, open only to your own network. Browsers keep its session only over https. On this computer it also works in Chrome without; other browsers weren't checked.
+- **Put it behind a proxy with https,** on a host name of its own, open only to your own network ([how](running.md#let-others-reach-it)). Browsers keep its session only over https. On this computer it also works in Chrome without; other browsers weren't checked.
 - **A session lasts 12 hours,** and no page of another site can use it.
 - **It doesn't have** single sign-on, passwords people pick themselves, or a log of who looked at what.
