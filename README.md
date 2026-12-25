@@ -121,7 +121,7 @@ The same stream with `--agents llm`: once with Meko off, and once live with lear
 - **What the memory adds.** The fraud ring logs in to five accounts from one device, and each pays the same new payee. On its own, each payment looks normal. With the device agent's signal in Meko, the second one gets a code. The attacker fails it, and the device is locked out of the other three accounts.
 - **What the AI adds.** The models see the attack in s1's successful login, a phase before the rules do. A week later, the decision on s5's login also uses the pattern learned from s1 ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-on-llm-2026-12-25T07-18-34-861Z/decision/evt_001436)).
 - **What it costs.** 8 more codes for real customers over the 14 days, and no block.
-- **What reading these runs turned up.** The prompt called some payees and phones new when they weren't, and some customers got a code for it. That's fixed since, and the [results](docs/results.md#what-the-decision-model-was-told-wrong) show what it changes.
+- **What reading these runs turned up.** The prompt called some payees and phones new when they weren't, and some customers got a code for it. Both runs above are from before the fix. Since then, a run with Meko off stops the same attacks with 12 codes for real customers, not 19 ([what changed](docs/results.md#what-the-decision-model-was-told-wrong)).
 
 ## Method
 - **Meko OFF and ON.**
