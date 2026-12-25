@@ -8,13 +8,14 @@ import { CallerError } from "../runner/engine.js";
 import type { Mode } from "../runner/modes.js";
 import { type Analyst, openSessions } from "./analysts.js";
 import { actFrom, bodyOf, idFrom, InputError, signInFrom } from "./input.js";
+import type { Log } from "./log.js";
 import type { Service } from "./service.js";
 
 export type DeskDeps = {
   service: Pick<Service, "read" | "act">;
   analysts: Analyst[];
   mode: Mode;
-  log: (line: string) => void;
+  log: Log;
   pages?: string; // the folder with the built dashboard
   now?: () => Date;
 };
@@ -45,7 +46,7 @@ export function deskApp({ service, analysts, mode, log, pages, now = () => new D
     const opened = sessions.signIn(name.trim().toLowerCase(), password);
     if (!opened) return c.json({ error: "that name and password don't belong together" }, 401);
     setCookie(c, COOKIE.name, opened.id, COOKIE.options);
-    log(`${opened.analyst.name} signed in`);
+    log.info(`${opened.analyst.name} signed in`);
     return c.json(signedIn(opened.analyst));
   });
   /** Every route from here on. */
@@ -83,7 +84,7 @@ export function deskApp({ service, analysts, mode, log, pages, now = () => new D
   app.onError((err, c) => {
     if (err instanceof InputError) return c.json({ error: err.message }, 400);
     if (err instanceof CallerError) return c.json({ error: err.message }, 409);
-    log(`${c.req.method} ${routePath(c)} failed: ${err.message}`); // the route, since a path can hold a customer's ID
+    log.error(`${c.req.method} ${routePath(c)} failed: ${err.message}`); // the route, since a path can hold a customer's ID
     return c.json({ error: "Tripwire couldn't do that just now: try again" }, 503);
   });
   return app;

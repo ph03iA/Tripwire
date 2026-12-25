@@ -196,6 +196,9 @@ Every command is in [AGENTS.md](AGENTS.md).
 | [Meko API notes](docs/meko-api.md) | How Meko is called from TypeScript, and the plan's limits |
 | [Week-1 checks](docs/spikes.md) | What the live Meko API does: answers to K1–K11 |
 | [Production plan](docs/production-plan.md) | Six parts from a replay to a service, and what code can't give |
+| [The live API](docs/live-api.md) | How a payments app asks Tripwire about its own events |
+| [The desk](docs/desk.md) | Where a fraud team watches it and reviews its cases |
+| [Running Tripwire](docs/running.md) | The live service on a server: Docker, metrics, backups, and what to do when something goes wrong |
 | [Results](docs/results.md) | Seed 42: the rules and the AI agents, with Meko OFF and ON, and what Meko's memory did |
 
 ## Status
@@ -206,7 +209,8 @@ Milestones are in the [build plan](docs/plan.md).
 - [x] M2.5: AI agents on free-tier models, on top of the rules and inside guardrails
 - [x] M3: analyst agent, approvals → learnings, s5 stopped at its login with s1's pattern, in a live run on 2026-12-25
 - [x] M4–M5: dashboard: replay, alert view, account timeline, patterns and approvals, metrics
-- [x] Self-learning: patterns approved from evidence, then proven or retired by later codes; recovery codes after a block; learning from misses
+- [x] Self-learning: patterns approved from evidence, then proven or retired by later codes; recovery codes after a block; learning from an attack that got through. Meko's own Self-learning waits for a live check.
+- [x] Production: the live API, the analysts' desk, and [running them on a server](docs/running.md)
 - [x] M6: static demo, held-out results, trace walkthroughs and accessibility pass
 - [ ] M7: demo video, submit
 

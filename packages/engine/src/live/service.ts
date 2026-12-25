@@ -8,11 +8,11 @@ import { type EventStore, openStore } from "../store/store.js";
 import type { AccountProfile, TripwireEvent } from "../types.js";
 import { openAccounts } from "./accounts.js";
 import { type Desk, openDesk } from "./desk.js";
+import type { Waiting } from "./meters.js";
 import { openOutbox, type Outbox } from "./share.js";
 
-type EngineOptions = { mode: Mode; progress?: (line: string) => void };
 /** `database` is a folder, or a postgres:// URL (store/db.ts). */
-export type ServiceOptions = EngineOptions & { database: string };
+export type ServiceOptions = { mode: Mode; database: string };
 export type Service = Pick<Engine, "resolve" | "lost" | "act" | "expire" | "journal"> & Outbox & {
   /** A customer the app has, or what changed about one. Their events are refused until the service knows them. */
   account(profile: AccountProfile): Promise<void>;
@@ -20,6 +20,8 @@ export type Service = Pick<Engine, "resolve" | "lost" | "act" | "expire" | "jour
   handle(e: TripwireEvent): Promise<Reply>;
   /** What an analyst looks at (P5). It takes its turn like an event, so it always sees whole calls. */
   read<T>(ask: (desk: Desk) => Promise<T>): Promise<T>;
+  /** What waits for someone (P6). It also shows that the database answers, and in time. */
+  waiting(): Promise<Waiting>;
   close(): Promise<void>;
 };
 
@@ -32,16 +34,21 @@ const ANSWER_MS = 800; // PRD P4
  */
 const TURN_MS = 600;
 
+/** Signals are numbered as they're written, so the last one's number says about how many Meko still misses, without counting them. */
+const WAITING = `select (select count(*)::int from cases where body->>'status' = 'draft') as cases, (select count(*)::int from waiting_codes) as codes,
+  (select coalesce(max(n), 0) from signals)::float8 - (select upto from sharing)::float8 as unsent`;
+
 /** The engine as a service runs it: on its own, without Meko. Drafts are filed in the database, and code looks for an approved pattern. */
-export async function liveEngine(store: EventStore, { mode, progress }: EngineOptions): Promise<Omit<Service, "close">> {
+export async function liveEngine(store: EventStore, { mode }: Pick<ServiceOptions, "mode">): Promise<Omit<Service, "close">> {
   const { put, ...known } = await openAccounts(store.db);
   const engine = await openEngine({ mode, store, signals: storedSignals(store.db), trace: noTrace, ...known,
-    learning: { file: openJournal(store.db).artifact, approve: async () => ({}), progress } });
+    learning: { file: openJournal(store.db).artifact, approve: async () => ({}) } });
   const desk = openDesk(store.db);
   return {
     ...engine,
     ...openOutbox(store.db),
     read: (ask) => ask(desk),
+    waiting: async () => (await store.db.query<Waiting>(WAITING))[0]!,
     account: (profile) => transaction(store.db, () => put(profile)),
     async handle(e) {
       if (!known.profile(e.accountId)) throw new CallerError(`${e.accountId} isn't an account on record: send it first`);
@@ -104,6 +111,7 @@ export async function openService({ database, ...options }: ServiceOptions): Pro
     lost: (eventId, at) => inTime((engine) => engine.lost(eventId, at)),
     act: (a) => call((engine) => engine.act(a)),
     read: (ask) => call((engine) => engine.read(ask)),
+    waiting: () => inTime((engine) => engine.waiting()),
     expire: (minutes) => call((engine) => engine.expire(minutes)),
     journal: () => call((engine) => engine.journal()),
     unshared: (now) => call((engine) => engine.unshared(now)),

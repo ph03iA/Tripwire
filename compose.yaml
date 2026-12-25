@@ -1,0 +1,37 @@
+# Tripwire's live API and the analysts' desk, with a Postgres of their own: docker compose up --build --wait
+# The settings come from .env. What they mean, and how to run this for real, is in docs/running.md.
+services:
+  tripwire:
+    build: .
+    depends_on:
+      db: { condition: service_healthy }
+    environment: # by name, so nothing else in .env gets in
+      DATABASE_URL: postgres://tripwire:${POSTGRES_PASSWORD}@db:5432/tripwire
+      TRIPWIRE_API_KEYS:
+      TRIPWIRE_MODE:
+      TRIPWIRE_ANALYSTS:
+      TRIPWIRE_MEKO:
+      TRIPWIRE_ID_KEY:
+      MEKO_API_KEY:
+    ports: ["127.0.0.1:8788:8788", "127.0.0.1:8789:8789"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging: { driver: local } # it drops the oldest lines, so the disk can't fill up
+  db:
+    image: postgres:18
+    environment: # the password is needed, and has only letters and digits, since it's in a URL above
+      POSTGRES_USER: tripwire
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck: # over TCP, which the server that only sets the database up doesn't answer
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tripwire"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    logging: { driver: local }
+volumes:
+  db:

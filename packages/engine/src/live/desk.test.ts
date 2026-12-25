@@ -14,6 +14,7 @@ import type { AccountProfile, TripwireEvent } from "../types.js";
 import { hashOf, makePassword } from "./analysts.js";
 import type { Slice } from "./desk.js";
 import { type DeskDeps, deskApp } from "./desk-app.js";
+import type { Log } from "./log.js";
 import { liveEngine, type Service } from "./service.js";
 
 const PASSWORDS = { asha: makePassword(), ben: makePassword() };
@@ -22,7 +23,9 @@ const { analysts } = liveConfig({ TRIPWIRE_API_KEYS: "k".repeat(32), TRIPWIRE_AN
 const NOW = new Date("2026-12-25T09:00:00.000Z");
 /** A service that does only what a test says: a call the test doesn't expect fails it. */
 const only = (calls: Partial<Service>) => new Proxy(calls, { get: (does, call) => Reflect.get(does, call) ?? (() => assert.fail(`${String(call)} was called`)) }) as Service;
-const desk = (deps: Partial<DeskDeps> = {}) => deskApp({ service: only({}), analysts, mode: "shadow", log: assert.fail, now: () => NOW, ...deps });
+/** What's logged, with its level. Without a list, any line fails the test. */
+const into = (lines?: string[]): Log => ({ info: (msg) => (lines ?? assert.fail(msg)).push(`info: ${msg}`), error: (msg) => (lines ?? assert.fail(msg)).push(`error: ${msg}`) });
+const desk = (deps: Partial<DeskDeps> = {}) => deskApp({ service: only({}), analysts, mode: "shadow", log: into(), now: () => NOW, ...deps });
 type App = ReturnType<typeof desk>;
 
 const json = (method: string, body?: unknown, cookie = ""): RequestInit =>
@@ -39,7 +42,7 @@ const approve = { do: "approve", accountId: "acc_1", reason: "called the custome
 test("P5: nobody can read a case without signing in, or approve one without the reviewer role", async () => {
   const lines: string[] = [];
   const done: Act[] = [];
-  const app = desk({ service: only({ act: async (a) => void done.push(a) }), log: (line) => lines.push(line) });
+  const app = desk({ service: only({ act: async (a) => void done.push(a) }), log: into(lines) });
   const routes = app.routes.filter((r) => r.method !== "ALL" && !(r.method === "POST" && r.path === "/desk/session"));
   assert.deepEqual(routes.map((r) => `${r.method} ${r.path}`).sort(),
     ["DELETE /desk/session", "GET /desk", "GET /desk/accounts/:id", "GET /desk/events/:id", "GET /desk/log", "GET /desk/session", "POST /desk/acts"]);
@@ -57,12 +60,12 @@ test("P5: nobody can read a case without signing in, or approve one without the 
   assert.deepEqual(done, []);
   assert.deepEqual(await reply(app.request("/desk/acts", json("POST", approve, asha))), [200, {}]);
   assert.deepEqual(done, [{ ...approve, by: "asha", at: NOW.toISOString() }], "under the name of whoever is signed in, whatever the page sends");
-  assert.deepEqual(lines, ["asha signed in", "ben signed in"]);
+  assert.deepEqual(lines, ["info: asha signed in", "info: ben signed in"]);
 });
 
 test("P5: a session opens with a name and its password, and ends after 12 hours, on signing out, or when Tripwire restarts", async () => {
   let clock = NOW;
-  const open = () => desk({ log: () => {}, now: () => clock });
+  const open = () => desk({ log: { info() {}, error() {} }, now: () => clock });
   const app = open();
   const who = (cookie: string, at = app) => reply(at.request("/desk/session", json("GET", undefined, cookie)));
   for (const [name, password] of [["asha", PASSWORDS.ben], ["asha", ""], ["nobody", PASSWORDS.asha], ["", ""], ["asha", hashOf(PASSWORDS.asha)]]) {
@@ -90,7 +93,7 @@ test("P5: the desk takes only what it knows, tells its caller what's wrong, and 
   writeFileSync(join(pages, "live.html"), "<h1>the desk</h1>");
   const lines: string[] = [];
   const service = only({ act: () => Promise.reject(new CallerError("acc_1 has no draft waiting for a review")), read: () => Promise.reject(new Error("the database is gone")) });
-  const app = desk({ service, pages, log: (line) => lines.push(line) });
+  const app = desk({ service, pages, log: into(lines) });
   const page = await app.request("/");
   assert.deepEqual([page.status, await page.text(), page.headers.get("cache-control")], [200, "<h1>the desk</h1>", "no-cache"], "the sign-in page is for everyone");
   assert.match(page.headers.get("content-security-policy")!, /^default-src 'self'; .*frame-ancestors 'none'/);
@@ -109,7 +112,7 @@ test("P5: the desk takes only what it knows, tells its caller what's wrong, and 
   const failed = await app.request("/desk/accounts/acc_1", json("GET", undefined, asha));
   assert.equal(failed.headers.get("cache-control"), "no-store");
   assert.deepEqual(await reply(failed), [503, { error: "Tripwire couldn't do that just now: try again" }]);
-  assert.deepEqual(lines, ["GET /desk/accounts/:id failed: the database is gone"]);
+  assert.deepEqual(lines, ["error: GET /desk/accounts/:id failed: the database is gone"]);
 });
 
 const { events, labels, accounts } = generate(42);
@@ -209,6 +212,7 @@ test("P5: an event that waits for its code is there, wherever it was asked for, 
   assert.deepEqual([account.waiting, account.locks.map((l) => [l.deviceId, l.answered])], [["p2"], [["dev_new", true]]]);
   assert.deepEqual((await service.read((desk) => desk.account(two!.id)))!.events, [], "a customer nothing has happened to");
   assert.deepEqual((await service.read((desk) => desk.home())).waiting, ["p2"]);
+  assert.equal((await service.waiting()).codes, 1, "the metrics count it too (P6)");
 });
 
 test("P5: a busy account's page has its newest events, and still every device stopped on it", async (t) => {

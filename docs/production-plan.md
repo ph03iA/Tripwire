@@ -1,6 +1,6 @@
 # Taking Tripwire to production
 
-**Status:** approved on 2026-12-25. Parts 1 to 5 are built; part 6 isn't yet.
+**Status:** approved on 2026-12-25, and all six parts are built. Their branches stayed unmerged until the live batch had run, the same day.
 
 It changed the PRD, which listed "production deployment or scale" as a non-goal. The parts are requirements P1–P6 there.
 
@@ -64,8 +64,12 @@ Every request needs an API key and passes a strict check: IDs must look like IDs
 - *Speed:* a page takes 1 to 5 ms at the median with 100,000 events on record, and 15 ms at worst, so the events behind it hardly wait.
 - *Limits:* no single sign-on, and no log of who looked at what. A restart signs everyone out. The replay's dashboard (`npm run serve`) has no sign-in, so it still answers only on this computer.
 
-**6. Running it.** A Docker image, health checks, JSON logs without secrets or customer data, metrics, clean shutdown, backup and restore steps, a load test and a runbook. In CI: dependency updates, code scanning and an audit.
-- *Done when:* CI builds the image, starts it and gets a decision out of it.
+**6. Running it.** *Built.* A Docker image, a health check, JSON logs without secrets or customer data, metrics, a clean shutdown, backup and restore steps, a load test and a runbook ([running Tripwire](running.md)). In CI: dependency updates, code scanning and an audit.
+- *Done when:* CI builds the image, starts it and gets a decision out of it. A CI job starts the image with a Postgres of its own and sends it seed 42. It fails if any request fails, if more than 5 in 100 answers take 300 ms, if nothing is stopped, or if the container doesn't stop cleanly.
+- *Speed on a laptop:* with 100,000 events and 370,000 signals on record, it kept up with 200 events a second, and 95 in 100 were answered within 7 ms.
+- *Fixed on the way:* told to stop while an app kept sending, Tripwire went on answering until it was killed. Nothing was lost, since every call is saved before it's answered, but no restart under load was clean. Now it answers what it's being asked, hangs up, and is gone in a tenth of a second.
+- *Tried by hand:* every command in the runbook, on the image, going back to an older version and moving to Postgres 19 included. For seeds 42 and 7, a backup taken in the middle of the stream was restored and carried on from, and ended exactly like the run it was taken from.
+- *Limits:* one copy at a time, so a lost machine means a gap until it's started elsewhere. Nothing is ever deleted: there's no tool yet to remove one customer, or what's older than you may keep.
 
 ## What code can't give you
 - **Real traffic with known fraud cases,** to tune the rules and measure false blocks.

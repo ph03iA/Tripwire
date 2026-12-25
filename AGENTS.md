@@ -11,7 +11,8 @@ Read these before doing anything:
 - [docs/engineering-spec.md](docs/engineering-spec.md): how it's built: modules, contracts, rules, testing, CI and the PR workflow.
 - [docs/design.md](docs/design.md): layout, agents, event schema, scenarios.
 - [docs/meko-api.md](docs/meko-api.md): how Meko is called from TypeScript, and the plan's limits.
-- [docs/production-plan.md](docs/production-plan.md): the six parts that take Tripwire from a replay to a service (P1–P6). Their branches stay unmerged until the live batch has run.
+- [docs/production-plan.md](docs/production-plan.md): the six parts that take Tripwire from a replay to a service (P1–P6).
+- [docs/running.md](docs/running.md): how the live service is run on a server.
 
 If something you find here conflicts with those docs, the docs win. Update them when a decision changes.
 
@@ -23,7 +24,7 @@ For background only, `handoff/claude-session.md` holds the original planning con
 - **Don't use CarryOn.**
 - **Only risk signals and approved patterns are saved as Meko memories** (PRD R8). Pattern drafts are artifacts until approved: by evidence (a failed code or a reported loss) or by a person (L3).
 - **Meko OFF means no Meko calls at all.** Develop in OFF mode to save the free quota.
-- **Secrets:** the keys live in `.env`: `MEKO_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, and for the live service `TRIPWIRE_API_KEYS`, `TRIPWIRE_ID_KEY`, `TRIPWIRE_ANALYSTS` and `DATABASE_URL`. They're never committed, printed or sent to the browser, and each goes only to its own provider.
+- **Secrets:** the keys live in `.env`: `MEKO_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, and for the live service `TRIPWIRE_API_KEYS`, `TRIPWIRE_ID_KEY`, `TRIPWIRE_ANALYSTS`, `DATABASE_URL` and `POSTGRES_PASSWORD`. They're never committed, printed or sent to the browser, and each goes only to its own provider.
 
 ## Commands
 ```bash
@@ -41,6 +42,8 @@ npm run spike -- k9  # one week-1 check against the real Meko account: spends qu
 npm run llm-check    # the same test calls to each Groq and Gemini candidate model (needs GROQ_API_KEY, GEMINI_API_KEY): free-tier quota, so only when asked
 npm run serve        # the dashboard's API on 127.0.0.1:8787: reads runs/; only a person's review of a live learning run's draft calls Meko
 npm run live         # the live API on 127.0.0.1:8788 (docs/live-api.md): events in, answers out; rules only, in shadow mode unless TRIPWIRE_MODE says otherwise; no Meko calls unless TRIPWIRE_MEKO=on; needs TRIPWIRE_API_KEYS. With TRIPWIRE_ANALYSTS set, also the analysts' desk on 127.0.0.1:8789 (docs/desk.md)
+docker compose up --build --wait   # the live service in a container, with a Postgres of its own (docs/running.md); needs TRIPWIRE_API_KEYS and POSTGRES_PASSWORD
+npm run load -- --url http://127.0.0.1:8788   # a seed's stream sent to a running live API at a steady rate; it leaves made-up customers in that database
 npm run analyst -- asha reviewer   # a new password for the desk, shown once, and the TRIPWIRE_ANALYSTS entry to add; writes nothing
 npm run dashboard    # the dashboard on http://127.0.0.1:5173 (Vite, proxies /api to npm run serve, and /desk to npm run live: the desk is at /live.html)
 npm run build        # the dashboard's static build → packages/dashboard/dist, with the desk's pages

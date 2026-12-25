@@ -208,7 +208,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 
 ### Production
 
-What each part covers, in which order, and what code can't give is in [the production plan](production-plan.md). The parts stay on their own branches until the live batch has run, so the held-out results come from frozen code, and the submission wins any clash.
+What each part covers, in which order, and what code can't give is in [the production plan](production-plan.md). The parts stayed on their own branches until the live batch had run (2026-12-25), so the held-out results come from frozen code. The submission wins any clash.
 
 | ID | Requirement | Pri | Status |
 | --- | --- | --- | --- |
@@ -217,7 +217,7 @@ What each part covers, in which order, and what code can't give is in [the produ
 | P3 | A live API ([guide](live-api.md)): an event in, the answer and its reasons out; outcomes and customer profiles in. API keys, strict checks, the same answer for an event sent twice, and each account's events in order. A one-time code nobody answers in 30 minutes leaves its event refused, and locks nothing. | S | Done |
 | P4 | Fast, and safe when something fails. Every caller hears within 800 ms, and without an answer it's told what to do meanwhile: a code before money or control of an account moves. Decisions use the database's own signals and never wait for Meko, which gets them in the background under hashed IDs, if it's turned on. Three modes: `shadow`, the default, only writes down what it would do; `step-up` asks for codes and blocks nobody; `enforce` does both. | S | Done |
 | P5 | Analysts sign in, as viewers or reviewers, to a live view of the service ([guide](desk.md)): what it stopped or asked a code for, each customer, and each decision taken apart. A reviewer approves or rejects drafts, takes patterns out of use, and can give a stopped device one more code, but never unlock it: the code decides. Everything a reviewer or Tripwire itself does to a pattern is logged, with who, when and why. | S | Done |
-| P6 | Running it: a Docker image, health checks, logs, metrics, backups and a runbook. | C | To do |
+| P6 | Running it ([runbook](running.md)): a Docker image, a health check, logs that name no customer, metrics, a clean stop, backups and a load test. CI builds the image, starts it, and gets decisions out of it. | C | Done |
 
 ### Docs and submission
 

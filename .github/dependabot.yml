@@ -1,0 +1,25 @@
+# One pull request a week for each kind, so there's little to review. CI has to pass on it like on any other.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      npm: { update-types: [minor, patch] }
+    ignore:
+      - dependency-name: typescript # 6.0 until typescript-eslint supports 7 (engineering spec §8)
+        update-types: [version-update:semver-major, version-update:semver-minor]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: postgres # a new major version can't read the old one's files (docs/running.md)
+        update-types: [version-update:semver-major]

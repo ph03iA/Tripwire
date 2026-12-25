@@ -37,3 +37,31 @@ jobs:
       - run: npm run build:demo
       - name: Committed data matches the generator
         run: npm run generate && git diff --exit-code data/
+
+  image: # PRD P6: it has to build, start with a Postgres of its own, and decide on a seed's stream
+    runs-on: ubuntu-latest
+    env: # made up, for this run only; nobody has the password behind the analyst's hash
+      TRIPWIRE_API_KEYS: ci-${{ github.run_id }}-not-a-secret-only-long-enough
+      TRIPWIRE_ANALYSTS: ci:viewer:0000000000000000000000000000000000000000000000000000000000000000
+      TRIPWIRE_MODE: enforce
+      POSTGRES_PASSWORD: ci
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: docker compose up --build --wait
+      - run: npm run load -- --url http://127.0.0.1:8788 --rate 50
+      - name: The desk has its pages
+        run: curl --fail --silent --show-error http://127.0.0.1:8789/ | grep "<title>"
+      - name: It stops cleanly, and its log is JSON that names no customer
+        run: |
+          docker compose stop tripwire
+          test "$(docker compose ps --all --format '{{.ExitCode}}' tripwire)" = 0
+          docker compose logs --no-log-prefix tripwire > log.jsonl
+          jq --raw-output .msg log.jsonl
+          ! grep -E '(acc|evt|dev|pay|bnk)_' log.jsonl
+      - if: failure()
+        run: docker compose logs

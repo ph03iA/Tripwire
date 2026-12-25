@@ -74,9 +74,12 @@ packages/engine/src/
   live/share.ts            sends the signals to Meko in the background, under hashed IDs (P4)
   live/desk.ts desk-app.ts what analysts see of a live service, and the desk's routes (P5)
   live/analysts.ts analyst-cli.ts   who may sign in and their sessions, npm run analyst (P5)
+  live/log.ts meters.ts closing.ts   how it runs: the log, GET /metrics, a clean stop (P6)
+  evaluation/              the README's results tables, and npm run load: a seed sent to a running live API (P6)
   server/                  M4: the dashboard's API (Hono): the run records, and a person's review of a draft
 packages/dashboard/        M4–M5: React + Vite. model/ (pure view models, tested), figures/, pages/, ui/, styles/, and live/ (the desk's pages, P5)
 knowledge/                 risk-rules.md (generated), fraud playbooks, step-up policy
+Dockerfile compose.yaml    the live service as an image, and with a Postgres of its own (P6)
 ```
 
 Dependencies only point downward: `types` ← `store` ← `agents` ← `learning` ← `signals` ← `runner` ← `live`, `server`/CLIs.
@@ -262,6 +265,13 @@ A code nobody answers in time (`expire`) leaves its event refused. Its decision 
 - **Reads wait their turn behind the events,** and the events behind them, so each takes a fixed number of queries, and lists only the newest 100 of anything (the log, 200).
 - **Passwords are made, not chosen:** 160 random bits, kept as a SHA-256 hash and compared in constant time. That's why tries aren't limited.
 
+**Running it (P6).** [Running Tripwire](running.md) is the guide for whoever looks after it. What the guide doesn't say:
+- **The image** has the engine compiled to JavaScript (`npm run build -w @tripwire/engine`), the desk's pages and the runtime packages. `.dockerignore` lets in only what it's built from, so no key, run record or database can get in. Without a `DATABASE_URL` it fails at the start, on purpose: a database inside a container would be gone with it.
+- **The log** (`live/log.ts`) is one JSON object a line. An error is logged by its message and stack alone, since its other fields can hold a value from the database, or the database's own address with its password.
+- **`GET /health`** asks the database for real, in its turn behind the events, so it's late when they are. It needs no key, so everyone who asks at once shares one turn.
+- **`GET /metrics`** (`live/meters.ts`) writes Prometheus' text format by hand, which saves a package. Its labels are routes, statuses, answers and actions, so there are only ever a few hundred series, and none is about a customer.
+- **A stop** (`live/closing.ts`) answers what's being asked, then closes every connection. Node's own `close` waits for whoever keeps sending, for good.
+
 **Failure policy:**
 - **Input is validated before anything is scored.** Timestamps must parse and never go backwards; equal times keep their input order. Every account needs a profile, and every event a label (the runner answers step-ups from them).
 - **Results are published only after the event is stored.** An event's findings and signals are staged, the event is stored, and only then do they reach the record and the signal store. A failed insert therefore leaves nothing from that event behind.
@@ -281,13 +291,14 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 
   A missing or malformed value fails at startup with a message naming the variable, never its value. Both URLs must be https. The key is never logged.
 
-  `npm run live` (P3–P5) reads six more:
+  `npm run live` (P3–P6) reads seven more:
   - `TRIPWIRE_API_KEYS`: required, comma-separated, each at least 32 characters
   - `DATABASE_URL`: a `postgres://` URL, or a folder relative to the repo root. Default `live-db`
   - `TRIPWIRE_MODE`: `shadow`, `step-up` or `enforce`. Default `shadow`
   - `TRIPWIRE_MEKO`: `on` or `off`. Default `off`, and only `on` needs `MEKO_API_KEY`
   - `TRIPWIRE_ID_KEY`: the key for the hashed IDs Meko gets, at least 32 characters. Required when `TRIPWIRE_MEKO` is `on`
   - `TRIPWIRE_ANALYSTS`: who may sign in to the desk, comma-separated, each entry as `npm run analyst` prints it (`name:role:hash`). Without any, there's no desk
+  - `TRIPWIRE_HOST`: the address it listens on. Default `127.0.0.1`, this computer only; the image sets `0.0.0.0`
 
   The working datapacks have fixed names (`tripwire-signals`, `tripwire-patterns`) and are looked up by name with `GET /datapacks?name=…`, so no datapack IDs need configuring.
 - **Meko client (M0):**
@@ -391,6 +402,7 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 | Integration | Sharing with Meko, against a stand-in that's cut off, hangs, or is away for days: no signal is lost, no decision changes, no ID or sentence gets out | `live/share.test.ts` |
 | Unit | What the live API takes and refuses, and that no message repeats what was sent | `live/input.test.ts` |
 | Integration | Seed 42 over HTTP, every call sent twice at once, gets a dry learning replay's decisions; keys, statuses, what a 503 says to do meanwhile, and the guide's example | `live/app.test.ts` |
+| Integration | The live API as whoever runs it sees it: what the metrics count, the health check, the log's lines, and a stop while apps go on sending | `live/app.test.ts` |
 | Unit | The desk: every route without a session, every change as a viewer, how sessions end, and what it takes and refuses | `live/desk.test.ts` |
 | Integration | The desk's slices on seed 42: each page has every event, signal, case and customer it speaks of, and the views draw it | `live/desk.test.ts`, `packages/dashboard/src/live/live.test.ts` |
 | Unit | The agents, the learning loop, the engine and the live service can't import ground truth | `lint.test.ts` |
@@ -412,6 +424,11 @@ GitHub Actions on every push to `main` and every PR, Node 22 and 24:
 4. `npm test`, with a Postgres 18 server for the live service's test
 5. `npm run build` and `npm run build:demo`
 6. The committed `data/` matches `npm run generate` (`git diff --exit-code`). `knowledge/risk-rules.md` is checked by a unit test.
+
+Beside that (P6):
+- **The image:** `docker compose up --build --wait`, then `npm run load` against it, then a stop. Any failed request, an answer time over PRD P4's, a stream in which nothing was stopped, an exit code other than 0, or a customer's ID in the log fails the job.
+- **Security,** also every Monday: CodeQL over the code and the workflows, and `npm audit` over the runtime packages, which fails from "high" up. CodeQL's rule against fast password hashes is off, because the desk's passwords are random and can't be guessed (§5, the desk).
+- **Dependabot** proposes updates once a week, one pull request for each kind of package where it can.
 
 TypeScript stays on 6.0.x until typescript-eslint supports 7 (it needs the TypeScript JavaScript API, which 7.0 dropped). Node 20 reached end of life in April 2026, so the floor is Node 22 (`engines`).
 

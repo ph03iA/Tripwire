@@ -2,7 +2,7 @@
 
 How a payments app asks Tripwire about its own events (PRD P3, P4). It runs on the rules alone and learns from what it's told. No answer ever waits for Meko: [sharing signals with it](#sharing-signals-with-meko) happens in the background, and only if you turn it on.
 
-**Start in shadow mode,** where it stops nobody (see [Three modes](#three-modes)). Your fraud team watches it and reviews its cases at [the desk](desk.md). Deployment is still to come: [part 6 of the production plan](production-plan.md).
+**Start in shadow mode,** where it stops nobody (see [Three modes](#three-modes)). Your fraud team watches it and reviews its cases at [the desk](desk.md). To run it on a server, with a database, metrics and backups, see [running Tripwire](running.md).
 
 ## Start it
 

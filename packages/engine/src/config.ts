@@ -36,9 +36,18 @@ export function llmKey(keyVar: string, env: Record<string, string | undefined> =
   return key;
 }
 
-/** What `npm run live` needs (PRD P3–P5): the keys its callers send, its database (a postgres:// URL, or a folder in the repo), its mode, Meko if it's on, and who may sign in. */
-export const liveConfig = (env: Record<string, string | undefined> = loadEnv()) =>
-  ({ keys: apiKeys(env.TRIPWIRE_API_KEYS), database: databaseAt(env.DATABASE_URL), mode: modeNamed(env.TRIPWIRE_MODE), meko: sharingWith(env), analysts: analystsIn(env.TRIPWIRE_ANALYSTS) });
+/**
+ * What `npm run live` needs (PRD P3–P6): the keys its callers send, its database (a postgres:// URL, or a folder in the
+ * repo), its mode, Meko if it's on, who may sign in, and the address it listens on: this computer's own, unless it's told otherwise.
+ */
+export const liveConfig = (env: Record<string, string | undefined> = loadEnv()) => ({
+  keys: apiKeys(env.TRIPWIRE_API_KEYS),
+  database: databaseAt(env.DATABASE_URL),
+  mode: modeNamed(env.TRIPWIRE_MODE),
+  meko: sharingWith(env),
+  analysts: analystsIn(env.TRIPWIRE_ANALYSTS),
+  host: env.TRIPWIRE_HOST?.trim() || "127.0.0.1",
+});
 
 const MAKE_KEY = `node -p "require('crypto').randomBytes(32).toString('hex')"`;
 const isLongEnough = (key: string) => /^\S{32,}$/.test(key);
@@ -83,7 +92,7 @@ function apiKeys(list = ""): string[] {
 
 function databaseAt(where = ""): string {
   const database = where.trim() || "live-db";
-  if (/^postgres(ql)?:\/\//.test(database)) return database;
+  if (/^postgres(ql)?:\/\//.test(database) && URL.canParse(database)) return database;
   if (database.includes("://")) throw new ConfigError("DATABASE_URL must be a postgres:// URL, or a folder");
   return resolve(dirname(ENV_FILE), database);
 }
