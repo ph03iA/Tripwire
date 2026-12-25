@@ -246,8 +246,8 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 - Re-run one ON seed to confirm results are stable, if the quota allows.
 - Each run record names the commit it ran on, so the held-out runs show they ran on frozen code. Before the live batch, the held-out seeds run dry only to count: on 2026-12-06 to measure the quota it needs, and since 2026-12-25 before and after each part of the self-learning work. Nothing is tuned on them (D5).
 - A batch run learns only from the outcomes it sees (L3, L6, L7), and leaves the drafts nothing confirmed. Until 2026-12-25 a stand-in for an analyst approved them from the labels.
-- The live evaluation runs happen when the owner says, from the 2,688 memory searches left on 2026-12-06: no new quota comes before the hackathon ends.
-- Dropped for quota (2026-12-06): one "ON without learnings" run on a held-out seed, which would have separated the effect of shared signals from learned patterns (a Could), and the AI agents' live learning run of seed 42.
+- The live evaluation runs happen when the owner says. They ran on 2026-12-25.
+- Dropped for quota (2026-12-06): one "ON without learnings" run on a held-out seed, which would have separated the effect of shared signals from learned patterns (a Could).
 - Limitation: the scenario structure is fixed. Seeds vary timing, amounts, entities and background traffic.
 - Limitation: codes never lie here. Owners always pass and attackers always fail, so one code is enough to confirm an attack, to prove or retire a pattern, or to undo a boost. Real customers mistype codes, and some attackers get hold of them, so real traffic needs more than one.
 
@@ -266,14 +266,14 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 - for each of the 9 chains, the step where it was stopped and how many steps early, ON and OFF
 - decision latency (p50/p95)
 - Meko calls and context returned per decision
-- match quality bands
+- recall: how many of the earlier signals each decision's memory search found. Meko's match quality bands come only with `context_search`, which Tripwire doesn't call.
 
 ## 9. Non-functional requirements
 
 | Area | Requirement |
 | --- | --- |
 | Cost | $0: Meko's Standard tier (free for ContextCon; one ON run also fits the Free plan), free tiers of Gemini and Groq, no paid APIs |
-| Meko quota | Per ON run: at most 120 conversation calls (STEP-UP and BLOCK traces, case files, 14 allow-ledger turns) and 800 searches, checked by the M2 dry run before the first ON run. Since 2026-12-05 the account is on Meko's free Standard tier for ContextCon teams, until Jan 31, 2027: 5,000 memory searches, 5,000 KB searches and 10,000 conversation messages a month. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents, plus 50–80 KB searches, so about ten fit in a month. But on 2026-12-06 the owner learned that no new quota comes before the hackathon ends: 2,688 memory searches were left, so M6's live batch is six runs with the rules, plus a re-run if the quota allows. Readers can still reproduce an ON run on a Free account, which allows 1,000 of each search a month (K8). Datapacks: the default one and `tripwire-spike` (already used), 2 working ones, and a fresh `patterns` datapack for each of the 6 evaluation runs, because promoted patterns can't be deleted through the API (K7). That's all 10 the Free plan allows; Standard allows 50. |
+| Meko quota | Per ON run: at most 120 conversation calls (STEP-UP and BLOCK traces, case files, 14 allow-ledger turns) and 800 searches, checked by the M2 dry run before the first ON run. Since 2026-12-05 the account is on Meko's free Standard tier for ContextCon teams, until Jan 31, 2027: 5,000 memory searches, 5,000 KB searches and 10,000 conversation messages a month. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents, plus 50–80 KB searches, so about ten fit in a month. The counts are per calendar month and reset on the 1st (UTC), by the Usage page on 2026-12-11. M6's live batch is six runs with the rules and one with the AI agents, plus a re-run if the quota allows. Readers can still reproduce an ON run on a Free account, which allows 1,000 of each search a month (K8). Datapacks: the default one and `tripwire-spike` (already used), 2 working ones, and a fresh `patterns` datapack for each of the 6 evaluation runs, because promoted patterns can't be deleted through the API (K7). That's all 10 the Free plan allows; Standard allows 50. |
 | Model quota | Free tiers, per model per day: 500 requests on each Gemini Flash-Lite model; 1,000 requests and 200K tokens on each Groq model. An AI run of seed 42 makes about 165 batch reviews and 100 decision calls. A guard refuses a run that today's quota can't hold. |
 | Reproducibility | With `--agents rules`, the same seed and mode give the same decisions. With `--agents llm`, model answers vary between runs: every model call is recorded, and results report the spread. Any variance from Meko indexing timing is measured and reported. |
 | Security | The Meko key lives in `.env` on the server side only. The static demo has no keys. All data is synthetic. |

@@ -1,6 +1,98 @@
 # Results
 
-Definitions are in the [PRD](prd.md#8-evaluation). Seed 42 is the development seed: rules and thresholds are tuned on it. The held-out results (seeds 101–105) come in M6 and go in the README.
+Definitions are in the [PRD](prd.md#8-evaluation). Seed 42 is the development seed: rules and thresholds are tuned on it. The held-out results (seeds 101–105) are in the [README](../README.md#results-meko-on-vs-off).
+
+## The live batch (2026-12-25)
+
+The first live runs since self-learning was built. Seed 42 ran with the rules and with the AI agents, each with Meko off and live with learning. The held-out seeds ran with the rules, on frozen code. Their results are in the [README](../README.md#results-meko-on-vs-off), and [below](#the-held-out-seeds-against-the-targets) they're checked against the PRD's targets.
+
+### Seed 42
+
+| | Rules, OFF | Rules, live | AI agents, OFF | AI agents, live |
+| --- | --- | --- | --- | --- |
+| Attack chains prevented (of 9) | 4 | 8 | 4 | 8 |
+| Caught at least one phase early | 1 | 6 | 3 | 6 |
+| Phases early, average over the prevented chains | 0.25 | 1.00 | 1.25 | 1.13 |
+| s1 and s5 stopped at phase | 4 and 4 | 3 and 2 | 2 and 2 | 2 and 2 |
+| s2 stopped at phase | 3 | 2 | 3 | 2 |
+| Fraud-ring accounts protected (of 5) | 0 | 4 | 0 | 4 |
+| Loss prevented | ₹4,17,399 | ₹4,63,570 | ₹4,17,399 | ₹4,63,570 |
+| BLOCKs on legit events | 0 | 1 | 0 | 0 |
+| Codes on legit events | 15 | 26 | 19 | 27 |
+| Earlier rule signals the decisions' searches found | – | 80 of 106 (0.75) | – | 78 of 103 (0.76) |
+| Patterns approved, proven, left for a person | – | 5, 1, 2 | – | 3, 1, 3 |
+| Memory / KB searches | – | 292 / 96 | – | 287 / 74 |
+| Decision time, p50 / p95 | 0 ms / 0 ms | 1.1 s / 2.9 s | 0 ms / 6.0 s | 0 ms / 6.3 s |
+| Run time | 0.1 min | 10.7 min | 22.3 min | 34.8 min |
+| Code | `368e453` | `9eb1f29` | `4483e0b` | `4483e0b` |
+
+The runs, in `recorded/`: `42-off-2026-12-24T23-05-24-166Z`, `42-on-2026-12-25T06-45-30-173Z`, `42-off-llm-2026-12-25T08-01-17-749Z` and `42-on-llm-2026-12-25T07-18-34-861Z`. The rules' live run came before [the known-device rule](#a-known-device-gets-a-code-not-a-block-2026-12-25), and it's the reason for it. Both AI runs came after.
+
+What it shows:
+- **Shared memory protects four more accounts, with either kind of agent.** All four are in the fraud ring. It also stops s2 one phase sooner, at the password reset.
+- **The AI agents recognise s1 and s5 at the login, with or without memory.** Both logins end a spray of failed logins, and the models see it. The rules alone wait for the email change. So the learned pattern moves s5's stop for the rules, and backs up a stop the AI agents make anyway.
+- **More memory lowers the AI agents' average.** It's 1.25 phases early with Meko off and 1.13 with it on, because it counts only the chains that were stopped. The ring's four accounts are stopped at the payment or one phase before.
+- **The models changed 10 of the 118 decisions they made in the live run.** Five payments were spared a code, each to a payee the customer had paid before. Three got a code the rules wouldn't have asked for, two of them because of [what the prompt got wrong](#what-the-decision-model-was-told-wrong). s2's BLOCK became a code, which the attacker failed, so its pattern was approved on the spot. The last was a failed login, which the model let pass.
+- **Meko's search finds about three quarters of the earlier signals,** as on Dec 5. In both live runs, three tries never returned the support call's two signals behind acc_0129's password reset. The attack results match the dry run's, where the search finds everything.
+- **A live learning run is slower than the target.** The PRD asks for under 10 minutes. With the rules, seed 42 took 10.7 minutes.
+
+### Two Meko failures
+
+Two live runs stopped on one failed call each, after 881 and 509 events, and used 145 memory searches between them. Both causes are fixed ([#54](https://github.com/ph03iA/Tripwire/pull/54)):
+- **A trace turn was answered with `lookup_failed`,** which Meko calls temporary. The client took it as a refusal. Now it tries again after 5 seconds.
+- **A signal's write lost its answer and never arrived.** The client stopped rather than risk writing it twice. Now it looks for the signal, and sends it again if it's missing. A late copy does no harm: agents and the audit trust only the ID the run got back.
+
+Neither failure came back in the five held-out live runs that followed. Each wrote every signal, pattern and trace turn once, and the only call sent twice was a memory search on seed 105. So both fixes are tested only against a simulated Meko.
+
+### What the decision model was told wrong
+
+In the two AI runs the models asked for 11 codes that the rules wouldn't have, all from real customers. Most of those answers lean on something the prompt got wrong:
+- **It called payees new when the app knew them.** That was every payout to a customer's own bank account, and every payee added since the stream began.
+- **It called phones new after days of use.** That was any phone outside the profile, however long the customer had used it.
+- **Its known-device rule read as a reason to ask for a code.** "On a device in the account's profile, the action is capped at STEP-UP, whatever the risk." It's only meant to soften a block.
+
+In the live run, 19 of the model's 118 decisions were told a wrong "new". The rules read the app's own facts, so the rules' runs and the held-out results aren't affected.
+
+[#56](https://github.com/ph03iA/Tripwire/pull/56) fixes all three. The prompt takes "new payee" from the app, as the rules do. It says how long ago the device was first used on the account, so an attacker's phone still stands out. And the policy says a known device is never a reason to ask for a code.
+
+To test it, the model answered the same seed-42 decisions with the old prompt and with the new one:
+
+| | Before | After |
+| --- | --- | --- |
+| Codes for customers, over the 40 decisions the change touches | 12 | 10 |
+| Attack steps stopped, over 34 answers (17 decisions, twice each) | 29 | 29 |
+
+Three payouts to customers' own bank accounts, from phones in use for over nine days, went from a code to an allow. One transfer went the other way, from a phone first used two days before. The rules ask for a code there too.
+
+A full run with the AI agents and Meko off, on the corrected prompt, stops the same attacks at the same phases (`42-off-llm-2026-12-25T09-01-53-259Z`, on `6369bd6`). Real customers get 12 codes, against 19 and 15 in the two runs before the fix. It's one run, and the models' answers vary. Its record isn't in `recorded/`, so the demo still compares the live run with an OFF run on the same code.
+
+The AI runs in the tables above are from before the fix.
+
+### The held-out seeds against the targets
+
+The targets are in the [PRD](prd.md#8-evaluation).
+
+| Target (ON / OFF) | 101 | 102 | 103 | 104 | 105 | Met |
+| --- | --- | --- | --- | --- | --- | --- |
+| At least 8 of 9 chains prevented, and more than OFF | 9 / 4 | 8 / 4 | 8 / 4 | 8 / 4 | 8 / 4 | 5 of 5 |
+| s1, s2 and s5 caught early, and more chains early than OFF | 7 / 1 | 6 / 1 | 6 / 1 | 6 / 1 | 6 / 1 | 5 of 5 |
+| More phases early on average than OFF | 1.00 / 0.25 | 1.00 / 0.25 | 1.00 / 0.25 | 1.00 / 0.25 | 1.00 / 0.25 | 5 of 5 |
+| s5 stopped at an earlier phase than s1, citing the learned pattern (s5 / s1) | 2 / 3 | 2 / 3 | 2 / 3 | 2 / 3 | 2 / 3 | 5 of 5 |
+| s2 stopped at an earlier phase than OFF | 2 / 3 | 2 / 3 | 2 / 3 | 2 / 3 | 2 / 3 | 5 of 5 |
+| No BLOCK on the traveller (s6) | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 5 of 5 |
+| Wrong BLOCKs at most 0.5% of legit sensitive events | 0 of 259 | 0 of 272 | 0 of 277 | 0 of 257 | 0 of 260 | 5 of 5 |
+| Every decision explained in a Meko trace | yes | yes | yes | yes | yes | 5 of 5 |
+| Only signals and approved patterns left in memory | yes | yes | yes | yes | yes | 5 of 5 |
+
+Every seed meets all nine. What else the runs show:
+- **The one attack missed is the fraud ring's first account,** on four of the five seeds. Nothing is known about the ring yet, and its payment looks normal. On seed 101 that payment was 9 times the customer's usual amount, so it got a code. The attacker failed it.
+- **The price is codes.** With Meko on, 117 of 1,325 real customers' sensitive actions got a code (8.8%), against 51 without it (3.8%). That's about 13 more in each 14-day stream.
+- **The known-device rule kept eight customers from being blocked:** two on seed 101, two on 102 and four on 104. Each got a code and passed it.
+- **The learned pattern works on every seed.** s1's attacker fails a code, so its pattern is approved. It then stops s5 at the login, a phase earlier than s1, and is proven. Over the five runs 23 patterns were approved, 5 were proven and none was retired. Six cases were left for a person.
+- **Meko's search found 381 of 487 earlier signals (78%),** from 70% on seed 102 to 94% on 101. Each seed still stopped as many attacks as its dry run, where the search finds everything.
+- **Four of the five live runs took longer than the PRD's 10 minutes:** 9.6 minutes for seed 101, and 10.5 to 11.2 for the others.
+
+Each seed ran live once, so these results don't show how much a live run varies from one time to the next.
 
 ## Self-learning (2026-12-25)
 
@@ -109,7 +201,7 @@ What it shows:
 - **Live, the higher search limit reaches the rules too.** The live run without learning found 0.76 of the rule signals, against 0.49 on Nov 26 at a limit of 20. The attack results are the same. Friction rose: all 20 of Nov 26's legit flags again, plus 5 payments from a device new to the account with an unusual amount (0.64), and 1 transfer.
 - **One look-alike was blocked live:** acc_0129's login after a support-desk reset, on a device in its profile, at 0.82. The block locked the owner's device, and one later event of theirs was refused. It's a login, not a sensitive event, so the BLOCK rate on legit sensitive events stays 0%. Every legit BLOCK so far, live and dry, has been on a device in the account's profile, and every attack BLOCK on a new device.
 
-Not measured yet: the live learning runs (rules, and AI agents). They're the first live runs of M6.
+The live learning runs came with [the live batch](#the-live-batch-2026-12-25).
 
 ## Seed 42, AI agents with model signals out of recall (2026-12-05, afternoon)
 

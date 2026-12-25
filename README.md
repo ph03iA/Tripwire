@@ -2,6 +2,7 @@
 
 Account-takeover detection for a payments app, where every agent remembers what the others saw. Four detection agents share risk signals through [Meko](https://mekodata.ai/) memory. A decision agent answers ALLOW, STEP-UP or BLOCK and explains each answer in a Meko trace. When an attack is confirmed, by a failed code, a reported loss or a person, its pattern becomes a Meko learning, so the next attacker with the same playbook is stopped sooner. ContextCon 2026 entry, Theme 3 "Remember the Attacker".
 
+- **Result:** on five simulated streams it was never tuned on, sharing memory through Meko stopped 41 of 45 attacks, against 20 without it. No real customer was blocked, but more were asked for a code: on 8.8% of their sensitive actions, against 3.8% ([results](#results-meko-on-vs-off)).
 - **Demo:** [ph03ia.github.io/Tripwire](https://ph03ia.github.io/Tripwire/). It's the dashboard over the recorded runs, with no server and no keys behind it.
 - **Video:** with the submission (M7).
 - **Cost:** nothing. Meko's free tier, the free tiers of Gemini and Groq, and an OFF mode that needs no account at all.
@@ -59,23 +60,68 @@ flowchart TD
 
 ## Results: Meko ON vs OFF
 <!-- results:start -->
-No held-out runs are recorded yet. The live batch on seeds 101–105 fills these tables (M6).
+Held-out seeds 101, 102, 103, 104, 105 (5 of 5), with the rules agents and learning. Meko ON is a live run; the definitions are in the [PRD](docs/prd.md#8-evaluation).
+
+| Measure | Meko OFF | Meko ON |
+| --- | --- | --- |
+| Attack chains prevented: the money never left | 20 of 45 | 41 of 45 |
+| Caught at least one phase early | 5 of 45 | 31 of 45 |
+| Phases early, on average over the prevented chains | 0.25 | 1.00 |
+| Loss prevented | ₹20,35,872 of ₹23,24,493 | ₹22,83,283 of ₹23,24,493 |
+| False positives: BLOCKs on legit sensitive events | 0 of 1325 (0.0%) | 0 of 1325 (0.0%) |
+| Friction: codes on legit sensitive events | 51 of 1325 (3.8%) | 117 of 1325 (8.8%) |
+| Decision latency, p50 / p95 | 0 ms / 0 ms | 1.1 s / 2.9 s |
+| Meko calls per decision | none | 2.7 |
+
+Where each attack chain was stopped, seed by seed (101 · 102 · 103 · 104 · 105): the phase, so lower is earlier. "–" means the money left.
+
+| Chain | Takeover phase | Meko OFF | Meko ON |
+| --- | --- | --- | --- |
+| s1 credential stuffing | 4 | 4 · 4 · 4 · 4 · 4 | 3 · 3 · 3 · 3 · 3 |
+| s2 support-desk reset | 4 | 3 · 3 · 3 · 3 · 3 | 2 · 2 · 2 · 2 · 2 |
+| s3 card testing | 2 | 2 · 2 · 2 · 2 · 2 | 2 · 2 · 2 · 2 · 2 |
+| s4-1 fraud ring | 2 | – · – · – · – · – | 2 · – · – · – · – |
+| s4-2 fraud ring | 2 | – · – · – · – · – | 1 · 2 · 2 · 2 · 2 |
+| s4-3 fraud ring | 2 | – · – · – · – · – | 1 · 1 · 1 · 1 · 1 |
+| s4-4 fraud ring | 2 | – · – · – · – · – | 1 · 1 · 1 · 1 · 1 |
+| s4-5 fraud ring | 2 | – · – · – · – · – | 1 · 1 · 1 · 1 · 1 |
+| s5 repeat attacker | 4 | 4 · 4 · 4 · 4 · 4 | 2 · 2 · 2 · 2 · 2 |
+
+Runs, in `recorded/`: `101-off-2026-12-25T07-53-58-342Z`, `101-on-2026-12-25T07-55-08-809Z`, `102-off-2026-12-25T08-04-49-451Z`, `102-on-2026-12-25T08-05-38-983Z`, `103-off-2026-12-25T08-16-27-846Z`, `103-on-2026-12-25T08-17-11-821Z`, `104-off-2026-12-25T08-27-53-662Z`, `104-on-2026-12-25T08-28-36-618Z`, `105-off-2026-12-25T08-39-08-483Z`, `105-on-2026-12-25T08-40-01-313Z`. Code: `4483e0b`.
 <!-- results:end -->
 
 ### Seed 42: the repeat attacker
-This is seed 42's recorded learning run, which the demo opens on. It's a dry run: the in-process stand-in for Meko answers it, so it shows the logic and not Meko's retrieval.
+This is seed 42's live learning run with the rules, on the real Meko account.
 
-1. **s1 gets caught.** s1 sprays failed logins across 16 accounts from a rare browser and gets into acc_0014. A STEP-UP at the email change stops it: phase 3 of 4, one phase before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/decision/evt_000482)).
+1. **s1 gets caught.** s1 sprays failed logins across 16 accounts from a rare browser and gets into acc_0014. A STEP-UP at the email change stops it: phase 3 of 4, one phase before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-on-2026-12-25T06-45-30-173Z/decision/evt_000482)).
 2. **Its pattern is drafted.** When s1's case closes, the analyst agent drafts the pattern: the rare browser string, and the spray, with failures about 40 s apart.
-3. **Tripwire approves it, from evidence.** The attacker failed the code, which confirms the attack. The pattern would have matched no other account's login, so it's approved at once, on probation ([the patterns](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/patterns)).
-4. **s5 comes back.** On Nov 10, s5 returns with the same browser, against acc_0076. At its login, the device agent's search returns s1's pattern, and code finds the same browser string and a spray of 13 accounts in the hour before. With the new device, whose rule a loss reported that morning had boosted, the risk is 0.96. A pattern on probation can't block, so the login gets a code, and the attacker fails it. That's phase 2 of 4, two phases before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/decision/evt_001436)).
+3. **Tripwire approves it, from evidence.** The attacker failed the code, which confirms the attack. The pattern would have matched no other account's login, so it's approved at once, on probation ([the patterns](https://ph03ia.github.io/Tripwire/#/r/42-on-2026-12-25T06-45-30-173Z/patterns)).
+4. **s5 comes back.** On Nov 10, s5 returns with the same browser, against acc_0076. At its login, the device agent's search returns s1's pattern, and code finds the same browser string and a spray of 13 accounts in the hour before. With the new device, whose rule a loss reported that morning had boosted, the risk is 0.96. A pattern on probation can't block, so the login gets a code, and the attacker fails it. That's phase 2 of 4, two phases before the money ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-on-2026-12-25T06-45-30-173Z/decision/evt_001436)).
 5. **The pattern is proven.** From then on, a login that matches it is blocked.
 
 **Without learning:** s5 gets in and is stopped at the email change, as s1 was.
 
 **No look-alike matches:** four customers share s1's browser string, but none has the spray, so none matches.
 
-The [replay](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/feed) has every chain's stop as a chapter. The [metrics](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-165Z/metrics) put it beside the same stream without Meko: 8 of 9 chains stopped with Meko, 4 of 9 without. The live runs of seed 42 so far are in the [results](docs/results.md), with what each part of the learning changes.
+The [replay](https://ph03ia.github.io/Tripwire/#/r/42-on-2026-12-25T06-45-30-173Z/feed) has every chain's stop as a chapter. The [metrics](https://ph03ia.github.io/Tripwire/#/r/42-on-2026-12-25T06-45-30-173Z/metrics) put it beside the same stream without Meko: 8 of 9 chains stopped with Meko, 4 of 9 without. The [walkthroughs](docs/walkthroughs.md) take five of its decisions apart, and the [results](docs/results.md) have every run of seed 42, with the AI agents too.
+
+### Seed 42: the AI agents
+The same stream with `--agents llm`: once with Meko off, and once live with learning, on the same code. The demo opens on the live run.
+
+| | Meko OFF | Meko ON |
+| --- | --- | --- |
+| Attack chains prevented | 4 of 9 | 8 of 9 |
+| Caught at least one phase early | 3 of 9 | 6 of 9 |
+| The support-desk takeover (s2) stops at | the login after the reset | the password reset |
+| Fraud-ring accounts (s4) protected | 0 of 5 | 4 of 5 |
+| Loss prevented | ₹4,17,399 of ₹4,72,956 | ₹4,63,570 of ₹4,72,956 |
+| Real customers' events blocked | 0 | 0 |
+| Codes on real customers' events | 19 | 27 |
+
+- **What the memory adds.** The fraud ring logs in to five accounts from one device, and each pays the same new payee. On its own, each payment looks normal. With the device agent's signal in Meko, the second one gets a code. The attacker fails it, and the device is locked out of the other three accounts.
+- **What the AI adds.** The models see the attack in s1's successful login, a phase before the rules do. A week later, the decision on s5's login also uses the pattern learned from s1 ([the decision](https://ph03ia.github.io/Tripwire/#/r/42-on-llm-2026-12-25T07-18-34-861Z/decision/evt_001436)).
+- **What it costs.** 8 more codes for real customers over the 14 days, and no block.
+- **What reading these runs turned up.** The prompt called some payees and phones new when they weren't, and some customers got a code for it. Both runs above are from before the fix. Since then, a run with Meko off stops the same attacks with 12 codes for real customers, not 19 ([what changed](docs/results.md#what-the-decision-model-was-told-wrong)).
 
 ## Method
 - **Meko OFF and ON.**
@@ -90,12 +136,13 @@ The [replay](https://ph03ia.github.io/Tripwire/#/r/42-dry-2026-12-24T23-05-24-16
   - **Dry, to count:** on 2026-12-06, to measure the quota the live batch needs, and since 2026-12-25 before and after each part of the self-learning work, to report what it changes. That work was planned on seed 42's runs, and nothing is tuned on the held-out seeds (D5).
   - **Live, for the results:** on frozen code. Each run record names the commit it ran on.
 - **Approval from evidence.** Learning never sees the labels. It sees what the app would see for itself: a one-time code passed or failed, and a loss the customer reported a simulated day later. A failed code or a reported loss approves the case's pattern, unless the pattern would have matched an event whose owner passed a code, or counts on a sequence that other accounts followed too. A BLOCK gets no answer back, so its draft waits until the blocked device comes back: failing its recovery code confirms the attack, and passing it rejects the draft. If the device never comes back, a person decides, on the dashboard's patterns page or with `npm run approve`.
-- **One live run per seed.** Meko's free quota allows one live learning run per held-out seed: about 300 memory searches each, out of 2,688 left for everything. The OFF runs are free. A re-run of one seed, to check that the results are stable, runs only if the quota allows.
+- **One live run per seed.** A live learning run takes about 300 memory searches, of the 5,000 a month on Meko's free Standard tier. Each held-out seed ran live once, so the results don't show how much a live run varies from one time to the next. The OFF runs are free.
 - **Limits.**
   - The scenario structure is fixed: seeds vary the timing, amounts, entities and background traffic, not the attacks' shape.
   - All data is synthetic.
   - Codes never lie here: owners always pass and attackers always fail. So one code is enough to confirm an attack, to prove or retire a pattern, or to undo a boost. Real customers mistype codes, and some attackers get hold of them, so real traffic needs more than one.
-  - For quota, two runs were dropped: the AI agents' live learning run and an ON run without learning. The AI agents' live evidence is seed 42's Dec 5 run ([results](docs/results.md)).
+  - The AI agents ran on seed 42 only. Their answers vary from run to run, so the held-out seeds use the rules, and Meko is the only difference.
+  - An ON run without learning on a held-out seed was dropped for quota. So these results don't separate what sharing signals adds from what learning adds.
 
 ## Run it
 You need Node 22 or later. From a clean clone, with an empty npm cache, this took about 20 seconds on 2026-12-06:
@@ -156,10 +203,10 @@ Milestones are in the [build plan](docs/plan.md).
 - [x] M1: event store, knowledge docs and their upload, runner, the four detection agents (OFF mode)
 - [x] M2: live slice: shared signals, decision agent, traces, hygiene audit; s2 stopped at the reset in live runs
 - [x] M2.5: AI agents on free-tier models, on top of the rules and inside guardrails
-- [ ] M3: analyst agent, approvals → learnings, s5 stopped at its login with s1's pattern. Built and met in dry runs; the live check is the first run of M6's live batch.
+- [x] M3: analyst agent, approvals → learnings, s5 stopped at its login with s1's pattern, in a live run on 2026-12-25
 - [x] M4–M5: dashboard: replay, alert view, account timeline, patterns and approvals, metrics
-- [ ] Self-learning: patterns approved from evidence, then proven or retired by later codes, and recovery codes after a block; learning from misses to come
-- [ ] M6: static demo, results renderer and accessibility pass done; the live batch, the held-out results and the trace walkthroughs to come
+- [x] Self-learning: patterns approved from evidence, then proven or retired by later codes; recovery codes after a block; learning from misses
+- [x] M6: static demo, held-out results, trace walkthroughs and accessibility pass
 - [ ] M7: demo video, submit
 
 ## Licence

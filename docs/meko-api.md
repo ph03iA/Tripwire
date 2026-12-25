@@ -62,7 +62,7 @@ The upgrade kept the count: the page still showed the 1,001 memory searches, 195
 | Artifacts | 5 MB each, expire 30 days after last access |
 | REST rate | 60 req/min per key (burst 10, `Retry-After: 60`), 10 req/s per IP (burst 20) |
 | AMP compute | 0.5 vCPU (K5) |
-| Monthly reset date | Not documented and not on the Usage page; ask on Discord (K8). **Not the 1st:** on 2026-12-02 the November count was still running. It stood at 990 memory searches; a run's first 10 were accepted and the 11th got `free_tier_limit_reached`. Nor did the upgrade on 2026-12-05 reset it. On 2026-12-06 the owner learned that no new quota comes before the hackathon ends, so the quota guard counts every call it has logged. |
+| Monthly reset date | **The 1st (UTC), on the Standard tier.** On 2026-12-11 the Usage page said that searches, memory adds, turns and tokens count per calendar month and reset on January 1; it showed 0 of 5,000 memory searches used. Datapacks and storage don't reset. On the Free plan it wasn't the 1st: on 2026-12-02 the November count was still running, and the search after the 1,000th got `free_tier_limit_reached` (K8). The quota guard counts every call it has ever logged, which is stricter. |
 
 A 2,000-event run can't call Meko for every event. Agents score events locally, and only risk signals, non-trivial decisions and patterns reach Meko. Each run is also recorded to `runs/*.json`, so dashboard replays and metrics don't spend quota.
 
