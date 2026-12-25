@@ -1,6 +1,7 @@
-import type { AccountProfile, RiskSignal, TripwireEvent } from "../types.js";
-import { type Action, boostNote, CAP_REASON, capAction, decide, FLOOR_REASON, type Verdict, type Weighed } from "./decision.js";
+import type { AccountProfile, RiskSignal, TransactionEvent, TripwireEvent } from "../types.js";
+import { type Action, boostNote, CAP_REASON, capAction, decide, FLOOR_REASON, isKnownDevice, type Verdict, type Weighed } from "./decision.js";
 import { describe, type Prompt } from "./review.js";
+import { hasClient } from "./types.js";
 
 /**
  * The AI half of the decision agent (M2.5 step 3): its model weighs the signals it may see against the step-up policy
@@ -8,7 +9,13 @@ import { describe, type Prompt } from "./review.js";
  * judgment stays inside the policy. It never sees labels (PRD R3).
  */
 export type Judgment = { action: Action; risk: number; cites: string[]; reasoning: string; needMore: string };
-export type JudgmentInput = { event: TripwireEvent; signals: Weighed[]; profile: AccountProfile | undefined; asked?: { entity: string } };
+export type JudgmentInput = {
+  event: TripwireEvent;
+  signals: Weighed[];
+  profile: AccountProfile | undefined;
+  deviceFirstUsed: Date | null; // on the account; null when it never was, or the event has no device
+  asked?: { entity: string };
+};
 /** The policy and playbooks, the same documents uploaded to the knowledge base. */
 export type Knowledge = { policy: string; playbooks: string[] };
 
@@ -17,7 +24,8 @@ const ACTIONS = ["ALLOW", "STEP_UP", "BLOCK"] as const;
 const ENTITY = /^(ip|device|payee):(\S+)$/;
 const ENTITY_FIELD = { ip: "ip", device: "deviceId", payee: "payeeId" } as const;
 
-export function judgmentPrompt({ event, signals, profile, asked }: JudgmentInput, knowledge: Knowledge): Prompt {
+export function judgmentPrompt(input: JudgmentInput, knowledge: Knowledge): Prompt {
+  const { event, signals, asked } = input;
   const system = [
     "You are the decision agent of Tripwire, which detects account takeovers at a payments app. For a sensitive or flagged event, choose ALLOW, STEP_UP (a one-time code to the registered phone) or BLOCK, from the risk signals the detection agents shared.",
     "- Cite the signals you rely on by their keys, and only keys you were given. STEP_UP and BLOCK must cite at least one.",
@@ -31,7 +39,7 @@ export function judgmentPrompt({ event, signals, profile, asked }: JudgmentInput
   ].join("\n");
   const lines = signals.map((s) => `${keyOf(s)} | ${s.agent} | ${s.type} | ${s.score}${boostNote(s)} | ${s.ts}: ${s.evidence}`);
   const found = asked ? [`You asked shared memory for ${asked.entity}; what it found is among the signals above.`] : [];
-  const user = [`Event: ${describe(event)}`, accountLine(event, profile), `Signals (key | agent | type | score | when: evidence):\n${lines.join("\n")}`, ...found].join("\n");
+  const user = [`Event: ${describe(event)}`, accountLine(input), `Signals (key | agent | type | score | when: evidence):\n${lines.join("\n")}`, ...found].join("\n");
   const schema = {
     type: "object",
     properties: {
@@ -47,12 +55,23 @@ export function judgmentPrompt({ event, signals, profile, asked }: JudgmentInput
   return { system, user, schemaName: "decision", schema };
 }
 
-function accountLine(e: TripwireEvent, profile: AccountProfile | undefined): string {
+/** What the app knows of the account. A model told that a phone used for a week, or the customer's own bank, is new asks them for a code. */
+function accountLine({ event: e, profile, deviceFirstUsed }: JudgmentInput): string {
   if (!profile) return `Account ${e.accountId}: no profile.`;
-  const device = "deviceId" in e ? `, and this device is ${profile.knownDevices.some((d) => d.id === e.deviceId) ? "known" : "new"}` : "";
-  const payee = e.kind === "transaction" && e.payeeId ? `, and this payee is ${profile.knownPayees.includes(e.payeeId) ? "known" : "new"}` : "";
+  const device = hasClient(e) ? `, and this device ${isKnownDevice(e, profile) ? "is known" : usedSince(deviceFirstUsed, e.ts)}` : "";
+  const payee = e.kind === "transaction" && e.payeeId ? `, and this payee is ${isNewPayee(e, profile) ? "new" : "known"}` : "";
   return `Account ${e.accountId}: home ${profile.home.city},${profile.home.country}; ${profile.knownDevices.length} known devices${device}; ${profile.knownPayees.length} known payees${payee}.`;
 }
+
+/** How long a device outside the profile has been used: an attacker's for minutes, a customer's new phone for days. */
+function usedSince(first: Date | null, now: string): string {
+  if (!first) return "is new";
+  const hours = (Date.parse(now) - first.getTime()) / 3_600_000;
+  return `isn't one of them: first used on the account ${hours < 48 ? `${hours.toFixed(1)} hours` : `${Math.round(hours / 24)} days`} ago`;
+}
+
+/** The app says whether a payee is new, as the rules read it. When it doesn't, the profile does. */
+const isNewPayee = (e: TransactionEvent, p: AccountProfile) => e.payeeIsNew ?? ![...p.knownPayees, p.bankPayee].includes(e.payeeId!);
 
 type Raw = { action?: unknown; risk?: unknown; cites?: unknown; reasoning?: unknown; need_more?: unknown };
 const isUnit = (x: unknown) => typeof x === "number" && x >= 0 && x <= 1;
@@ -87,17 +106,19 @@ export function namesEntity(entity: string): ((s: RiskSignal) => boolean) | unde
 }
 
 /**
- * The guardrails code applies to a valid judgment, the same caps the rules obey (`capAction`): no BLOCK on travel
- * alone on the owner's device, on the models' signals alone, on a boost after a loss, on a pattern still on probation or
- * on signals a code has answered, and no STEP-UP that leans on weak ones. The verdict uses the cited signals, the
- * model's risk and its reasoning. Under them is a floor: what the rules alone would block is never allowed. It gets a
- * code, on the rules' signals and risk.
+ * The guardrails code applies to a valid judgment, the same caps the rules obey (`capAction`): no BLOCK on the models'
+ * signals alone, on a boost after a loss, on a pattern still on probation, on signals a code has answered or on a device
+ * in the profile, and no STEP-UP that leans on weak ones. The verdict uses the cited signals, the model's risk and its
+ * reasoning. Under them is a floor: what the rules alone put at BLOCK level is never allowed, on a device in the profile
+ * either. It gets a code, on the rules' signals and risk.
  */
 export function guarded(j: Judgment, e: TripwireEvent, signals: Weighed[], profile: AccountProfile | undefined, passedAt?: string): Verdict {
   const used = j.cites.map((key) => signals.find((s) => keyOf(s) === key)!);
   const { action, cap } = capAction(j.action, e, signals, used, profile, passedAt);
   const rules = decide(e, signals, profile, passedAt);
-  if (action === "ALLOW" && rules.action === "BLOCK") return { ...rules, action: "STEP_UP", floor: true, reasoning: `${j.reasoning}${FLOOR_REASON}` };
+  if (action === "ALLOW" && (rules.action === "BLOCK" || rules.cap === "known-device")) {
+    return { action: "STEP_UP", risk: rules.risk, used: rules.used, capped: false, floor: true, reasoning: `${j.reasoning}${FLOOR_REASON}` };
+  }
   return { action, risk: j.risk, used, capped: cap !== undefined, ...(cap && { cap }),
     reasoning: `${j.reasoning}${cap ? CAP_REASON[cap] : ""}` };
 }

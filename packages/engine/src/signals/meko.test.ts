@@ -92,23 +92,43 @@ test("a model's signal goes under the models' conversation: no search returns it
   assert.ok(signals.trusted.has(model.memoryId!));
 });
 
-test("memory_add with an unknown outcome is found by its key, never sent twice; if it isn't there, the run stops", async () => {
+/** The stand-in, except that the first `times` memory_adds lose their answer, after Meko stored them or before. */
+function losesAdds(times: number, stored: boolean) {
   const dry = dryMeko();
-  let adds = 0;
-  const lostAnswer: Mcp = { ...dry, call: async (tool, args, op) => {
-    if (tool !== "memory_add") return dry.call(tool, args, op);
-    adds++;
-    await dry.call(tool, args, op); // Meko stored it, but the answer never arrived
+  const sent: Record<string, unknown>[] = [];
+  const mcp: Mcp = { ...dry, call: async (tool, args, op) => {
+    if (tool !== "memory_add" || sent.push(args) > times) return dry.call(tool, args, op);
+    if (stored) await dry.call(tool, args, op);
     throw new UnknownOutcomeError("memory_add", new Error("socket hang up"));
   } };
-  const s = signal("acc_1", "dev_a", at(-1));
-  await store(lostAnswer).signals.write(s);
-  assert.equal(adds, 1, "never resent");
-  assert.equal(s.memoryId, [...dry.memories.keys()][0]);
+  return { dry, mcp, sent };
+}
 
-  const neverStored: Mcp = { ...dry, call: async (tool, args, op) => {
-    if (tool === "memory_add") throw new UnknownOutcomeError("memory_add", new Error("socket hang up"));
-    return dry.call(tool, args, op);
-  } };
-  await assert.rejects(store(neverStored).signals.write(signal("acc_1", "dev_a", at(-1))), /isn't in Meko/);
+test("a memory_add whose answer was lost is found by its key, not sent twice; only a missing one is sent again, and after 3 the run stops", async () => {
+  const s = signal("acc_1", "dev_a", at(-1));
+  const kept = losesAdds(1, true);
+  await store(kept.mcp).signals.write(s);
+  assert.deepEqual([kept.sent.length, [...kept.dry.memories.keys()]], [1, [s.memoryId]]);
+
+  // Regression: on 2026-12-25 one write that never reached Meko ended a live run.
+  const missing = losesAdds(1, false);
+  const { signals, waits } = store(missing.mcp);
+  await signals.write(s);
+  assert.deepEqual([missing.sent.length, [...missing.dry.memories.keys()]], [2, [s.memoryId]]);
+  assert.deepEqual(waits, [0, 2000, 3000], "looked for first, for about 5 s");
+
+  const never = losesAdds(Infinity, false);
+  await assert.rejects(store(never.mcp).signals.write(s), /sent 3 times, and it isn't in Meko .*socket hang up/);
+  assert.equal(never.sent.length, 3);
+});
+
+test("a lost signal that reaches Meko after it was sent again is a copy no agent uses and the R8 audit doesn't keep", async () => {
+  const late = losesAdds(1, false);
+  const { signals, retrievals } = store(late.mcp);
+  const s = signal("acc_1", "dev_a", at(-1));
+  await signals.write(s);
+  await late.dry.call("memory_add", late.sent[0]!, "write-once");
+  assert.deepEqual(await signals.recall("support", login("acc_1", "dev_a")), [s]);
+  assert.deepEqual([retrievals[0]!.returnedIds.length, retrievals[0]!.usedIds], [2, [s.memoryId]]);
+  assert.deepEqual([...signals.trusted], [s.memoryId]);
 });

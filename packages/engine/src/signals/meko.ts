@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Mcp } from "../meko/mcp.js";
-import { findAfterUnknown, type Wait } from "../meko/retry.js";
+import { sendOrFind, type Wait } from "../meko/retry.js";
 import type { AgentName, RiskSignal, TripwireEvent } from "../types.js";
 import { keyOf, namesEntity } from "../agents/judgment.js";
 import { isAiSignal } from "../agents/review.js";
@@ -138,8 +138,9 @@ export function mekoSignals(o: MekoSignalOptions): MekoSignalStore {
     async write(s) {
       const key = keyOf(s);
       const ai = isAiSignal(s);
-      const id = await mcp.call("memory_add", { datapack_id: datapackId, conversation_id: ai ? await o.aiSignals() : run, ...asMemory(s) }, "write-once")
-        .then(receiptId, (err) => findAfterUnknown(err, () => memoryWithKey(key), `memory_add for ${key}`, wait));
+      const send = async () => receiptId(await mcp.call("memory_add", { datapack_id: datapackId, conversation_id: ai ? await o.aiSignals() : run,
+        ...asMemory(s) }, "write-once"));
+      const id = await sendOrFind(send, () => memoryWithKey(key), `memory_add for ${key}`, wait);
       s.memoryId = id; // the record's copy of the signal carries its Meko ID
       if (!ai) written.set(id, { signal: s, at: now() }); // the ones a search can return
       trusted.add(id);
