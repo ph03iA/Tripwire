@@ -8,7 +8,7 @@ export const hashOf = (secret: string) => createHash("sha256").update(secret).di
 /** Compared in constant time, so how long a wrong one takes gives nothing away. */
 export const fits = (secret: string, hash: string) => timingSafeEqual(Buffer.from(hashOf(secret), "hex"), Buffer.from(hash, "hex"));
 
-/** shortcut: 160 random bits can't be guessed, so a plain hash is enough, and tries aren't limited; once people pick their own passwords, use scrypt and limit them. */
+/** shortcut: 160 random bits can't be guessed, so a plain hash is enough, and tries aren't limited; once people pick their own passwords, use scrypt, limit them, and put CodeQL's rule back (security.yml). */
 export const makePassword = () => randomBytes(20).toString("base64url");
 
 const ENTRY = /^((?!tripwire:)[a-z0-9][a-z0-9._@-]{0,63}):(viewer|reviewer):([0-9a-f]{64})$/;
