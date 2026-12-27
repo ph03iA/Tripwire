@@ -44,7 +44,7 @@ function WrittenUp({ story: { source: k } }: BeatProps) {
     <Beat n={2} title="Written up" when={k.closedAt}>
       <p>{k.title}</p>
       <ul className="beat__chips" aria-label="What the pattern looks for">
-        {k.keys.map((key) => <li key={key} className="chip">{INDICATOR[key](k)}</li>)}
+        {k.keys.map((key) => <li key={key} className="chip chip--wrap">{INDICATOR[key](k)}</li>)}
       </ul>
     </Beat>
   );
@@ -54,7 +54,7 @@ function Approved({ story: { source: k, memoryId } }: BeatProps) {
   return (
     <Beat n={3} title="Approved" when={k.review?.at}>
       <p>{approver(k)} approves the draft{onEvidence(k)}. Only then is it saved, as a memory.</p>
-      <span className="chip chip--meko">{memoryId}</span>
+      <span className="chip chip--meko chip--wrap">{memoryId}</span>
     </Beat>
   );
 }
