@@ -123,7 +123,7 @@ function Draft({ run, to, k, onDone }: Ctx & { k: Case; onDone: Done }) {
 
 export const Chips = ({ k }: { k: Case }) => (
   <ul className="beat__chips" aria-label="What the pattern looks for">
-    {k.keys.map((key) => <li key={key} className="chip">{INDICATOR[key](k)}</li>)}
+    {k.keys.map((key) => <li key={key} className="chip chip--wrap">{INDICATOR[key](k)}</li>)}
   </ul>
 );
 
@@ -273,7 +273,7 @@ function Learned({ run, to, p, searches }: Ctx & { p: LearnedPattern; searches: 
   return (
     <article className="learned card" aria-labelledby={`pattern-${p.memoryId}`}>
       <p className="learned__top caps">
-        <span className="chip chip--meko">{p.memoryId}</span>
+        <span className="chip chip--meko chip--wrap">{p.memoryId}</span>
         {k.review && <span className="muted">Approved {fmtTime(k.review.at)}</span>}
       </p>
       <h3 className="h3" id={`pattern-${p.memoryId}`}>{k.title}</h3>

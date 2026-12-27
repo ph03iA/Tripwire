@@ -481,6 +481,16 @@ main:focus {
   height: 5px;
   border-radius: 50%;
   background: var(--violet);
+  flex: none;
+}
+
+/* a chip that may take a second line: a memory's id is 36 characters, wider than some cards */
+.chip--wrap {
+  height: auto;
+  min-height: 24px;
+  padding-block: 3px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .mark {

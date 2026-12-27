@@ -135,7 +135,7 @@ function Record({ run, a, to }: Ctx) {
         <Row n={1} label="Signals"><span className="mono">{a.used.map((s) => s.ruleId).join(", ") || "none"}</span></Row>
         <Row n={2} label="Risk"><Meter risk={d.risk} /></Row>
         <Row n={3} label="Policy"><span className="mono">{a.policyRule ?? "none"}</span></Row>
-        <Row n={4} label="Pattern">{a.pattern ? <span className="chip chip--meko">{a.pattern.memoryId ?? a.pattern.case.accountId}</span> : "none"}</Row>
+        <Row n={4} label="Pattern">{a.pattern ? <span className="chip chip--meko chip--wrap">{a.pattern.memoryId ?? a.pattern.case.accountId}</span> : "none"}</Row>
         <Row label="Action"><Mark kind={d.action} /></Row>
         <Row label="Outcome">{OUTCOME[d.outcome]}</Row>
         {d.recovery && <Row label="Recovery code">{recoveryNote(d)}</Row>}
@@ -280,7 +280,7 @@ function Pattern({ run, a, to }: Ctx) {
   return (
     <div className="pattern card">
       <p className="pattern__title">
-        {p.memoryId && <span className="chip chip--meko">{p.memoryId}</span>} {k.title}
+        {p.memoryId && <span className="chip chip--meko chip--wrap">{p.memoryId}</span>} {k.title}
       </p>
       <p>
         Learned from <a className="link mono" href={to({ name: "account", accountId: k.accountId })}>{k.accountId}</a>'s case, closed{" "}

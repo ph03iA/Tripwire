@@ -158,7 +158,7 @@ function ReportCard({ run, decision: d }: { run: RunIndex; decision: Decision })
         </Field>
         {anatomy?.pattern && (
           <Field label="Pattern">
-            <span className="chip chip--meko">{anatomy.pattern.memoryId}</span> from {anatomy.pattern.case.accountId}'s case
+            <span className="chip chip--meko chip--wrap">{anatomy.pattern.memoryId}</span> from {anatomy.pattern.case.accountId}'s case
           </Field>
         )}
         <Field label="When"><span className="num">{fmtTime(d.ts)}</span></Field>
