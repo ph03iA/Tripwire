@@ -307,6 +307,12 @@ main:focus {
   letter-spacing: 0.16em;
 }
 
+.nav .nav__repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
 .logo {
   width: 22px;
   height: 22px;
@@ -593,28 +599,13 @@ main:focus {
   display: none;
 }
 
-/* A phone: the links on one row, shorter, and the run picker on its own row below them. */
-@media (max-width: 640px) {
+/* Too narrow for one row: the links on one, and the run picker on its own row below them. */
+@media (max-width: 960px) {
   .nav {
     flex-wrap: wrap;
     justify-content: center;
     row-gap: 4px;
     border-radius: 22px;
-  }
-  .nav a {
-    padding: 8px 10px;
-  }
-  .nav .nav__brand span {
-    display: none;
-  }
-  .nav .nav__brand {
-    padding-right: 8px;
-  }
-  .nav__wide {
-    display: none;
-  }
-  .nav__narrow {
-    display: inline;
   }
   .picker {
     flex-basis: 100%;
@@ -629,8 +620,28 @@ main:focus {
     min-width: 0;
     max-width: none;
   }
-  .page {
+  .page,
+  .hero .hero__inner {
     padding-top: 140px; /* under the two-row nav */
+  }
+}
+
+/* A phone: shorter links. */
+@media (max-width: 640px) {
+  .nav a {
+    padding: 8px 7px;
+  }
+  .nav .nav__brand {
+    padding-right: 7px;
+  }
+  .nav .nav__brand span {
+    display: none;
+  }
+  .nav__wide {
+    display: none;
+  }
+  .nav__narrow {
+    display: inline;
   }
 }
 

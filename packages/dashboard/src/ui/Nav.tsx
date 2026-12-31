@@ -1,7 +1,7 @@
 import type { RunSummary } from "../engine";
 import { isHeldOut, runLabel } from "../model/format";
 import { href, type Page, type Route } from "../route";
-import { Logo, ModeBadge } from "./marks";
+import { GitHubMark, Logo, ModeBadge } from "./marks";
 
 type Props = { route: Route; runs?: RunSummary[]; runId?: string };
 
@@ -22,6 +22,10 @@ export function Nav({ route, runs, runId }: Props) {
         </a>
         <a href={to({ name: "patterns" })} aria-current={current("patterns")}>Patterns</a>
         <a href={to({ name: "metrics" })} aria-current={current("metrics")}>Metrics</a>
+        <a className="nav__repo" href="https://github.com/ph03iA/Tripwire" aria-label="Tripwire on GitHub">
+          <GitHubMark />
+          <span className="nav__wide">GitHub</span>
+        </a>
         {runs && runs.length > 0 && <RunPicker runs={runs} runId={runId} page={route.page} />}
       </nav>
     </header>
