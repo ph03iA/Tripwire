@@ -24,7 +24,7 @@ For background only, `handoff/claude-session.md` holds the original planning con
 - **Don't use CarryOn.**
 - **Only risk signals and approved patterns are saved as Meko memories** (PRD R8). Pattern drafts are artifacts until approved: by evidence (a failed code or a reported loss) or by a person (L3).
 - **Meko OFF means no Meko calls at all.** Develop in OFF mode to save the free quota.
-- **Secrets:** the keys live in `.env`: `MEKO_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, and for the live service `TRIPWIRE_API_KEYS`, `TRIPWIRE_ID_KEY`, `TRIPWIRE_ANALYSTS`, `DATABASE_URL` and `POSTGRES_PASSWORD`. They're never committed, printed or sent to the browser, and each goes only to its own provider.
+- **Secrets:** the keys live in `.env`: `MEKO_API_KEY`, `MEKO_DATABASE_URL` (the signals datapack's Postgres, with its password), `GEMINI_API_KEY`, `GROQ_API_KEY`, and for the live service `TRIPWIRE_API_KEYS`, `TRIPWIRE_ID_KEY`, `TRIPWIRE_ANALYSTS`, `DATABASE_URL` and `POSTGRES_PASSWORD`. They're never committed, printed or sent to the browser, and each goes only to its own provider.
 
 ## Commands
 ```bash
@@ -49,6 +49,8 @@ npm run dashboard    # the dashboard on http://127.0.0.1:5173 (Vite, proxies /ap
 npm run build        # the dashboard's static build → packages/dashboard/dist, with the desk's pages
 npm run build:demo   # the static demo (U7): the build in demo mode plus the run records in recorded/ as files; GitHub Pages deploys it from main
 npm run results      # the README's held-out results (seeds 101–105), rendered from recorded/; a test fails while they disagree
+npm run rule-record  # what each rule did over the held-out live runs (PRD R9), in process; docs/results.md has the answer, and a test fails while they disagree
+npm run rule-record -- --meko on   # the same in the signals datapack's Postgres (needs MEKO_DATABASE_URL), over every live run filed there: no quota, but it's live, so only when asked
 npm test
 npm run typecheck
 npm run lint         # ESLint; fails on any function with cyclomatic complexity over 10

@@ -18,7 +18,8 @@
     "analyst": "tsx src/live/analyst-cli.ts",
     "load": "tsx src/evaluation/load-cli.ts",
     "export-demo": "tsx src/server/export-cli.ts",
-    "results": "tsx src/evaluation/results-cli.ts"
+    "results": "tsx src/evaluation/results-cli.ts",
+    "rule-record": "tsx src/evaluation/rule-record-cli.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

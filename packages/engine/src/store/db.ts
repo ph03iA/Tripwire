@@ -18,14 +18,14 @@ export type Db = {
 /**
  * The database, brought up to date (PRD P2): a Postgres server by its URL, or PGlite (Postgres in this process), kept in
  * a folder or, for a single run, in memory. Only one Tripwire uses a database at a time, since each keeps part of the
- * state in memory too.
+ * state in memory too. `versions` are the migrations of its tables: the engine's own, unless it's a database for something else.
  * shortcut: PGlite never forces its writes to disk, so a folder survives a killed process but maybe not a power cut; use a server for real data.
  */
-export async function openDb(where?: string): Promise<Db> {
+export async function openDb(where?: string, versions = MIGRATIONS): Promise<Db> {
   const url = where && /^postgres(ql)?:\/\//.test(where) ? where : undefined;
   const db = await (url ? server(url) : embedded(where));
   try {
-    await migrate(db); // however long that takes
+    await migrate(db, versions); // however long that takes
     return url ? watched(db) : db;
   } catch (err) {
     await db.close();
@@ -57,13 +57,13 @@ export async function transaction<T>(db: Db, run: () => Promise<T>): Promise<T> 
 }
 
 /** Brings a database up to this version, and refuses one a newer Tripwire has already changed. */
-async function migrate(db: Db): Promise<void> {
+async function migrate(db: Db, versions: string[]): Promise<void> {
   await db.exec("create table if not exists migrations (id integer primary key, applied_at timestamptz not null default now())");
   const [at] = await db.query<{ version: number }>("select coalesce(max(id), 0) as version from migrations");
-  if (at!.version > MIGRATIONS.length) {
-    throw new Error(`the database is at version ${at!.version}, and this Tripwire only knows ${MIGRATIONS.length}: run the newer one`);
+  if (at!.version > versions.length) {
+    throw new Error(`the database is at version ${at!.version}, and this Tripwire only knows ${versions.length}: run the newer one`);
   }
-  for (const [i, sql] of MIGRATIONS.entries()) {
+  for (const [i, sql] of versions.entries()) {
     if (i < at!.version) continue;
     await transaction(db, async () => {
       await db.exec(sql);

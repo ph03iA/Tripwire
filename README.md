@@ -79,16 +79,18 @@ flowchart TD
 | Conversations | One conversation for the run and one per case. Every STEP-UP and BLOCK is a turn with its `reasoning` and `plan`, read back to confirm it arrived, and a daily allow ledger explains every ALLOW. | `conversation_create`, `conversation_add_message`, `conversation_get` |
 | Decision traces | Each search carries its case's `conversation_id`, so a decision's trace in the Meko portal shows every retrieval behind it. | `conversation_id` on every search |
 | Artifacts | The analyst's pattern drafts and incident reports, versioned, so nothing unconfirmed enters memory. | `artifact_put` |
+| Postgres (AMP) | When a live run ends, its decisions go into the signals datapack's own Postgres, each with the rules behind it, their scores and the conversation that holds its trace. SQL then answers what a memory search can't: over every live run, which rules ask customers for codes, and which are behind the stops ([the answer](docs/results.md#which-rules-ask-for-the-codes)). | SQL |
 | Hygiene | Meko mines conversation turns into memories. After a run, Tripwire waits for that to finish, deletes what was mined, and checks that only the run's signals are left. | `memory_get_all`, `memory_delete_all`, `memory_delete_by_id` |
 | Datapacks | `tripwire-signals` is cleared at the start of each run. `tripwire-patterns` holds the knowledge. Each learning run makes its own patterns datapack, because a promoted pattern can't be deleted through the API. | REST |
 
 **How sharing works.** Every agent uses the same Meko account, each under its own agent ID, and `memory_search` returns all their memories in a datapack. Collective Memory holds only approved patterns.
 
+**Postgres isn't live yet.** It's built, and tested on a server of the version Meko runs. The answer so far comes from the same SQL, run in process over the recorded live runs (`npm run rule-record`). The datapack's database is still to be created.
+
 **Not used:**
-- **AMP (Postgres in the datapack)** is on the Free plan, but the event store stays in PGlite on your machine. There are three reasons:
+- **AMP for the event store.** The agents' history stays in PGlite on your machine, for two reasons:
   - OFF mode must make no Meko calls;
-  - every history query would cross the network, thousands per run;
-  - reaching AMP from a laptop needs a public endpoint with an IP allow list.
+  - every history query would cross the network, thousands per run.
 - **Self-learning** (`selflearning_status`) was a Could, and it was cut for time.
 
 ## Results: Meko ON vs OFF
@@ -196,6 +198,7 @@ npm run replay -- --seed 42 --meko dry   # the ON pipeline against an in-process
 npm run replay -- --seed 42 --meko on    # the real Meko account: spends quota
 npm run replay -- --seed 42 --agents llm # the AI agents, with any --meko mode: spends free Gemini and Groq quota
 npm run results                          # the results tables above, from the records in recorded/
+npm run rule-record                      # what each rule did over the recorded live runs, in SQL
 npm run build:demo                       # the static demo: the dashboard and recorded/ as files
 npm test
 npm run typecheck
@@ -206,6 +209,7 @@ npm run lint
 - They need `MEKO_API_KEY` in `.env`, the `tripwire-signals` and `tripwire-patterns` datapacks, and the knowledge uploaded (`npm run upload-knowledge`).
 - A run checks itself with the dry pass first. It refuses to start if it would break the per-run ceiling or go over what's left of the quota, which it counts from every call it has logged.
 - A run on seed 42 makes about 700 Meko calls and takes about 10 minutes.
+- With `MEKO_DATABASE_URL` in `.env`, a finished run files its decisions in the datapack's Postgres. Without it, the run says so, and nothing else changes.
 
 **The AI agents (`--agents llm`):**
 - They need `GEMINI_API_KEY` and `GROQ_API_KEY`; the free tiers are enough.

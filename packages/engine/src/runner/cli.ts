@@ -3,6 +3,7 @@
 //   dry  the whole ON pipeline against an in-process stand-in for Meko: counts the calls a live run would make
 //   on   the real Meko account. It runs the dry pass first and refuses to start when that estimate, with headroom,
 //        breaks the per-run ceiling (PRD §9) or doesn't fit what's left of this month's quota (R7). Spends real quota.
+//        Once it's over, its decisions go to the datapack's Postgres (R9), if MEKO_DATABASE_URL is set. A dry run rehearses that in process.
 //   --agents llm  the AI agents (M2.5): the detection agents' models also review every event, on top of the rules, and
 //        the decision agent's model decides within the guardrails. It counts the model calls first and refuses to start
 //        when today's free quota can't hold them. Spends Groq and Gemini free quota.
@@ -16,6 +17,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { mekoConfig } from "../config.js";
+import { fileFinished } from "../evaluation/rule-record.js";
 import { generate } from "../generator/generate.js";
 import { logCall, usedToday } from "../llm/budget.js";
 import { llmClient } from "../llm/client.js";
@@ -56,6 +58,8 @@ if (record.status === "failed") {
   console.error(`run failed: ${record.error}`);
   process.exit(1);
 }
+const filed = await fileFinished(record);
+if (filed) console.log(filed);
 
 function dryMode(): MekoRun {
   return { mode: "dry", mcp: dryMeko(), datapacks: { signals: "dry-signals", patterns: "dry-patterns" }, documents: dryDocuments(), wait: async () => {},

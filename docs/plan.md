@@ -139,6 +139,7 @@ Tripwire learns by itself, only from outcomes it can see. Each part is its own P
 | ✅ UI polish and an accessibility pass: every page at 1440, 720, 390 and 320 px, keyboard only and with motion paused (#41) | §9 |
 | ✅ Setup tested from a clean clone, with an empty npm cache: about 20 s to the dashboard, with the OFF replay at 4.5 s. MIT licence | §9, Submission |
 | ✅ Static demo on GitHub Pages: the dashboard over the run records in `recorded/`, with no server and no keys (#39) | U7 |
+| What each rule did over the live runs, in SQL: built and tested on 2027-01-02. Left, with the owner's OK: create the signals datapack's Postgres, file the five held-out live runs there, and compare its answer with [the one in the results](results.md#which-rules-ask-for-the-codes) | R9 |
 | If time allows: case notes, self-learning panel, Ollama explanations | L5, U8, U9 |
 
 ### M7 Ship (Jan 11–17)

@@ -75,7 +75,7 @@ packages/engine/src/
   live/desk.ts desk-app.ts what analysts see of a live service, and the desk's routes (P5)
   live/analysts.ts analyst-cli.ts   who may sign in and their sessions, npm run analyst (P5)
   live/log.ts meters.ts closing.ts   how it runs: the log, GET /metrics, a clean stop (P6)
-  evaluation/              the README's results tables, and npm run load: a seed sent to a running live API (P6)
+  evaluation/              the README's results tables; rule-record.ts, what each rule did over the live runs (R9); and npm run load: a seed sent to a running live API (P6)
   server/                  M4: the dashboard's API (Hono): the run records, and a person's review of a draft
 packages/dashboard/        M4–M5: React + Vite. model/ (pure view models, tested), figures/, pages/, ui/, styles/, and live/ (the desk's pages, P5)
 knowledge/                 risk-rules.md (generated), fraud playbooks, step-up policy
@@ -96,7 +96,7 @@ Everything is in Postgres. `openDb(where)` opens it one of three ways, and the S
 
 - **Migrations.** `store/schema.ts` holds the tables as numbered migrations, each applied once, in its own transaction. A released one is never edited. A database that a newer Tripwire has changed is refused.
 - **One Tripwire per database,** held by a lock file beside the folder or an advisory lock on the server, since each keeps part of the state in memory too.
-- **Not on Meko AMP.** K5 found it on the Free plan, capped at 0.5 vCPU, but OFF mode must make no Meko calls, and every history query would cross the network ([spikes](spikes.md)).
+- **Not on Meko AMP.** K5 found it on the Free plan, capped at 0.5 vCPU, but OFF mode must make no Meko calls, and every history query would cross the network ([spikes](spikes.md)). Only a finished live run's decisions go there (R9, §6).
 
 **No future data, by construction:** for each event, the runner first runs the agents against the store, *then* inserts the event. A query can therefore only ever see strictly earlier events. A test replays a stream and checks that no query result references an event at or after the one being processed.
 
@@ -288,6 +288,7 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
   - `MEKO_API_KEY`: required for ON mode
   - `MEKO_MCP_URL`, default `https://mcp.mekodata.ai/mcp`
   - `MEKO_API_URL`, default `https://api.mekodata.ai/api/v1`
+  - `MEKO_DATABASE_URL`: the signals datapack's Postgres (R9), a `postgres://` URL with its password. Optional. Whatever its `sslmode` says, the server's certificate is checked
 
   A missing or malformed value fails at startup with a message naming the variable, never its value. Both URLs must be https. The key is never logged.
 
@@ -345,6 +346,10 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 - **Dry run (M2, before the first ON run):** `--meko dry` runs the whole ON pipeline against an in-process stand-in for Meko (`meko/dry.ts`) and reports the conversation calls and searches the run would make. The stand-in answers with the shapes the live API gave in the week-1 checks, searches by ideal keyword match, and mines a memory from each turn as Meko does (K6), so the audit runs too. The quota guard and the PRD §9 ceiling are checked against these measured numbers, not estimates.
 - **Outcomes (M2, `runner/outcomes.ts`):** R2 and R3. The replay answers a step-up from the labels: the owner passes and an attacker fails. A stop (a BLOCK or a failed step-up) locks the device that triggered it on every account (`lock.device`). A lock from a BLOCK is open until a code answers it: when the device comes back to that account, except with a failed login, it gets one recovery code (`lock.recovery`). A pass unlocks the device everywhere, and a failure closes the lock for good. `passedAt` remembers when a device last passed any code on an account, and `capAction` won't BLOCK on the rule signals up to then (`policy.answered-cap`): without that, the signals behind a mistaken BLOCK would block the owner again at the event whose code they had just passed. A stop also makes the account ask for a one-time code before payments, password resets and account changes from any device outside its profile that hasn't passed a step-up on it (`lock.unverified-device`); the devices that passed one are the "verified history". The owner passes, and the event goes on. An attacker fails, which is a stop like any failed step-up: that device is locked on every account, and the event is refused under `lock.unverified-device`. One code per event: a STEP-UP on an event that passed its code at the door is answered by it. Friction counts the legit events that got a code, from either. An event refused by a lock is never scored or stored, since the app turns it away at the door. An event stopped by its own decision was scored and stored before its decision, so it's marked `refused` in the store (§3). Prevention is computed from what the runner refused (PRD §8): a chain is prevented when its takeover event was refused, and stopped at the phase of its first refused event.
 - **Quota guard (M2, `runner/quota.ts`):** every ON run appends what it sent to `runs/quota.jsonl`, in the same line shape as the spike's `runs/spike/attempts.jsonl`. The guard adds up every line of both logs into the three counters Meko caps (K8): conversation messages, memory searches and KB searches. An ON run refuses to start, before it connects, when the dry pass's counts plus 25% break PRD §9's per-run ceiling (120 conversation messages, 800 searches) or don't fit what's left of the Standard tier's 10,000, 5,000 and 5,000. `shortcut:` the limits are hard-coded, and the guard counts every call ever logged, while Meko counts per calendar month (its Usage page, 2026-12-11); so it refuses runs that would fit.
+- **The rules' record (R9, `evaluation/rule-record.ts`):** `npm run replay` files a run's decisions once its record is saved: a live run's in the signals datapack's Postgres, a dry run's in a PGlite that's then thrown away, and an OFF run's nowhere.
+  - **Tables:** `runs` and `decisions`, through `openDb` with migrations of their own. A decision keeps the rules it weighed with their scores, and the conversation that holds its trace. Filing a run twice changes nothing.
+  - **The question** (`npm run rule-record`): each seed counts once, by its newest run with the rules agents. A rule is needed for a code when the risk without it, `1 − (1 − risk) / (1 − score)`, is under the step-up threshold. A stop is a failed code or a block.
+  - **Failures:** the run is over and saved by then, so one that can't be filed says why and how to file it later. Its exit code and its record stay as they are.
 - **Learning loop (M3):** L1–L4 exactly as the PRD states.
   - **Cases (L1, `runner/cases.ts`):** a learning run closes at most one case per account: at its first stop on a successful login or a payment or credential change, or when money leaves it. A stop on a failed login closes none, since the password check had already refused that login. Money leaving is reported by the world a simulated day after a payment goes through, as a chargeback would be, from the labels the agents never see. Code measures the case (`learning/indicators.ts`) in the hour up to its closing event: the browser string and its share of known devices; the failed logins sharing it on any account, when they reach the pattern alarm's thresholds; whether the device is new to the account; the payees, and which are new; and the account's events in order.
   - **The analyst (L1):** it picks the indicators that define the pattern, only from those measured, and writes the incident report. With `--agents rules` it's a template that takes every indicator setting the case apart (a rare browser string, a spray, a new device, a new payee) or else the sequence. With `--agents llm` it's the decision models, Gemini first, and the template when none gives a valid draft. Code then lists the events on other accounts, up to the close, that the pattern would have matched, which the approver sees (L3).
@@ -411,9 +416,10 @@ These are fixed now so that earlier code doesn't box them in; each lands in its 
 | Generator | Determinism, size, chains, no attack-only values, traveler fixture, CLI | `generator/generate.test.ts` (done) |
 | Unit | Which signals a live service's decision sees, and that a flood can't bury the others | `signals/stored.test.ts` |
 | ON mode | The ON store, trace recovery after a lost answer, the R8 audit, the ledger, the quota guard, and a dry replay of seed 42, all against the stand-in | `signals/meko.test.ts`, `runner/trace.test.ts`, `runner/quota.test.ts`, `runner/replay.test.ts` |
+| Integration | What each rule did over the held-out live runs is what `docs/results.md` says, which runs count, and where OFF, dry and live runs are filed | `evaluation/rule-record.test.ts` |
 | Live | ON mode against real Meko is run by hand (`--meko on`), never in tests or CI: it needs the key and spends quota. | |
 
-Tests run with `node:test` through `tsx --test`; there is no test framework dependency. The Postgres server test runs when `TEST_DATABASE_URL` names a server where it may create databases, as in CI, and is skipped otherwise.
+Tests run with `node:test` through `tsx --test`; there is no test framework dependency. The tests on a Postgres server run when `TEST_DATABASE_URL` names one where they may create databases, as in CI, and are skipped otherwise.
 
 ## 8. CI and quality gates
 
@@ -421,7 +427,7 @@ GitHub Actions on every push to `main` and every PR, Node 22 and 24:
 1. `npm ci`
 2. `npm run lint`: ESLint, with complexity ≤ 10 and the agent import boundary
 3. `npm run typecheck`
-4. `npm test`, with a Postgres 18 server for the live service's test
+4. `npm test`, with a Postgres 18 server for the live service's tests and the rules' record's
 5. `npm run build` and `npm run build:demo`
 6. The committed `data/` matches `npm run generate` (`git diff --exit-code`). `knowledge/risk-rules.md` is checked by a unit test.
 
