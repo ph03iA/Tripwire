@@ -30,12 +30,12 @@ export function mekoConfig(env: Record<string, string | undefined> = loadEnv()):
 }
 
 /**
- * The signals datapack's own Postgres (AMP), where a live run files its decisions (PRD R9). It's reached over the internet
- * with a password, so the server's certificate is always checked, whatever the address says.
+ * AMP, the Postgres where a live run files its decisions (PRD R9). It's reached over the internet with a password, so the
+ * server's certificate is always checked, whatever the address says.
  */
 export function mekoDatabase(env: Record<string, string | undefined> = loadEnv()): string {
   const address = env.MEKO_DATABASE_URL?.trim();
-  if (!address) throw new ConfigError("MEKO_DATABASE_URL is missing: add the datapack's Postgres address to .env");
+  if (!address) throw new ConfigError("MEKO_DATABASE_URL is missing: add the address of the Postgres (AMP) to .env");
   if (!isPostgres(address)) throw new ConfigError("MEKO_DATABASE_URL must be a postgres:// URL");
   const url = new URL(address);
   url.searchParams.set("sslmode", "verify-full");

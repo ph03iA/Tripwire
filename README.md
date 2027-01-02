@@ -79,13 +79,13 @@ flowchart TD
 | Conversations | One conversation for the run and one per case. Every STEP-UP and BLOCK is a turn with its `reasoning` and `plan`, read back to confirm it arrived, and a daily allow ledger explains every ALLOW. | `conversation_create`, `conversation_add_message`, `conversation_get` |
 | Decision traces | Each search carries its case's `conversation_id`, so a decision's trace in the Meko portal shows every retrieval behind it. | `conversation_id` on every search |
 | Artifacts | The analyst's pattern drafts and incident reports, versioned, so nothing unconfirmed enters memory. | `artifact_put` |
-| Postgres (AMP) | When a live run ends, its decisions go into the signals datapack's own Postgres, each with the rules behind it, their scores and the conversation that holds its trace. SQL then answers what a memory search can't: over every live run, which rules ask customers for codes, and which are behind the stops ([the answer](docs/results.md#which-rules-ask-for-the-codes)). | SQL |
+| Postgres (AMP) | When a live run ends, its decisions go into AMP, Meko's Postgres (outside the datapack for now), each with the rules behind it, their scores and the Meko conversation that holds its trace. SQL then answers what a memory search can't: over every live run, which rules ask customers for codes, and which are behind the stops ([the answer](docs/results.md#which-rules-ask-for-the-codes)). | SQL |
 | Hygiene | Meko mines conversation turns into memories. After a run, Tripwire waits for that to finish, deletes what was mined, and checks that only the run's signals are left. | `memory_get_all`, `memory_delete_all`, `memory_delete_by_id` |
 | Datapacks | `tripwire-signals` is cleared at the start of each run. `tripwire-patterns` holds the knowledge. Each learning run makes its own patterns datapack, because a promoted pattern can't be deleted through the API. | REST |
 
 **How sharing works.** Every agent uses the same Meko account, each under its own agent ID, and `memory_search` returns all their memories in a datapack. Collective Memory holds only approved patterns.
 
-**Postgres isn't live yet.** It's built, and tested on a server of the version Meko runs. But Meko has temporarily turned its databases off on the Free and Standard plans ([what it said](docs/spikes.md#databases-were-off-on-2027-01-02)). So the answer so far comes from the same SQL, run in process over the recorded live runs (`npm run rule-record`).
+**Postgres is live, but outside the datapack for now.** Meko has temporarily turned databases off on the Free and Standard plans, and its team suggests a free YugabyteDB account until they're back ([what it said, and what we checked](docs/spikes.md#databases-were-off-on-2027-01-02)). That account runs the same AMP. The five held-out live runs are filed there: 1,370 decisions, each with the ID of the Meko conversation that explains it. Once Meko's databases are back, moving there takes a new address in `.env` and one command.
 
 **Not used:**
 - **AMP for the event store.** The agents' history stays in PGlite on your machine, for two reasons:
@@ -209,7 +209,7 @@ npm run lint
 - They need `MEKO_API_KEY` in `.env`, the `tripwire-signals` and `tripwire-patterns` datapacks, and the knowledge uploaded (`npm run upload-knowledge`).
 - A run checks itself with the dry pass first. It refuses to start if it would break the per-run ceiling or go over what's left of the quota, which it counts from every call it has logged.
 - A run on seed 42 makes about 700 Meko calls and takes about 10 minutes.
-- With `MEKO_DATABASE_URL` in `.env`, a finished run files its decisions in the datapack's Postgres. Without it, the run says so, and nothing else changes.
+- With `MEKO_DATABASE_URL` in `.env`, a finished run files its decisions in Postgres (AMP). Without it, the run says so, and nothing else changes.
 
 **The AI agents (`--agents llm`):**
 - They need `GEMINI_API_KEY` and `GROQ_API_KEY`; the free tiers are enough.

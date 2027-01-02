@@ -96,7 +96,7 @@ Each seed ran live once, so these results don't show how much a live run varies 
 
 ### Which rules ask for the codes
 
-One run has only 5 stops, too few to judge a rule by. So `npm run rule-record` files the decisions of these five live runs in Postgres, and asks what each rule did over all of them (R9):
+One run has only 5 stops, too few to judge a rule by. So `npm run rule-record` files the decisions of these five live runs in Postgres, and asks what each rule did over all of them (R9). The live database (AMP, 2027-01-03) and one in process give the same answer:
 
 Live runs with the rules agents on 5 seeds (101, 102, 103, 104, 105): 1370 decisions, 133 codes that customers passed, 25 stops.
 

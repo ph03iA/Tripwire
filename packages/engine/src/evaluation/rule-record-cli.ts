@@ -2,7 +2,7 @@
 // real customers for, and the stops it was behind. It files the held-out live runs in recorded/, and any live run named,
 // unless they're there already, and then asks:
 //   dry  (the default) a Postgres in this process, gone afterwards. No account, no network
-//   on   the signals datapack's own (MEKO_DATABASE_URL), which also has every live run filed there when it ended
+//   on   the live one, AMP (MEKO_DATABASE_URL), which also has every live run filed there when it ended
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";

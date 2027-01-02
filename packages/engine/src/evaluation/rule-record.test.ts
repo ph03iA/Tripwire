@@ -11,7 +11,7 @@ import { ask, file, fileFinished, render, withRecord } from "./rule-record.js";
 
 const repo = (path: string) => fileURLToPath(new URL(`../../../../${path}`, import.meta.url));
 
-/** In this process, and on a Postgres server when there's one (CI's is version 18, as Meko's is), in temporary tables that go with the connection. */
+/** In this process, and on a Postgres server when there's one (CI's is version 18, and the live one's 19), in temporary tables that go with the connection. */
 const PLACES: [string, string | undefined][] = [["in this process", undefined]];
 if (process.env.TEST_DATABASE_URL) {
   const server = new URL(process.env.TEST_DATABASE_URL);
@@ -72,7 +72,7 @@ test("R9: OFF opens nothing, a dry run stays in this process, and a live one goe
   const dir = mkdtempSync(join(tmpdir(), "tripwire-rules-"));
   t.after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
   const where = join(dir, "db");
-  assert.match((await fileFinished(counted, () => where))!, /^5 decisions filed in Meko's Postgres/);
+  assert.match((await fileFinished(counted, () => where))!, /^5 decisions filed in Postgres \(AMP\)/);
   assert.equal((await withRecord(where, ask)).decisions, 5, "it's there for whoever asks next");
 
   for (const [address, problem] of [
@@ -80,17 +80,17 @@ test("R9: OFF opens nothing, a dry run stays in this process, and a live one goe
     [() => "postgres://admin:s3cret@localhost:1/postgres", /ECONNREFUSED/], // at two addresses, where there's IPv6
   ] as const) {
     const said = (await fileFinished(counted, address))!;
-    assert.match(said, /^decisions NOT filed in Meko's Postgres: /);
+    assert.match(said, /^decisions NOT filed in Postgres \(AMP\): /);
     assert.match(said, problem);
     assert.ok(!said.includes("s3cret"), said);
   }
   assert.match((await fileFinished({ ...counted, meko: "dry", signals: [] }, never))!, /^decisions NOT filed, and a live run's wouldn't be either: the decision on e0 weighs/);
 });
 
-test("R9: the server's certificate is always checked, whatever the datapack's address says, and a bad address isn't repeated", () => {
+test("R9: the server's certificate is always checked, whatever the address says, and a bad address isn't repeated", () => {
   const read = (MEKO_DATABASE_URL: string) => mekoDatabase({ MEKO_DATABASE_URL });
   assert.equal(read(" postgresql://admin:p%40ss@db.example:5432/postgres?sslmode=require "), "postgresql://admin:p%40ss@db.example:5432/postgres?sslmode=verify-full");
-  assert.equal(read("postgres://admin@db.example/postgres"), "postgres://admin@db.example/postgres?sslmode=verify-full");
+  assert.equal(read("postgres://admin@db.example/postgres?sslrootcert=C:/ca.crt"), "postgres://admin@db.example/postgres?sslrootcert=C%3A%2Fca.crt&sslmode=verify-full", "against the file it names");
   for (const bad of ["live-db", "https://admin:s3cret@db.example", "postgres://admin:s3cret@db.example:port"]) {
     assert.throws(() => read(bad), (err: Error) => /^MEKO_DATABASE_URL must be a postgres:\/\/ URL$/.test(err.message));
   }

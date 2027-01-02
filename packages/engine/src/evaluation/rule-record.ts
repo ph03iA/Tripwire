@@ -6,8 +6,8 @@ import { type Db, openDb, transaction } from "../store/db.js";
 
 /**
  * Each rule's record over the live runs (PRD R9): the codes it asked real customers for, and the stops it was behind. A
- * live run's decisions go to the signals datapack's own Postgres (Meko's AMP) once it's over, beside the traces they
- * point to. No run reads them, so they change no decision and teach the next run nothing (R5).
+ * live run's decisions go to Postgres (AMP) once it's over, each with the ID of the Meko conversation that holds its trace.
+ * No run reads them, so they change no decision and teach the next run nothing (R5).
  */
 const TABLES = [
   `create table runs (
@@ -24,7 +24,7 @@ create table decisions (
 );`,
 ];
 
-/** The record, open for one use: the datapack's, by its address, or without one a Postgres in this process that's gone afterwards. */
+/** The record, open for one use: the one at this address, or without one a Postgres in this process that's gone afterwards. */
 export async function withRecord<T>(where: string | undefined, use: (db: Db) => Promise<T>): Promise<T> {
   const db = await openDb(where, TABLES);
   try {
@@ -99,7 +99,7 @@ export function render({ seeds, decisions, customers, stops, rules }: Answer): s
 
 /**
  * What becomes of a finished run's decisions, in a line for the CLI. OFF opens nothing. A dry run files them in a Postgres
- * in this process, to rehearse it, and a live one in the datapack's. The run is over and saved by now, so whatever goes
+ * in this process, to rehearse it, and a live one in AMP. The run is over and saved by now, so whatever goes
  * wrong here is said, and changes nothing about it.
  */
 export async function fileFinished(r: RunRecord, address = mekoDatabase): Promise<string | undefined> {
@@ -107,11 +107,11 @@ export async function fileFinished(r: RunRecord, address = mekoDatabase): Promis
   const live = r.meko === "on";
   try {
     await withRecord(live ? address() : undefined, (db) => file(db, r));
-    return `${r.decisions.length} decisions filed in ${live ? "Meko's Postgres: npm run rule-record -- --meko on reads them" : "a Postgres in this process, as a live run files them in Meko's"}`;
+    return `${r.decisions.length} decisions filed in ${live ? "Postgres (AMP): npm run rule-record -- --meko on reads them" : "a Postgres in this process, as a live run files them in AMP"}`;
   } catch (err) {
     const { message, code } = err as NodeJS.ErrnoException;
     const why = message || code; // a server with several addresses, all refusing, leaves only a code
-    return live ? `decisions NOT filed in Meko's Postgres: ${why}. Once that's fixed, npm run rule-record -- --meko on <the run's file> files them`
+    return live ? `decisions NOT filed in Postgres (AMP): ${why}. Once that's fixed, npm run rule-record -- --meko on <the run's file> files them`
       : `decisions NOT filed, and a live run's wouldn't be either: ${why}`;
   }
 }
