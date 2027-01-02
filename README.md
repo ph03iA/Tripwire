@@ -85,7 +85,7 @@ flowchart TD
 
 **How sharing works.** Every agent uses the same Meko account, each under its own agent ID, and `memory_search` returns all their memories in a datapack. Collective Memory holds only approved patterns.
 
-**Postgres isn't live yet.** It's built, and tested on a server of the version Meko runs. But on Jan 2, 2027, Meko's live server didn't offer the tools that create the database ([what it answered](docs/spikes.md#databases-were-off-on-2027-01-02)). So the answer so far comes from the same SQL, run in process over the recorded live runs (`npm run rule-record`).
+**Postgres isn't live yet.** It's built, and tested on a server of the version Meko runs. But Meko has temporarily turned its databases off on the Free and Standard plans ([what it said](docs/spikes.md#databases-were-off-on-2027-01-02)). So the answer so far comes from the same SQL, run in process over the recorded live runs (`npm run rule-record`).
 
 **Not used:**
 - **AMP for the event store.** The agents' history stays in PGlite on your machine, for two reasons:

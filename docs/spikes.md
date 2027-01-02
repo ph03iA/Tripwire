@@ -85,4 +85,4 @@ The owner had approved creating the signals datapack's Postgres (R9), and Meko's
 | REST, `GET /datapacks/{id}/amp/core-budget` and `/amp/clusters`, both in [Meko's API description](https://api.mekodata.ai/swagger/index.html) | 404, as for a path that doesn't exist. The datapack itself answers 200 |
 | REST, the datapack's `datapack_ysql_connection_string` | Empty, as the API's docs say. Another page says every datapack has a built-in Postgres with a connection string, but not where to find it |
 
-Meko's docs still say that Meko Cloud turns these tools on.
+Meko's docs still say that Meko Cloud turns these tools on. Its team explained it on its Discord on 2026-12-31, answering a ContextCon question: "We've temporarily disabled AMP access on Meko Free/Standard tiers." Until it's back, they suggest a free account at cloud.yugabyte.com. YugabyteDB's docs call the database there [Serverless Postgres](https://docs.yugabyte.com/stable/yugabyte-cloud/serverless/), and the server that manages it the AMP MCP Server. One small cluster is free, without a card. R9 should need only its address, but it's outside the datapack, and Tripwire hasn't used it.
