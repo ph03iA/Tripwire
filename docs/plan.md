@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | v2, 2026-11-23 (reworked after the first review) |
 | Internal target | Submit by **Jan 15, 2027** |
-| Hard deadline | Jan 17, 2027, 11:59 PM PT (Jan 18, 1:29 PM IST) |
+| Hard deadline | Jan 17, 2027, 9:30 AM PT (11:00 PM IST) |
 | Related | [PRD](prd.md) · [Technical design](design.md) · [Meko API notes](meko-api.md) |
 
 Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **You** marks steps only you can do (accounts, sign-ups, personal details); everything else is build work.
@@ -139,6 +139,7 @@ Tripwire learns by itself, only from outcomes it can see. Each part is its own P
 | ✅ UI polish and an accessibility pass: every page at 1440, 720, 390 and 320 px, keyboard only and with motion paused (#41) | §9 |
 | ✅ Setup tested from a clean clone, with an empty npm cache: about 20 s to the dashboard, with the OFF replay at 4.5 s. MIT licence | §9, Submission |
 | ✅ Static demo on GitHub Pages: the dashboard over the run records in `recorded/`, with no server and no keys (#39) | U7 |
+| What each rule did over the live runs, in SQL. Live since 2027-01-03: the five held-out live runs are filed in AMP, and its answer is [the one in the results](results.md#which-rules-ask-for-the-codes). It's in a free YugabyteDB account, because [Meko had databases off](spikes.md#databases-were-off-on-2027-01-02) | R9 |
 | If time allows: case notes, self-learning panel, Ollama explanations | L5, U8, U9 |
 
 ### M7 Ship (Jan 11–17)

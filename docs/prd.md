@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | v1, 2026-11-22 |
 | Hackathon | ContextCon 2026, Theme 3 "Remember the Attacker" |
-| Submission due | Jan 17, 2027, 11:59 PM PT (Jan 18, 1:29 PM IST); internal target Jan 15 |
+| Submission due | Jan 17, 2027, 9:30 AM PT (11:00 PM IST); internal target Jan 15 |
 | Related | [Build plan](plan.md) · [Technical design](design.md) · [Meko API notes](meko-api.md) |
 
 ## 1. Summary
@@ -140,7 +140,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | D3.2 | No attack-only values. Benign look-alikes (decoys) share each suspicious trait: the rare browser string, new bank accounts, tiny and very large payments, support calls verified by security questions (KBA), resets via support. A test checks, for each seed, that every field value seen in an attack also appears in benign traffic. | M | Done |
 | D3.3 | Evaluator-only labels: chain ID and role (victim or probe) on every attack event. Steps are phases that several events can share. | M | Done |
 | D3.4 | Traveler fixture: the device is in the account profile, the user was last seen at home on it 2 hours before the trip, and no other home event falls inside the trip | M | Done |
-| D4 | Postgres store with device↔account and payee↔account tables for agent queries. The runner inserts each event as it replays, so a query can only see events already processed. PGlite on the machine: AMP is on the Free plan (K5), but OFF mode must make no Meko calls and every history query would cross the network. | M | Done |
+| D4 | Postgres store with device↔account and payee↔account tables for agent queries. The runner inserts each event as it replays, so a query can only see events already processed. PGlite on the machine: AMP is on the Free plan (K5), but OFF mode must make no Meko calls and every history query would cross the network. Only R9 uses AMP, once a run is over. | M | Done |
 | D5 | Held-out seeds (101–105) kept out of tuning | M | To do |
 | D6 | Account profiles (`accounts.json`): registered phone, home city, and the devices and payees each account had before the stream starts. Agents may read them, as a real payments app knows its customers. | M | Done |
 
@@ -178,6 +178,7 @@ Priority: **M** = Must, **S** = Should, **C** = Could.
 | R6 | Each run is saved to `runs/<id>.json`: signals, decisions, cases, patterns, metrics, Meko call counts | M |
 | R7 | Quota guard: counts Meko calls and refuses an ON run that would go over the remaining monthly quota | M |
 | R8 | Memory hygiene: only risk signals and confirmed patterns are saved as memories. Trace and note turns use a fixed, fact-free user turn; the details go in the output and `reasoning`. Agents trust only memories whose IDs the runner wrote in this run, plus approved pattern IDs. After each ON run, an audit waits for Meko's background extraction to finish and pages through every memory. It deletes anything not on those ID lists, repeating `memory_delete_all` until it reports complete, and fails the run if anything is left. | M |
+| R9 | The rules' record. When a live run ends, its decisions go into Postgres (AMP), each with the rules behind it, their scores and its trace's conversation ID. `npm run rule-record` asks what each rule did over every live run: the codes it asked customers for, how many wouldn't have been asked without it, and the stops it was behind. OFF opens nothing, and a dry run files in process. No run reads the record, so it changes no decision (R5), and nothing is tuned on it (D5). A run that can't be filed says so, and is otherwise unaffected. Added 2027-01-02, and live since 2027-01-03, in a free YugabyteDB account rather than the signals datapack, because [Meko had databases off](spikes.md#databases-were-off-on-2027-01-02). | S |
 
 ### Learning loop
 
@@ -240,7 +241,7 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 | Conversations | One case file per alert: decisions and analyst notes | `conversation_create`, `conversation_add_message` |
 | Decision traces | `reasoning` and `plan` on every STEP-UP and BLOCK, searches attributed to the case, and a daily allow ledger that explains every ALLOW | `conversation_add_message`, `conversation_id` on searches |
 | Artifacts | Incident reports and candidate pattern drafts, versioned | `artifact_put`, `artifact_get` |
-| Postgres (AMP) | Not used. The raw events and the device/payee graph that agents query are in PGlite on the machine: AMP is on the Free plan (K5), but OFF mode must make no Meko calls, every history query would cross the network, and reaching AMP from a laptop needs a public endpoint. The README says so. | – |
+| Postgres (AMP) | Each live run's decisions, filed when it ends, so that SQL can say what each rule did over all of them (R9). The raw events and the device/payee graph that agents query stay in PGlite on the machine: OFF mode must make no Meko calls, and every history query would cross the network. | SQL |
 | Datapacks | `signals` (cleared every run) and `patterns` (kept, reset between evaluation runs) | REST |
 | Self-learning | Not used: retrieval quality on the metrics page was a Could, cut for time | – |
 
@@ -282,6 +283,7 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 - for each of the 9 chains, the step where it was stopped and how many steps early, ON and OFF
 - decision latency (p50/p95)
 - Meko calls and context returned per decision
+- what each rule did over the live runs: the codes it asked customers for, and the stops it was behind (R9)
 - recall: how many of the earlier signals each decision's memory search found. Meko's match quality bands come only with `context_search`, which Tripwire doesn't call.
 
 ## 9. Non-functional requirements
@@ -292,7 +294,7 @@ The judges weight Meko use at 30% and ask for every part of it. Each row below i
 | Meko quota | Per ON run: at most 120 conversation calls (STEP-UP and BLOCK traces, case files, 14 allow-ledger turns) and 800 searches, checked by the M2 dry run before the first ON run. Since 2026-12-05 the account is on Meko's free Standard tier for ContextCon teams, until Jan 31, 2027: 5,000 memory searches, 5,000 KB searches and 10,000 conversation messages a month. Measured ON runs use about 310 memory searches with the rules and 350 with the AI agents, plus 50–80 KB searches, so about ten fit in a month. The counts are per calendar month and reset on the 1st (UTC), by the Usage page on 2026-12-11. M6's live batch is six runs with the rules and one with the AI agents, plus a re-run if the quota allows. Readers can still reproduce an ON run on a Free account, which allows 1,000 of each search a month (K8). Datapacks: the default one and `tripwire-spike` (already used), 2 working ones, and a fresh `patterns` datapack for each of the 6 evaluation runs, because promoted patterns can't be deleted through the API (K7). That's all 10 the Free plan allows; Standard allows 50. |
 | Model quota | Free tiers, per model per day: 500 requests on each Gemini Flash-Lite model; 1,000 requests and 200K tokens on each Groq model. An AI run of seed 42 makes about 165 batch reviews and 100 decision calls. A guard refuses a run that today's quota can't hold. |
 | Reproducibility | With `--agents rules`, the same seed and mode give the same decisions. With `--agents llm`, model answers vary between runs: every model call is recorded, and results report the spread. Any variance from Meko indexing timing is measured and reported. |
-| Security | The Meko key lives in `.env` on the server side only. The static demo has no keys. All data is synthetic. |
+| Security | The Meko key lives in `.env` on the server side only, and so does the address of AMP (R9), whose certificate is always checked. The static demo has no keys. All data is synthetic. |
 | Speed | A fast-mode run finishes in under 10 minutes |
 | Accessibility | Keyboard navigation, colorblind-safe risk colors that also carry text labels, WCAG AA contrast |
 | Platforms | Windows, macOS, Linux; Node 22 or newer (Node 20 reached end of life in April 2026) |

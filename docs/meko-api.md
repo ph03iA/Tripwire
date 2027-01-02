@@ -30,7 +30,8 @@ The REST API has **no** memory-add, memory-search or knowledge-search endpoints.
    → One user owns every memory, so anything saved with `memory_add` can be returned by search as soon as it's indexed. Candidate patterns are therefore drafted as artifacts. A pattern becomes a memory only on approval: create an approval conversation, `memory_add` linked to it, promote, then confirm the ID in the promoted list (`memory_get_all` with `promoted=true`). This also follows the challenge rule that only risk signals and confirmed patterns are saved as memories.
 3. **There is no traces read API.** Traces are Langfuse spans that Meko records from MCP calls. Agents get "decision traces" by passing `reasoning` to `conversation_add_message`. The portal shows them under **Conversations > Decision trace** and **Observe**, with deep links `?project=<langfuse_project_id>&session=<conversation_id>`.
    → The dashboard's "why" view is built from our own decision record (the same text we send Meko), plus a link into the portal trace.
-4. **Postgres in the datapack = AMP.** You create it through MCP (AMP tools are on in Meko Cloud). Reaching it from your own machine needs a public endpoint with an IP allow list (/24 or narrower). On the Free plan, `amp_core_budget` allows 0.5 vCPU (K5).
+4. **Postgres in the datapack = AMP.** You create it through MCP, and no tool runs SQL: you connect to it as to any Postgres. The docs say its tools are on in Meko Cloud. They were on 2026-11-23, but Meko has since turned them off for a while on the Free and Standard tiers ([spikes](spikes.md#databases-were-off-on-2027-01-02)). Until they're back, Tripwire's is in a free YugabyteDB account, which runs the same AMP. Reaching it from your own machine needs a public endpoint with an IP allow list (/24 or narrower), and both are chosen when it's created. To change the list, delete the endpoint and create it again: the database and its password stay. The password is shown once. On the Free plan, `amp_core_budget` allows 0.5 vCPU (K5). SQL isn't among the calls Meko meters (its docs, 2027-01-02).
+   → Only a finished live run's decisions go there (R9). The event store stays in PGlite.
 5. **`memory_add` doesn't dedupe.** Use `memory_update` to change a stored fact.
 6. **Listing and bulk deletes are paged.** `memory_get_all` returns one page at a time, and `memory_delete_all` can return `complete: false`. Extraction from conversation turns runs in the background. So the hygiene audit (PRD R8) waits for extraction, pages through everything, and repeats deletes until they report complete.
 
@@ -47,6 +48,7 @@ On 2026-12-05 the account moved to Meko's free Standard tier for ContextCon team
 | Datapacks | 50 |
 | Knowledge storage | 5 GB |
 | Workbench tokens | 50 M |
+| AMP compute | Not on that page. The pricing page says 1 vCPU (2027-01-02), and Meko's docs say to read the live cap from `amp_core_budget`, since it may still change. R9 needs 0.5 |
 
 The upgrade kept the count: the page still showed the 1,001 memory searches, 195 KB searches and 141 conversation messages logged since 2026-11-23. The Free plan, which a reader can still reproduce an ON run on:
 

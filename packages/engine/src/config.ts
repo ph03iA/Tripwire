@@ -29,6 +29,19 @@ export function mekoConfig(env: Record<string, string | undefined> = loadEnv()):
   };
 }
 
+/**
+ * AMP, the Postgres where a live run files its decisions (PRD R9). It's reached over the internet with a password, so the
+ * server's certificate is always checked, whatever the address says.
+ */
+export function mekoDatabase(env: Record<string, string | undefined> = loadEnv()): string {
+  const address = env.MEKO_DATABASE_URL?.trim();
+  if (!address) throw new ConfigError("MEKO_DATABASE_URL is missing: add the address of the Postgres (AMP) to .env");
+  if (!isPostgres(address)) throw new ConfigError("MEKO_DATABASE_URL must be a postgres:// URL");
+  const url = new URL(address);
+  url.searchParams.set("sslmode", "verify-full");
+  return url.href;
+}
+
 /** A free LLM provider key (GROQ_API_KEY, GEMINI_API_KEY), read when first needed. Fails with the variable name, never the value. */
 export function llmKey(keyVar: string, env: Record<string, string | undefined> = loadEnv()): string {
   const key = env[keyVar]?.trim();
@@ -90,9 +103,11 @@ function apiKeys(list = ""): string[] {
   return keys;
 }
 
+const isPostgres = (address: string) => /^postgres(ql)?:\/\//.test(address) && URL.canParse(address);
+
 function databaseAt(where = ""): string {
   const database = where.trim() || "live-db";
-  if (/^postgres(ql)?:\/\//.test(database) && URL.canParse(database)) return database;
+  if (isPostgres(database)) return database;
   if (database.includes("://")) throw new ConfigError("DATABASE_URL must be a postgres:// URL, or a folder");
   return resolve(dirname(ENV_FILE), database);
 }

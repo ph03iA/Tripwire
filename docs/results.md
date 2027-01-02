@@ -86,13 +86,44 @@ The targets are in the [PRD](prd.md#8-evaluation).
 
 Every seed meets all nine. What else the runs show:
 - **The one attack missed is the fraud ring's first account,** on four of the five seeds. Nothing is known about the ring yet, and its payment looks normal. On seed 101 that payment was 9 times the customer's usual amount, so it got a code. The attacker failed it.
-- **The price is codes.** With Meko on, 117 of 1,325 real customers' sensitive actions got a code (8.8%), against 51 without it (3.8%). That's about 13 more in each 14-day stream.
+- **The price is codes.** With Meko on, 117 of 1,325 real customers' sensitive actions got a code (8.8%), against 51 without it (3.8%). That's about 13 more in each 14-day stream. [Which rules ask for them](#which-rules-ask-for-the-codes) is below.
 - **The known-device rule kept eight customers from being blocked:** two on seed 101, two on 102 and four on 104. Each got a code and passed it.
 - **The learned pattern works on every seed.** s1's attacker fails a code, so its pattern is approved. It then stops s5 at the login, a phase earlier than s1, and is proven. Over the five runs 23 patterns were approved, 5 were proven and none was retired. Six cases were left for a person.
 - **Meko's search found 381 of 487 earlier signals (78%),** from 70% on seed 102 to 94% on 101. Each seed still stopped as many attacks as its dry run, where the search finds everything.
 - **Four of the five live runs took longer than the PRD's 10 minutes:** 9.6 minutes for seed 101, and 10.5 to 11.2 for the others.
 
 Each seed ran live once, so these results don't show how much a live run varies from one time to the next.
+
+### Which rules ask for the codes
+
+One run has only 5 stops, too few to judge a rule by. So `npm run rule-record` files the decisions of these five live runs in Postgres, and asks what each rule did over all of them (R9). The live database (AMP, 2027-01-03) and one in process give the same answer:
+
+Live runs with the rules agents on 5 seeds (101, 102, 103, 104, 105): 1370 decisions, 133 codes that customers passed, 25 stops.
+
+| Rule behind the decision | Codes customers passed | Not asked without it | Stops: a failed code or a block |
+| --- | --- | --- | --- |
+| `support.sensitive-change` | 62 | 29 | 0 |
+| `txn.amount-anomaly` | 58 | 19 | 7 |
+| `support.weak-verification` | 38 | 20 | 5 |
+| `txn.payout-new-bank` | 36 | 21 | 0 |
+| `device.new-device` | 23 | 13 | 24 |
+| `login.after-support-reset` | 14 | 2 | 0 |
+| `txn.high-value-new-payee` | 13 | 13 | 0 |
+| `support.caller-mismatch` | 10 | 0 | 5 |
+| `login.impossible-travel` | 6 | 6 | 0 |
+| `txn.card-testing` | 5 | 3 | 0 |
+| `device.shared` | 4 | 3 | 4 |
+| `support.change-after-new-device` | 4 | 3 | 5 |
+| `device.pattern-probation` | 3 | 3 | 5 |
+| `device.new-after-reset` | 1 | 0 | 5 |
+| `txn.cash-out-after-testing` | 1 | 1 | 5 |
+
+- **`support.sensitive-change` asks customers, and is behind no stop here.** It fires when an email, phone number, payout method or 2FA setting changes. It's behind 62 of the 133 codes, and 29 of them wouldn't have been asked without it. In 36 of them, a payout to a new bank account followed the change.
+- **Meko is what brings it to those decisions.** With Meko off, it's behind 7 codes. Of the 68 customers' codes that only the Meko ON runs asked for, 33 have it behind them.
+- **No stops doesn't mean no use.** With Meko on, attackers are stopped before they pay out, so `txn.payout-new-bank` never gets to stop one. With Meko off, it's behind 10 of the 15 codes that attackers failed.
+- **Nothing is tuned on this table.** These are the held-out seeds (D5). A change to a rule would be tuned on seed 42, and reported on seeds it wasn't tuned on.
+
+The table counts decisions. Customers passed five more codes at the door, when their device came back after a stop. None of the blocks was on a customer.
 
 ## Self-learning (2026-12-25)
 
