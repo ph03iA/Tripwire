@@ -72,4 +72,17 @@ The Free plan allows 10 datapacks, ever, and this uses all of them (the Standard
 ## Still open
 
 - The day the monthly quota resets. **Answered on 2026-12-11:** on the Standard tier, the Usage page says January 1 (UTC), and it showed 0 of 5,000 memory searches used. On the Free plan the page didn't show it, and it wasn't the 1st: on 2026-12-02 the November count was still running, and Meko refused the search after the 1,000th with `free_tier_limit_reached`. The quota guard (`runner/quota.ts`) assumed the 1st, so it let that run start. The upgrade to Standard on 2026-12-05 didn't reset it either: the Usage page still showed the 1,001 memory searches and 195 KB searches logged since 2026-11-23. The guard then counted the last 31 days. Since 2026-12-06 it counts every call it has ever logged.
-- AMP (K5): nothing has been created yet, so R9 isn't live. The first connection has to answer what Meko's docs don't: who signs the server's certificate, and whether its login may create tables.
+- AMP (K5): nothing could be created yet, so R9 isn't live ([below](#databases-were-off-on-2027-01-02)). Once it can, the first connection has to answer what Meko's docs don't: who signs the server's certificate, and whether its login may create tables.
+
+## Databases were off on 2027-01-02
+
+The owner had approved creating the signals datapack's Postgres (R9), and Meko's live server didn't offer it. Nothing was created.
+
+| Asked | Answer |
+| --- | --- |
+| MCP, its list of tools | 49 tools, and none starts with `amp_`. On 2026-11-23 they were there, and K5 used two of them |
+| MCP, `amp_core_budget` and `amp_cluster_list` | `Unknown tool` |
+| REST, `GET /datapacks/{id}/amp/core-budget` and `/amp/clusters`, both in [Meko's API description](https://api.mekodata.ai/swagger/index.html) | 404, as for a path that doesn't exist. The datapack itself answers 200 |
+| REST, the datapack's `datapack_ysql_connection_string` | Empty, as the API's docs say. Another page says every datapack has a built-in Postgres with a connection string, but not where to find it |
+
+Meko's docs still say that Meko Cloud turns these tools on.
