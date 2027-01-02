@@ -7,6 +7,39 @@ Account-takeover detection for a payments app, where every agent remembers what 
 - **Video:** with the submission (M7).
 - **Cost:** nothing. Meko's free tier, the free tiers of Gemini and Groq, and an OFF mode that needs no account at all.
 
+## Quick start
+To look around without installing anything, open the [demo](https://ph03ia.github.io/Tripwire/).
+
+To run it yourself, you need [Git](https://git-scm.com/downloads) and [Node.js](https://nodejs.org/) 22 or later. You don't need an account or any keys.
+
+1. **Get the code and install it.**
+   ```bash
+   git clone https://github.com/ph03iA/Tripwire.git
+   cd Tripwire
+   npm ci
+   ```
+2. **Run the agents over two simulated weeks,** first without shared memory, then with it.
+   ```bash
+   npm run replay -- --seed 42 --meko off
+   npm run replay -- --seed 42 --meko dry
+   ```
+   The first run stops 4 of 9 attacks, the second 8 of 9. `dry` uses a stand-in for Meko on your computer, so it's free.
+3. **Start the API,** and leave it running.
+   ```bash
+   npm run serve
+   ```
+4. **Start the dashboard** in a second terminal, in the same folder.
+   ```bash
+   npm run dashboard
+   ```
+5. **Open <http://127.0.0.1:5173>.** The menu at the top right switches between your runs.
+
+Press Ctrl+C in each terminal to stop.
+
+**In Windows PowerShell,** type `npm.cmd` instead of `npm` if it says that running scripts is disabled, or if a replay stops with `Unexpected argument '42'`.
+
+[Run it](#run-it) has the other commands, live Meko and the AI agents.
+
 ## The problem
 A takeover happens in small steps: a burst of failed logins, a new device, an email change, a payout. Each step is seen by a different system, and none of them looks bad on its own. By the time someone connects them, the money is gone. Next week the same attacker comes back with the same tools, and nothing remembers them.
 
@@ -145,7 +178,7 @@ The same stream with `--agents llm`: once with Meko off, and once live with lear
   - An ON run without learning on a held-out seed was dropped for quota. So these results don't separate what sharing signals adds from what learning adds.
 
 ## Run it
-You need Node 22 or later. From a clean clone, with an empty npm cache, this took about 20 seconds on 2026-12-06:
+The [quick start](#quick-start) gets the dashboard running. From a clean clone, with an empty npm cache, it took about 20 seconds on 2026-12-06, without the `dry` replay:
 
 | Step | Time |
 | --- | --- |
@@ -155,14 +188,7 @@ You need Node 22 or later. From a clean clone, with an empty npm cache, this too
 | The API answering | 1.7 s |
 | The dashboard answering | 1.2 s |
 
-```bash
-git clone https://github.com/ph03iA/Tripwire.git && cd Tripwire
-npm ci
-npm run replay -- --seed 42 --meko off   # the agents over seed 42's stream → runs/<run id>.json
-npm run serve                            # the dashboard's API on 127.0.0.1:8787
-npm run dashboard                        # in a second terminal: http://127.0.0.1:5173
-```
-OFF mode needs no account, no keys and no network after `npm ci`.
+Each replay saves its run as `runs/<run id>.json`. OFF mode needs no account, no keys and no network after `npm ci`.
 
 ```bash
 npm run generate -- --seed 7 --out data/seed7   # a seeded stream, with its labels in their own file
@@ -171,7 +197,9 @@ npm run replay -- --seed 42 --meko on    # the real Meko account: spends quota
 npm run replay -- --seed 42 --agents llm # the AI agents, with any --meko mode: spends free Gemini and Groq quota
 npm run results                          # the results tables above, from the records in recorded/
 npm run build:demo                       # the static demo: the dashboard and recorded/ as files
-npm test && npm run typecheck && npm run lint
+npm test
+npm run typecheck
+npm run lint
 ```
 
 **Live runs (`--meko on`):**
