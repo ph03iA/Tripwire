@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | v1, 2026-11-22 |
 | Hackathon | ContextCon 2026, Theme 3 "Remember the Attacker" |
-| Submission due | Jan 17, 2027, 11:59 PM PT (Jan 18, 1:29 PM IST); internal target Jan 15 |
+| Submission due | Jan 17, 2027, 9:30 AM PT (11:00 PM IST); internal target Jan 15 |
 | Related | [Build plan](plan.md) · [Technical design](design.md) · [Meko API notes](meko-api.md) |
 
 ## 1. Summary

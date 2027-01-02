@@ -4,7 +4,7 @@
 | --- | --- |
 | Status | v2, 2026-11-23 (reworked after the first review) |
 | Internal target | Submit by **Jan 15, 2027** |
-| Hard deadline | Jan 17, 2027, 11:59 PM PT (Jan 18, 1:29 PM IST) |
+| Hard deadline | Jan 17, 2027, 9:30 AM PT (11:00 PM IST) |
 | Related | [PRD](prd.md) · [Technical design](design.md) · [Meko API notes](meko-api.md) |
 
 Requirement IDs (D1, A1, C1, …) refer to the [PRD](prd.md). In the tables, **You** marks steps only you can do (accounts, sign-ups, personal details); everything else is build work.
